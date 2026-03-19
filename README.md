@@ -1,4 +1,4 @@
-# ChronosPTM
+<img src="assets/logo.svg" alt="ChronosPTM Logo" width="800">
 
 ChronosPTM is a time-resolved post-translational modification (PTM) database and API. It provides an end-to-end pipeline
 for loading quantitative proteomics datasets, normalising them into a clean, machine-learning friendly format and
