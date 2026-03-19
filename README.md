@@ -95,3 +95,60 @@ setup, the normalized schema models, and Alembic migration instructions.
 These files prepare the project for schema creation and migration management. Let me know if you’d like any adjustments;
 otherwise I’m ready to proceed to Phase 3 (the ETL pipeline implementation).
 
+What Works on Fedora !!!
+
+Set up docker
+
+sudo dnf config-manager addrepo --from-repofile https://download.docker.com/linux/fedora/docker-ce.repo
+sudo dnf install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo systemctl enable --now docker
+
+Give permission and user group to docker
+
+sudo usermod -aG docker $USER
+newgrp docker
+
+Make docker image and container
+
+sudo docker compose up -d db
+
+Remove blank database
+
+sudo docker compose down -v
+
+Force Docker to Read the .env File
+
+sudo docker compose --env-file .env up -d db
+
+Alembic migration initialization in backend directory
+
+alembic init migrations
+
+Comment this line in alemibc.ini file
+
+# sqlalchemy.url = driver://user:pass@localhost/dbname 
+
+Edit env.py in backend/migrations directory after config object
+
+import os
+import backend.models
+from backend.database import Base  # Or 'from backend.models import Base' depending on where Base is defined
+
+# 1. Force Alembic to use the DATABASE_URL from your .env file
+db_url = os.environ.get("DATABASE_URL")
+if db_url:
+    config.set_main_option("sqlalchemy.url", db_url)
+
+# 2. Point Alembic to your database models
+target_metadata = Base.metadata
+
+# Interpret the config file for Python logging.
+# This line sets up loggers basically.
+if config.config_file_name is not None:
+    fileConfig(config.config_file_name)
+
+
+Booting the full stack
+
+sudo docker compose --env-file .env up --build
+
