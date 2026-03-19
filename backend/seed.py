@@ -2,20 +2,21 @@ import random
 from database import SessionLocal
 from models import Study, Timepoint, PTMTarget, Observation
 
+
 def seed_db():
     db = SessionLocal()
-    
+
     # Check if we already have data
     if db.query(Study).first():
         print("Database already has data. Skipping seed.")
         return
-    
+
     print("Injecting Dummy Study...")
     study = Study(name="Dummy Kinase Inhibitor Timecourse", disease_doid="DOID:162", condition="DrugX_10uM")
     db.add(study)
     db.commit()
     db.refresh(study)
-    
+
     print("Creating Timepoints (0h, 2h, 4h, 8h)...")
     timepoints = []
     for t in [0.0, 2.0, 4.0, 8.0]:
@@ -23,7 +24,7 @@ def seed_db():
         db.add(tp)
         timepoints.append(tp)
     db.commit()
-    
+
     print("Creating PTM Targets...")
     targets = [
         PTMTarget(uniprot_id="P04637", gene_name="TP53", modification_type="Phosphorylation", residue="S315"),
@@ -33,7 +34,7 @@ def seed_db():
     for target in targets:
         db.add(target)
     db.commit()
-    
+
     print("Generating Observations...")
     for target in targets:
         db.refresh(target)
@@ -46,15 +47,16 @@ def seed_db():
                 val = (-i * 1.2) + random.uniform(-0.2, 0.2)
             else:
                 val = (0 if i < 2 else -2.5) + random.uniform(-0.1, 0.1)
-                
+
             # Control (time 0) should ideally be close to 0 Log2FC
-            if i == 0: val = 0.0 
-            
+            if i == 0: val = 0.0
+
             obs = Observation(ptm_target_id=target.id, timepoint_id=tp.id, log2fc=round(val, 2), is_imputed=False)
             db.add(obs)
-            
+
     db.commit()
     print("Success! Database is now seeded with dummy time-series data.")
+
 
 if __name__ == "__main__":
     seed_db()

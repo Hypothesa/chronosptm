@@ -1,181 +1,255 @@
-Here’s the initial setup for **Phase 1** of ChronosPTM. I structured the monorepo, created environment and Docker files,
-and set up a Docker Compose configuration to orchestrate all components.
+# ChronosPTM
 
-## Directory structure
+ChronosPTM is a time-resolved post-translational modification (PTM) database and API. It provides an end-to-end pipeline
+for loading quantitative proteomics datasets, normalising them into a clean, machine-learning friendly format and
+serving them via a REST API.
 
-```
+This repository contains the backend (FastAPI + PostgreSQL), an ETL engine, and a Next.js frontend.
+
+## Repository Layout
+
 chronosptm/
-  ├── .env               ← template with local Postgres credentials
-  ├── docker-compose.yml ← orchestrates Postgres, backend & frontend
-  ├── backend/           ← Python FastAPI application (future API & models)
-  │   ├── Dockerfile
-  │   └── requirements.txt
-  ├── frontend/          ← Next.js app (future UI)
-  │   ├── Dockerfile
-  │   └── package.json
-  └── data_pipeline/     ← placeholder for ETL code (empty for now)
-```
+├── .env # Environment variables (Postgres credentials and DB URL)
+├── docker-compose.yml # Compose file orchestrating Postgres, backend and frontend
+├── backend/ # FastAPI app, models and database configuration
+│ ├── database.py # SQLAlchemy engine and session management
+│ ├── models.py # Normalised database schema
+│ └── main.py # FastAPI application with API endpoints
+├── frontend/ # Next.js React Application
+└── data_pipeline/ # ETL code for loading raw proteomics data
+└── etl_processor.py # ETLProcessor class
 
-## Key files
+## Prerequisites
 
-* **.env** – contains database credentials and a SQLAlchemy `DATABASE_URL` for local development. The backend will use
-  these to connect to Postgres.
+- Docker and Docker Compose
+- Python 3.11+ (only needed if running the ETL engine directly outside Docker)
+- uv (optional) – fast Python dependency manager
 
-    * {{file:file-KKKA68ZQn83x8YyZGZXM5x}}
+## Step 1: Fedora / Linux Docker Setup
 
-* **backend/Dockerfile** – builds a lightweight Python 3.11 image, installs dependencies from `requirements.txt` (
-  FastAPI, SQLAlchemy, Alembic, Pandas, NumPy, etc.), copies the backend code, exposes port 8000, and runs the app with
-  Uvicorn in reload mode. This follows the pattern recommended by the FastAPI docs for containerization.
-
-    * {{file:file-JGQARFhnGbBzLqPmVGtkeX}}
-
-* **backend/requirements.txt** – lists backend dependencies needed to run FastAPI, interact with PostgreSQL, and perform
-  data manipulations.
-
-    * {{file:file-DcHmm7YstF43HQnHzm834s}}
-
-* **frontend/Dockerfile** – uses the Node 18 alpine image to install dependencies and run a Next.js development server
-  on port 3000. Mounting the source via a volume enables hot reloading during local development, consistent with best
-  practices for containerizing Next.js apps.
-
-    * {{file:file-Qm4UpY3QURaXTpLwBWqzXm}}
-
-* **frontend/package.json** – initializes the React/Next.js project with scripts for development and production. It
-  includes Tailwind CSS and Recharts as dependencies for building the UI.
-
-    * {{file:file-EjAFcHeqjwVtH7u8xhVsnR}}
-
-* **docker-compose.yml** – orchestrates the three services:
-
-    1. **db** – Postgres 15 container with credentials from `.env`, persistent volume `db_data`, and port 5432 exposed.
-    2. **backend** – builds the FastAPI image, mounts the `backend` directory for live reload, passes through database
-       variables from `.env`, depends on `db`, and exposes port 8000.
-    3. **frontend** – builds the Next.js image, mounts the `frontend` directory plus a separate `node_modules` volume,
-       depends on `backend`, sets `NEXT_PUBLIC_API_BASE_URL` to point to the backend, and exposes port 3000.
-
-  This composition allows the entire stack to come up with a single command and supports live code updates during
-  development.
-
-    * {{file:file-8Y4zKhggBZcSt1sxKyJeQ3}}
-
-With this foundation in place, the environment is ready for database schema work in Phase 2. Would you like me to
-proceed to building the database foundation (SQLAlchemy models, session management, and Alembic setup)?
-
-Phase 2 tasks are complete. I implemented the database foundation within the `backend` directory, including SQLAlchemy
-setup, the normalized schema models, and Alembic migration instructions.
-
-## Key files
-
-* **`database.py`** – sets up the SQLAlchemy engine and session factory. It reads the `DATABASE_URL` from environment
-  variables (supplied via `.env` / Docker Compose) and provides a `get_db` generator for dependency injection. If the
-  variable is missing, a clear error is raised.
-  – {{file:file-Mm6ephxJMrbPtWUkRi27fQ}}
-
-* **`models.py`** – defines four normalized tables:
-
-    1. **Study** – captures experiment-level metadata, disease DOID and condition, and holds a collection of `Timepoint`
-       objects.
-    2. **Timepoint** – links to its parent study and stores the numeric time value and unit; its `observations`
-       relationship cascades deletions to dependent observations.
-    3. **PTMTarget** – uniquely identifies a modified protein with fields for UniProt ID, gene name, modification type
-       and residue.
-    4. **Observation** – records a log2 fold change measurement for a given PTM target at a specific timepoint and flags
-       whether the value was imputed.
-       Relationships are defined with `all, delete‑orphan` cascades to ensure child objects are removed when detached
-       from their parent; this aligns with SQLAlchemy’s recommendation for relationships where children shouldn’t
-       outlive their parent.
-       – {{file:file-EDt75pW2VFWucvRHgnedWh}}
-
-* **`alembic_setup.md`** – provides step‑by‑step instructions for initializing Alembic migrations. It describes how to
-  run `alembic init`, configure the generated `alembic.ini` and `env.py` to read `DATABASE_URL`, set `target_metadata`
-  to our models, and generate/apply migrations via `alembic revision --autogenerate` and `alembic upgrade head`. This
-  ensures the database schema stays in sync with the evolving models.
-  – {{file:file-9q8oAQT3wSatkyNJoFRGAx}}
-
-These files prepare the project for schema creation and migration management. Let me know if you’d like any adjustments;
-otherwise I’m ready to proceed to Phase 3 (the ETL pipeline implementation).
-
-What Works on Fedora !!!
-
-Set up docker
-
+```bash
+# Add the Docker repository and install dependencies
 sudo dnf config-manager addrepo --from-repofile https://download.docker.com/linux/fedora/docker-ce.repo
 sudo dnf install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+
+# Enable and start Docker
 sudo systemctl enable --now docker
 
-Give permission and user group to docker
-
+# Allow your user to run Docker without sudo
 sudo usermod -aG docker $USER
 newgrp docker
+````
 
-Make docker image and container
+## Step 2: Environment Setup & Booting the Database
 
-sudo docker compose up -d db
+Create a `.env` file in the root directory with PostgreSQL credentials.
 
-Remove blank database
-
-sudo docker compose down -v
-
-Force Docker to Read the .env File
-
+```bash
+# Start PostgreSQL in the background
 sudo docker compose --env-file .env up -d db
+```
 
-Alembic migration initialization in backend directory
+Troubleshooting: If the database was started without `.env`, reset it:
 
+```bash
+sudo docker compose down -v
+```
+
+## Step 3: Database Migrations (Alembic)
+
+### 1. Initialize migrations
+
+```bash
+cd backend
 alembic init migrations
+cd ..
+```
 
-Comment this line in alemibc.ini file
+### 2. Configure alembic.ini
 
-# sqlalchemy.url = driver://user:pass@localhost/dbname 
+Comment out the default URL:
 
-Edit env.py in backend/migrations directory after config object
+```ini
+# sqlalchemy.url = driver://user:pass@localhost/dbname
+```
 
-import os
-import backend.models
-from backend.database import Base  # Or 'from backend.models import Base' depending on where Base is defined
+### 3. Configure backend/migrations/env.py
 
-# 1. Force Alembic to use the DATABASE_URL from your .env file
-db_url = os.environ.get("DATABASE_URL")
-if db_url:
-    config.set_main_option("sqlalchemy.url", db_url)
+Insert below `config = context.config`:
 
-# 2. Point Alembic to your database models
-target_metadata = Base.metadata
+```python
+# import os
+# import backend.models
+# from backend.database import Base 
+# 
+# db_url = os.environ.get("DATABASE_URL")
+# if db_url:
+#     config.set_main_option("sqlalchemy.url", db_url)
+# 
+# target_metadata = Base.metadata
+# 
+# if config.config_file_name is not None:
+#     fileConfig(config.config_file_name)
+```
 
-# Interpret the config file for Python logging.
-# This line sets up loggers basically.
-if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+### 4. Generate and apply schema
 
-Run migrations from root directory
+```bash
+# Generate migration
+sudo docker compose exec backend alembic revision --autogenerate -m "initial schema"
 
-sudo docker compose exec backend alembic revision --autogenerate -m "initial schema" 
-
-Build database
-
+# Apply migration
 sudo docker compose exec backend alembic upgrade head
+```
 
-Booting the full stack
+## Step 4: Booting the Full Stack
 
+### 1. Fix frontend dependencies
+
+```bash
+sudo docker run --rm -v $(pwd)/frontend:/app -w /app node:18-alpine \
+npm install typescript @types/react @types/node @types/react-dom --save-dev
+```
+
+### 2. Start application
+
+```bash
 sudo docker compose --env-file .env up --build
+```
 
-Check docker processes including hidden
+* Backend: [http://localhost:8000](http://localhost:8000)
+* API docs: [http://localhost:8000/docs](http://localhost:8000/docs)
+* Frontend: [http://localhost:3000](http://localhost:3000)
 
+Monitor containers:
+
+```bash
 sudo docker compose ps -a
-
-Check docker logs
-
 sudo docker compose logs frontend
+```
 
-Build front end, install typescript, and configurations
+## Step 5: Data Ingestion & ETL
 
-sudo docker run --rm -v $(pwd)/frontend:/app -w /app node:18-alpine npm install typescript @types/react @types/node @types/react-dom --save-dev
+### Schema overview
 
-Run frontend
+* Study: experiment metadata
+* Timepoint: discrete time measurement
+* PTMTarget: unique PTM site
+* Observation: measurement linking PTM target to timepoint
 
-sudo docker compose up --build -d frontend
+### Option A: Dummy data
 
-Seed the databse to test with dummy data:
-
+```bash
 sudo docker compose exec backend python seed.py
+```
 
+### Option B: Real data ingestion
+
+```python
+from data_pipeline.etl_processor import ETLProcessor
+from backend.database import SessionLocal
+
+column_mapping = {
+    "Intensity t0 rep1": 0,
+    "Intensity t0 rep2": 0,
+    "Intensity t1 rep1": 1,
+    "Intensity t1 rep2": 1,
+}
+
+processor = ETLProcessor(column_mapping, time_unit="hour")
+
+with SessionLocal() as session:
+    processor.process_file(
+        path="/path/to/your/data.txt",
+        study_id=1,
+        disease_doid="DOID:1234",
+        condition="DrugA",
+        session=session,
+    )
+```
+
+## Step 6: Using the API
+
+Explore via Swagger:
+
+[http://localhost:8000/docs](http://localhost:8000/docs)
+
+### Endpoints
+
+Search:
+
+```
+GET /api/v1/search?category=gene&q=TP53
+```
+
+Visualize (JSON):
+
+```
+GET /api/v1/visualize?study_id=1&gene=TP53
+```
+
+Export (CSV):
+
+```
+GET /api/v1/export?study_id=1
+```
+
+## Stopping the Application
+
+To safely shut down the system, stop all Docker containers and disconnect the network.
+
+### 1. Stop Docker Containers
+
+Open a terminal in the root `chronosptm` directory and run:
+
+```bash
+sudo docker compose down
+````
+
+This command:
+
+* Stops all running services (PostgreSQL, FastAPI backend, Next.js frontend)
+* Removes containers and associated networks
+
+It does not delete your database. PostgreSQL data remains persisted in the `db_data` volume.
+
+### 2. Close the IDE
+
+Once the command completes and containers are removed, you can close PyCharm or your editor.
+
+---
+
+## Starting the Application
+
+Restarting the system is faster since all images and configurations are already built.
+
+### 1. Open Project
+
+Open your `chronosptm` project in PyCharm (or your preferred IDE) and access the terminal.
+
+### 2. Start All Services
+
+Run the following command from the project root:
+
+```bash
+sudo docker compose --env-file .env up -d
+```
+
+* The `-d` flag runs containers in detached mode
+* All services (database, backend, frontend) start automatically with proper dependency handling
+
+### 3. Verify Status
+
+```bash
+sudo docker compose ps
+```
+
+You should see all services (`db`, `backend`, `frontend`) in the `Up` state.
+
+### 4. Access the Application
+
+* Frontend: [http://localhost:3000](http://localhost:3000)
+* Backend API: [http://localhost:8000](http://localhost:8000)
+* API Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
+
+The system should resume from its previous state without data loss.

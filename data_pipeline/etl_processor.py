@@ -245,12 +245,12 @@ class ETLProcessor:
     # Main ETL entry point
     # -------------------------------------------------------------------------
     def process_file(
-        self,
-        path: str,
-        study_id: int,
-        disease_doid: str,
-        condition: str,
-        session: Session | None = None,
+            self,
+            path: str,
+            study_id: int,
+            disease_doid: str,
+            condition: str,
+            session: Session | None = None,
     ) -> None:
         """Load, transform and insert data into the database.
 

@@ -49,6 +49,7 @@ SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 # Base class for all declarative models. Models should inherit from this.
 Base = declarative_base()
 
+
 def get_db() -> Generator:
     """Yield a database session for dependency injection.
 

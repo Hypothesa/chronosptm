@@ -9,27 +9,27 @@ description = "ChronosPTM: A time-resolved PTM database and API"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [
-  { name = "ChronosPTM Team", email = "support@example.com" }
+    { name = "ChronosPTM Team", email = "support@example.com" }
 ]
 
 # Define the runtime dependencies. These packages are required to run the
 # backend and ETL pipeline. The format follows PEP 621 and is compatible
 # with dependency managers like uv【971496555973667†L134-L147】.
 dependencies = [
-  "fastapi>=0.110.0",
-  "uvicorn[standard]>=0.27.0",
-  "sqlalchemy>=2.0.0,<3.0.0",
-  "alembic>=1.11.0",
-  "psycopg2-binary>=2.9.0",
-  "pandas>=2.0.0",
-  "numpy>=1.23.0"
+    "fastapi>=0.110.0",
+    "uvicorn[standard]>=0.27.0",
+    "sqlalchemy>=2.0.0,<3.0.0",
+    "alembic>=1.11.0",
+    "psycopg2-binary>=2.9.0",
+    "pandas>=2.0.0",
+    "numpy>=1.23.0"
 ]
 
 [project.optional-dependencies]
 # Development extras (not strictly required to run the app)
 dev = [
-  "pytest>=7.0.0",
-  "ruff>=0.3.0"
+    "pytest>=7.0.0",
+    "ruff>=0.3.0"
 ]
 
 [build-system]
@@ -41,6 +41,6 @@ build-backend = "hatchling.build"
 [tool.hatch]
 [tool.hatch.build]
 packages = [
-  "backend",
-  "data_pipeline"
+    "backend",
+    "data_pipeline"
 ]

@@ -51,11 +51,11 @@ def create_app() -> FastAPI:
     # Define API routes in a subfunction to capture 'app' closure
     @app.get("/api/v1/search")
     def search(
-        category: str = Query(
-            ..., description="Entity type to search: 'study', 'disease', or 'gene'"
-        ),
-        q: str = Query(..., description="Search term"),
-        db: Session = Depends(get_db),
+            category: str = Query(
+                ..., description="Entity type to search: 'study', 'disease', or 'gene'"
+            ),
+            q: str = Query(..., description="Search term"),
+            db: Session = Depends(get_db),
     ) -> List[Dict[str, Any]]:
         """Search studies, diseases (by DOID), or genes.
 
@@ -110,10 +110,10 @@ def create_app() -> FastAPI:
 
     @app.get("/api/v1/visualize")
     def visualize(
-        study_id: int = Query(..., description="ID of the study to visualise"),
-        gene: Optional[str] = Query(None, description="Filter by gene name"),
-        uniprot_id: Optional[str] = Query(None, description="Filter by UniProt accession"),
-        db: Session = Depends(get_db),
+            study_id: int = Query(..., description="ID of the study to visualise"),
+            gene: Optional[str] = Query(None, description="Filter by gene name"),
+            uniprot_id: Optional[str] = Query(None, description="Filter by UniProt accession"),
+            db: Session = Depends(get_db),
     ) -> List[Dict[str, Any]]:
         """Return observations in long format for plotting.
 
@@ -155,14 +155,14 @@ def create_app() -> FastAPI:
 
     @app.get("/api/v1/export")
     def export(
-        study_id: int = Query(..., description="Study ID to export data from"),
-        genes: Optional[List[str]] = Query(
-            None, description="Optional list of gene names to filter by", alias="gene"
-        ),
-        uniprot_ids: Optional[List[str]] = Query(
-            None, description="Optional list of UniProt IDs to filter by", alias="uniprot"
-        ),
-        db: Session = Depends(get_db),
+            study_id: int = Query(..., description="Study ID to export data from"),
+            genes: Optional[List[str]] = Query(
+                None, description="Optional list of gene names to filter by", alias="gene"
+            ),
+            uniprot_ids: Optional[List[str]] = Query(
+                None, description="Optional list of UniProt IDs to filter by", alias="uniprot"
+            ),
+            db: Session = Depends(get_db),
     ) -> StreamingResponse:
         """Export a wide‑format CSV matrix ready for machine learning.
 
