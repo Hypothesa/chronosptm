@@ -171,3 +171,11 @@ Build front end, install typescript, and configurations
 
 sudo docker run --rm -v $(pwd)/frontend:/app -w /app node:18-alpine npm install typescript @types/react @types/node @types/react-dom --save-dev
 
+Run frontend
+
+sudo docker compose up --build -d frontend
+
+Seed the databse to test with dummy data:
+
+sudo docker compose exec backend python seed.py
+
