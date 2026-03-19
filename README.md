@@ -8,6 +8,7 @@ This repository contains the backend (FastAPI + PostgreSQL), an ETL engine, and 
 
 ## Repository Layout
 
+```
 chronosptm/
 ├── .env # Environment variables (Postgres credentials and DB URL)
 ├── docker-compose.yml # Compose file orchestrating Postgres, backend and frontend
@@ -18,6 +19,7 @@ chronosptm/
 ├── frontend/ # Next.js React Application
 └── data_pipeline/ # ETL code for loading raw proteomics data
 └── etl_processor.py # ETLProcessor class
+```
 
 ## Prerequisites
 
