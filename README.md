@@ -255,3 +255,70 @@ You should see all services (`db`, `backend`, `frontend`) in the `Up` state.
 * API Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
 
 The system should resume from its previous state without data loss.
+
+---
+
+### Automated Data Ingestion (Drop-Folder Workflow)
+
+ChronosPTM implements a zero-touch, folder-based ETL pipeline. New studies can be added without modifying or writing any
+Python code.
+
+---
+
+### 1. Create a Study Folder
+
+Create a new directory inside `assets/`, named using a unique citation key (e.g., `Smith2023`). Place all relevant files
+for the study in this folder, including raw data, the publication PDF, and any supplementary material.
+
+```
+chronosptm/
+└── assets/
+    └── Smith2023/
+        ├── metadata.json              # Required configuration file
+        ├── Smith2023_paper.pdf        # Auto-linked as Paper URL
+        ├── Smith2023_Fig1.png         # Auto-linked as Supplementary
+        └── Smith2023_data.txt         # Raw data for processing
+```
+
+---
+
+### 2. Configure Metadata
+
+Add a `metadata.json` file inside the study folder. This file defines:
+
+* Study-level metadata (name, disease, condition)
+* Column-to-timepoint mappings for parsing raw data
+
+Example:
+
+```
+{
+  "study_name": "Time-resolved Phosphoproteomics of Kinase Inhibition",
+  "disease_doid": "DOID:162",
+  "condition": "DrugX_10uM",
+  "column_mapping": {
+    "Intensity t0 rep1": 0.0,
+    "Intensity t0 rep2": 0.0,
+    "Intensity t2 rep1": 2.0,
+    "Intensity t2 rep2": 2.0,
+    "Intensity t4 rep1": 4.0,
+    "Intensity t4 rep2": 4.0
+  }
+}
+```
+
+---
+
+### 3. Run the Ingestion Engine
+
+Execute the ingestion pipeline from the backend container. The system will:
+
+* Scan the `assets/` directory
+* Detect new (un-ingested) study folders
+* Register file assets in PostgreSQL
+* Parse and transform raw data using the defined metadata
+
+```
+sudo docker compose exec backend python data_pipeline/ingest.py
+```
+

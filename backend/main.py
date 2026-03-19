@@ -16,19 +16,22 @@ defined in ``backend/database.py`` and ``backend/models.py``.
 """
 
 from __future__ import annotations
-
+import shutil
 from io import StringIO
 from typing import Any, Dict, List, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import File, UploadFile, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 import pandas as pd
 
 from database import Base, engine, get_db
 import models
+from models import Study
 
 
 def create_app() -> FastAPI:
@@ -219,7 +222,61 @@ def create_app() -> FastAPI:
         ] = "attachment; filename=chronosptm_export.csv"
         return response
 
+    @app.get("/api/v1/studies/{study_id}/upload")
+    async def upload_study_asset(
+            study_id: int,
+            file: UploadFile = File(...),
+            asset_category: str = Form(..., description="'pdf', 'figure', 'table', 'raw_data', or 'supplementary'"),
+            identifier: str | None = Form(None,
+                                          description="e.g., 'Fig1' or 'TableS1' (Leave blank for main PDF/Raw Data)"),
+            db: Session = Depends(get_db)
+    ):
+        # 1. Find the study
+        study = db.query(Study).filter(Study.id == study_id).first()
+        if not study:
+            raise HTTPException(status_code=404, detail="Study not found")
+
+        # 2. Get the base name (Fallback to Study ID if author_year is missing)
+        base_name = study.author_year if study.author_year else f"Study_{study.id}"
+
+        # 3. Extract the file extension (e.g., 'pdf', 'png', 'xlsx')
+        extension = file.filename.split('.')[-1]
+
+        # 4. Construct the new, standardized filename
+        if asset_category == "pdf":
+            new_filename = f"{base_name}.{extension}"  # -> Smith2023.pdf
+        elif asset_category in ["figure", "table", "supplementary"]:
+            if not identifier:
+                raise HTTPException(status_code=400, detail="Figures and Tables require an identifier (e.g., 'Fig1')")
+            new_filename = f"{base_name}_{identifier}.{extension}"  # -> Smith2023_Fig1.png
+        elif asset_category == "raw_data":
+            new_filename = f"{base_name}_RawData.{extension}"  # -> Smith2023_RawData.xlsx
+        else:
+            new_filename = f"{base_name}_{asset_category}.{extension}"
+
+        # 5. Save the file to the Docker volume
+        file_path = f"/app/assets/{new_filename}"
+        with open(file_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+
+        # 6. Update the database record with the new URL
+        public_url = f"/assets/{new_filename}"
+        if asset_category == "pdf":
+            study.paper_pdf_path = public_url
+        elif asset_category == "raw_data":
+            study.raw_data_path = public_url
+        else:
+            # For figures/tables, you might just save them to a general supplementary_path
+            # or create a separate table for multiple images later.
+            study.supplementary_path = public_url
+
+        db.commit()
+
+        return {
+            "message": "File uploaded and renamed successfully",
+            "saved_as": new_filename,
+            "url": public_url
+        }
+
     return app
-
-
 app = create_app()

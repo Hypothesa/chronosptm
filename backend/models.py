@@ -48,6 +48,7 @@ class Study(Base):
 
     id: int = Column(Integer, primary_key=True, index=True)
     name: str = Column(String(255), nullable=True)
+    author_year: str | None = Column(String(64), nullable=True)
     study_metadata: str | None = Column(String, nullable=True)
     disease_doid: str = Column(String(64), nullable=False, index=True)
     condition: str | None = Column(String(255), nullable=True)
