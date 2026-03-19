@@ -60,9 +60,6 @@ def process_all_folders():
                 author_year=author_year,
                 disease_doid=meta.get("disease_doid", "Unknown"),
                 condition=meta.get("condition", "Unknown"),
-                paper_pdf_path=paper_path,
-                supplementary_path=supp_path,
-                raw_data_path=raw_data_path
             )
             db.add(new_study)
             db.commit()
