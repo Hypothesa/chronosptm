@@ -22,7 +22,7 @@ cascade to its timepoints and observations, preserving referential integrity.
 from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
 
-from .database import Base
+from database import Base
 
 
 class Study(Base):
@@ -48,7 +48,7 @@ class Study(Base):
 
     id: int = Column(Integer, primary_key=True, index=True)
     name: str = Column(String(255), nullable=True)
-    metadata: str | None = Column(String, nullable=True)
+    study_metadata: str | None = Column(String, nullable=True)
     disease_doid: str = Column(String(64), nullable=False, index=True)
     condition: str | None = Column(String(255), nullable=True)
 

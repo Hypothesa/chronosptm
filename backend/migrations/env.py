@@ -10,7 +10,17 @@ from alembic import context
 config = context.config
 
 import os
-from backend.database import Base  # Or 'from backend.models import Base' depending on where Base is defined
+import sys
+from pathlib import Path
+
+# --- THE BULLETPROOF PATH HACK ---
+# This forces Python to look in the /app directory inside Docker
+BASE_DIR = Path(__file__).resolve().parent.parent
+sys.path.append(str(BASE_DIR))
+# ---------------------------------
+
+from database import Base
+import models
 
 # 1. Force Alembic to use the DATABASE_URL from your .env file
 db_url = os.environ.get("DATABASE_URL")

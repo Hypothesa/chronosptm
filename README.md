@@ -147,8 +147,27 @@ target_metadata = Base.metadata
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
+Run migrations from root directory
+
+sudo docker compose exec backend alembic revision --autogenerate -m "initial schema" 
+
+Build database
+
+sudo docker compose exec backend alembic upgrade head
 
 Booting the full stack
 
 sudo docker compose --env-file .env up --build
+
+Check docker processes including hidden
+
+sudo docker compose ps -a
+
+Check docker logs
+
+sudo docker compose logs frontend
+
+Build front end, install typescript, and configurations
+
+sudo docker run --rm -v $(pwd)/frontend:/app -w /app node:18-alpine npm install typescript @types/react @types/node @types/react-dom --save-dev
 
