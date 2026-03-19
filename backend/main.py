@@ -1,0 +1,225 @@
+"""
+FastAPI application for the ChronosPTM backend.
+
+This module wires together the SQLAlchemy models with a REST API. It exposes
+three main endpoints under ``/api/v1``:
+
+* ``GET /api/v1/search`` – Search across studies, diseases (via DOID), or genes.
+* ``GET /api/v1/visualize`` – Retrieve long‑format observation data for plotting
+  time‑series charts on the frontend.
+* ``GET /api/v1/export`` – Export a wide‑format matrix (proteins as rows,
+  timepoints as columns, log2 fold changes as values) as a downloadable CSV.
+
+The API uses CORS middleware to allow requests from the local frontend running
+on ``http://localhost:3000`` and relies on the session factory and models
+defined in ``backend/database.py`` and ``backend/models.py``.
+"""
+
+from __future__ import annotations
+
+from io import StringIO
+from typing import Any, Dict, List, Optional
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+import pandas as pd
+
+from .database import Base, engine, get_db
+from . import models
+
+
+def create_app() -> FastAPI:
+    """Create and configure the FastAPI application instance."""
+    app = FastAPI(title="ChronosPTM API", version="0.1.0")
+
+    # Configure CORS to allow the local frontend access during development
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["http://localhost:3000"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    # Optionally create database tables if they don't exist. In production,
+    # migrations via Alembic should be used instead of autogeneration.
+    Base.metadata.create_all(bind=engine)
+
+    # Define API routes in a subfunction to capture 'app' closure
+    @app.get("/api/v1/search")
+    def search(
+        category: str = Query(
+            ..., description="Entity type to search: 'study', 'disease', or 'gene'"
+        ),
+        q: str = Query(..., description="Search term"),
+        db: Session = Depends(get_db),
+    ) -> List[Dict[str, Any]]:
+        """Search studies, diseases (by DOID), or genes.
+
+        * If ``category`` is ``study`` or ``disease``, the query matches on study
+          name or disease DOID respectively.
+        * If ``category`` is ``gene``, the query searches PTM targets by gene name.
+
+        Returns a list of dictionaries containing matching entities. Invalid
+        categories result in a 400 error.
+        """
+        category = category.lower()
+        q_like = f"%{q}%"
+        if category == "study":
+            stmt = select(models.Study).where(models.Study.name.ilike(q_like))
+            results = db.execute(stmt).scalars().all()
+            return [
+                {
+                    "id": s.id,
+                    "name": s.name,
+                    "disease_doid": s.disease_doid,
+                    "condition": s.condition,
+                }
+                for s in results
+            ]
+        elif category == "disease":
+            stmt = select(models.Study).where(models.Study.disease_doid.ilike(q_like))
+            results = db.execute(stmt).scalars().all()
+            return [
+                {
+                    "id": s.id,
+                    "name": s.name,
+                    "disease_doid": s.disease_doid,
+                    "condition": s.condition,
+                }
+                for s in results
+            ]
+        elif category == "gene":
+            stmt = select(models.PTMTarget).where(models.PTMTarget.gene_name.ilike(q_like))
+            results = db.execute(stmt).scalars().all()
+            return [
+                {
+                    "id": t.id,
+                    "uniprot_id": t.uniprot_id,
+                    "gene_name": t.gene_name,
+                    "modification_type": t.modification_type,
+                    "residue": t.residue,
+                }
+                for t in results
+            ]
+        else:
+            raise HTTPException(status_code=400, detail="Unsupported category; choose study, disease, or gene")
+
+    @app.get("/api/v1/visualize")
+    def visualize(
+        study_id: int = Query(..., description="ID of the study to visualise"),
+        gene: Optional[str] = Query(None, description="Filter by gene name"),
+        uniprot_id: Optional[str] = Query(None, description="Filter by UniProt accession"),
+        db: Session = Depends(get_db),
+    ) -> List[Dict[str, Any]]:
+        """Return observations in long format for plotting.
+
+        Each result includes the protein/PTM identifier, time value, time unit,
+        log2 fold change, and whether the value was imputed. Results can be
+        filtered by gene name or UniProt accession.
+        """
+        # Build base query joining observations to PTM targets, timepoints and study
+        query = (
+            db.query(models.Observation, models.PTMTarget, models.Timepoint)
+            .join(models.PTMTarget, models.Observation.ptm_target_id == models.PTMTarget.id)
+            .join(models.Timepoint, models.Observation.timepoint_id == models.Timepoint.id)
+            .join(models.Study, models.Timepoint.study_id == models.Study.id)
+            .filter(models.Study.id == study_id)
+        )
+        if gene:
+            query = query.filter(models.PTMTarget.gene_name == gene)
+        if uniprot_id:
+            query = query.filter(models.PTMTarget.uniprot_id == uniprot_id)
+        rows = query.all()
+        # Format the response
+        results: List[Dict[str, Any]] = []
+        for obs, ptm, tp in rows:
+            protein_ptm = f"{ptm.gene_name}_{ptm.residue}"
+            results.append(
+                {
+                    "protein_ptm": protein_ptm,
+                    "uniprot_id": ptm.uniprot_id,
+                    "gene_name": ptm.gene_name,
+                    "modification_type": ptm.modification_type,
+                    "residue": ptm.residue,
+                    "time_value": tp.time_value,
+                    "time_unit": tp.time_unit,
+                    "log2fc": obs.log2fc,
+                    "is_imputed": obs.is_imputed,
+                }
+            )
+        return results
+
+    @app.get("/api/v1/export")
+    def export(
+        study_id: int = Query(..., description="Study ID to export data from"),
+        genes: Optional[List[str]] = Query(
+            None, description="Optional list of gene names to filter by", alias="gene"
+        ),
+        uniprot_ids: Optional[List[str]] = Query(
+            None, description="Optional list of UniProt IDs to filter by", alias="uniprot"
+        ),
+        db: Session = Depends(get_db),
+    ) -> StreamingResponse:
+        """Export a wide‑format CSV matrix ready for machine learning.
+
+        The CSV uses the format:
+
+        * Rows: ``<Gene>_<Residue>`` for each unique PTM target.
+        * Columns: numeric timepoints (ordered ascending).
+        * Values: log2 fold change.
+
+        Filters can be applied via ``genes`` and/or ``uniprot_ids`` to restrict
+        the export to specific targets.
+        """
+        # Query observations with joins as in visualize
+        query = (
+            db.query(models.Observation, models.PTMTarget, models.Timepoint)
+            .join(models.PTMTarget, models.Observation.ptm_target_id == models.PTMTarget.id)
+            .join(models.Timepoint, models.Observation.timepoint_id == models.Timepoint.id)
+            .join(models.Study, models.Timepoint.study_id == models.Study.id)
+            .filter(models.Study.id == study_id)
+        )
+        if genes:
+            query = query.filter(models.PTMTarget.gene_name.in_(genes))
+        if uniprot_ids:
+            query = query.filter(models.PTMTarget.uniprot_id.in_(uniprot_ids))
+        rows = query.all()
+        if not rows:
+            raise HTTPException(status_code=404, detail="No data found for the specified filters")
+        # Build a DataFrame for pivoting
+        data = []
+        for obs, ptm, tp in rows:
+            protein_ptm = f"{ptm.gene_name}_{ptm.residue}"
+            data.append(
+                {
+                    "protein_ptm": protein_ptm,
+                    "time_value": tp.time_value,
+                    "log2fc": obs.log2fc,
+                }
+            )
+        df = pd.DataFrame(data)
+        # Pivot to wide format (rows=protein_ptm, columns=time_value)
+        wide = df.pivot(index="protein_ptm", columns="time_value", values="log2fc")
+        # Ensure deterministic ordering of timepoints
+        wide = wide.sort_index().sort_index(axis=1)
+        # Convert to CSV string
+        csv_buffer = StringIO()
+        wide.to_csv(csv_buffer)
+        csv_buffer.seek(0)
+        # Stream the CSV to the client with an attachment header
+        response = StreamingResponse(
+            iter([csv_buffer.getvalue()]), media_type="text/csv"
+        )
+        response.headers[
+            "Content-Disposition"
+        ] = "attachment; filename=chronosptm_export.csv"
+        return response
+
+    return app
+
+
+app = create_app()
