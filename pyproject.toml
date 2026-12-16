@@ -13,11 +13,6 @@ authors = [
 ]
 license = { file = "LICENSE" }
 
-[project.urls]
-Homepage = "https://github.com/bibymaths/chronosptm"
-Issues = "https://github.com/bibymaths/chronosptm/issues"
-Changelog = "https://github.com/bibymaths/chronosptm/blob/main/CHANGELOG.md"
-
 # Define the runtime dependencies. These packages are required to run the
 # backend and ETL pipeline. The format follows PEP 621 and is compatible
 # with dependency managers like uv【971496555973667†L134-L147】.
@@ -30,12 +25,19 @@ dependencies = [
     "pandas>=2.0.0",
     "numpy>=1.23.0",
     "dvc>=3.67.0",
+    "python-multipart",
 ]
+
+[project.urls]
+Homepage = "https://github.com/bibymaths/chronosptm"
+Issues = "https://github.com/bibymaths/chronosptm/issues"
+Changelog = "https://github.com/bibymaths/chronosptm/blob/main/CHANGELOG.md"
 
 [project.optional-dependencies]
 # Development extras (not strictly required to run the app)
 dev = [
     "pytest>=7.0.0",
+    "httpx",
     "ruff>=0.3.0"
 ]
 
