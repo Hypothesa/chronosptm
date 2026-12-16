@@ -25,5 +25,6 @@ baseline time supplied from the study metadata.
 
 ## `metadata.json`
 
-Read by `ingest.py`: `study_name`, `disease_doid`, `condition`, `column_mapping`. Other keys are ignored today; put
-provenance there anyway (`doi`, `baseline_time`, `units`, `data_origin`, `license`) so it can be stored later.
+Read by `ingest.py`: `study_name`, `disease_doid`, `condition`, `column_mapping`. All other keys except `author_year`
+(`license`, `source`, `doi`, `baseline_time`, `units`, `data_origin`, …) are stored as JSON in `studies.study_metadata`.
+They are not used in the calculation. See [ingesting_a_study_pack.md](ingesting_a_study_pack.md).

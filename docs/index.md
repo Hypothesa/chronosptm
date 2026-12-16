@@ -10,6 +10,7 @@ them with an ETL engine, and serves them through a REST API and a web frontend.
 | [ETL](etl.md) | exactly what the pipeline does to a raw file |
 | [API](api.md) | endpoints, parameters, response shapes |
 | [Curating studies](curating_studies.md) | adding a study (DVC workflow) |
+| [Ingesting a study pack](ingesting_a_study_pack.md) | loading a `pkt-models` pack and checking what was stored |
 | [Interoperability](interoperability.md) | using ChronosPTM data in phoskintime and related tools |
 | [Data licensing](data-licensing.md) | what may be stored and served |
 | [Development](development.md) | setup, tests, conventions |
