@@ -29,6 +29,8 @@ All notable changes to this project are documented here.
 - The backend image is built from the repository root and `/app` mirrors it: run `uvicorn backend.main:app` and
   `python backend/seed.py`. Rebuild with `docker compose up --build`. Compose mounts `assets/` read-only.
 
+- The frontend runs on Node.js 26, Next.js 16, React 19 and Recharts 3. Start once with `docker compose up -d --build -V` to
+  replace the old `node_modules` volume.
 - The backend image runs Python 3.14 instead of 3.11; rebuild it with `docker compose up -d --build`. CI tests 3.12 and 3.14,
   and Python 3.12 is now the minimum.
 - The README is a short entry point; setup, migrations and ports moved to `docs/running.md`. It shows the new wordmark.
@@ -46,5 +48,4 @@ All notable changes to this project are documented here.
   needs `alembic stamp head` once; see `docs/first_start_runbook.md`.
 - The backend waits until PostgreSQL accepts connections (C-18).
 - Compose no longer publishes the database port on the host. Use `docker compose exec db` (see `docs/running.md`).
-- Next.js 15.5.31 instead of 14.2.3, which had critical advisories that no 14.x release fixes in full. Start once with
-  `docker compose up --build -V` to replace the old `node_modules` volume.
+- Next.js 14.2.3 had critical advisories that no 14.x release fixes in full; it is replaced (see Changed).

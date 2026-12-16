@@ -32,9 +32,9 @@ A test compares this table with the files that set the versions.
 | Python in the backend image | 3.14 | `backend/Dockerfile` |
 | Python tested in CI | 3.12, 3.14 | `.github/workflows/ci.yml` |
 | PostgreSQL | 15 | `docker-compose.yml` |
-| Node.js | 18 | `frontend/Dockerfile`, `.github/workflows/ci.yml` |
-| Next.js | 15 | `frontend/package.json` |
-| React | 18 | `frontend/package.json` |
+| Node.js | 26 | `frontend/Dockerfile`, `.github/workflows/ci.yml` |
+| Next.js | 16 | `frontend/package.json` |
+| React | 19 | `frontend/package.json` |
 
 The Python packages are fixed in `uv.lock` for development and CI, not in the image ([Development](development.md)).
 
