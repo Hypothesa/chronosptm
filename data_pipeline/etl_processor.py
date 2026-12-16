@@ -192,7 +192,7 @@ class ETLProcessor:
         """
         # Convert to log2; ignore warnings for invalid values
         log_df = df.copy()
-        log_df = log_df.applymap(lambda x: np.log2(x) if pd.notna(x) and x > 0 else np.nan)
+        log_df = log_df.map(lambda x: np.log2(x) if pd.notna(x) and x > 0 else np.nan)
 
         if baseline_time not in log_df.columns:
             raise ValueError(f"Baseline timepoint {baseline_time} not found in columns.")

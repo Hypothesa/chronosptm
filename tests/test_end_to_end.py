@@ -1,16 +1,8 @@
 """Study pack -> ETLProcessor.process_file -> API, on SQLite. All values are synthetic (invented for this test)."""
 import json
 
-import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
-
-PANDAS3 = int(pd.__version__.split(".")[0]) >= 3
-
-pytestmark = pytest.mark.xfail(
-    PANDAS3, strict=True, raises=AttributeError,
-    reason="KNOWN_ISSUES C-01: DataFrame.applymap removed in pandas 3",
-)
 
 METADATA = {
     "study_name": "Synthetic time course",

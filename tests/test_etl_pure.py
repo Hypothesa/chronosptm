@@ -4,8 +4,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-PANDAS3 = int(pd.__version__.split(".")[0]) >= 3
-
 
 @pytest.fixture
 def etl(etl_module):
@@ -39,7 +37,6 @@ def test_aggregate_requires_matching_columns(etl):
         etl._aggregate_replicates(pd.DataFrame({"x": [1.0]}))
 
 
-@pytest.mark.xfail(PANDAS3, strict=True, reason="KNOWN_ISSUES C-01: DataFrame.applymap removed in pandas 3")
 def test_baseline_is_dropped_and_log2(etl):
     agg = pd.DataFrame({0.0: [1.0, 4.0], 1.0: [2.0, 1.0], 2.0: [8.0, 4.0]})
     fc = etl._baseline_normalize(agg, 0.0)
@@ -48,7 +45,6 @@ def test_baseline_is_dropped_and_log2(etl):
     assert fc.loc[1].tolist() == [-2.0, 0.0]
 
 
-@pytest.mark.xfail(PANDAS3, strict=True, reason="KNOWN_ISSUES C-01")
 def test_missing_baseline_time_raises(etl):
     with pytest.raises(ValueError):
         etl._baseline_normalize(pd.DataFrame({1.0: [1.0]}), 0.0)
