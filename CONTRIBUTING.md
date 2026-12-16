@@ -26,9 +26,8 @@ One person maintains this project, so a review can take a while.
 ```bash
 git clone https://github.com/bibymaths/chronosptm.git
 cd chronosptm
-uv venv --python 3.12 && source .venv/bin/activate     # Python 3.11+ is required
-uv pip install -e '.[dev]'
-pytest
+uv sync --locked --extra dev --python 3.12     # Python 3.11+ is required
+uv run --locked --extra dev pytest
 ```
 
 The unit tests need no database. The full stack (PostgreSQL, API, frontend) runs under Docker Compose; see the
