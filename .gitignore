@@ -217,3 +217,10 @@ __marimo__/
 .idea/
 frontend/.next/
 frontend/node_modules/
+
+# Built documentation site
+site/
+.cache/
+
+# The generated marks are tracked, unlike other images
+!docs/assets/brand/*.png
