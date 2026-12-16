@@ -2,7 +2,7 @@
 
 This page is guidance, not legal advice.
 
-- The repository's MIT licence covers code only ([DATA_LICENSE.md](../DATA_LICENSE.md)).
+- The repository's MIT licence covers code only ([DATA_LICENSE.md](https://github.com/bibymaths/chronosptm/blob/main/DATA_LICENSE.md)).
 - Record each article's licence when you add a study (`license` in `metadata.json`).
 - **Open-access articles under CC BY or CC BY-NC** may be redistributed with attribution (and, for NC, not
   commercially). Check which one the article carries; journals differ, and a journal's open-access policy does not

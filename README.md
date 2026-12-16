@@ -6,6 +6,36 @@ serving them via a REST API.
 
 This repository contains the backend (FastAPI + PostgreSQL), an ETL engine, and a Next.js frontend.
 
+[![ci](https://github.com/bibymaths/chronosptm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bibymaths/chronosptm/actions/workflows/ci.yml)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-1f2a44)](https://github.com/bibymaths/chronosptm/blob/main/LICENSE)
+
+<!-- --8<-- [start:status] -->
+**Status: research prototype. The path from a study pack to the API works on invented data; it is untested on a real study.**
+
+- *Tested automatically, with invented data, on SQLite:* the ETL steps, ingest and its retry, `/visualize`, `/export`, the
+  migrations.
+- *Tried by hand, with invented data:* the Docker Compose stack and the migrations on PostgreSQL 15.
+- *Not tested:* a real study, the DVC workflow, `/search` beyond a first call. **The frontend shows a built-in demo chart, not
+  API data.** The asset upload route does not work, and the API has no authentication. Everything known to be wrong is in
+  [KNOWN_ISSUES](https://github.com/bibymaths/chronosptm/blob/main/KNOWN_ISSUES.md).
+
+**Data statement.** This repository redistributes no study data; curated data stay under their publishers' licences. See
+[data licensing](https://github.com/bibymaths/chronosptm/blob/main/docs/data-licensing.md) (not legal advice).
+
+Contributions follow [CONTRIBUTING](https://github.com/bibymaths/chronosptm/blob/main/CONTRIBUTING.md): no real or
+paper-derived data, ever. Report vulnerabilities privately as described in
+[SECURITY](https://github.com/bibymaths/chronosptm/blob/main/SECURITY.md).
+
+## Related projects
+
+| repository | what it is |
+|---|---|
+| [phoskintime](https://github.com/bibymaths/phoskintime) | the modelling library: builds, fits and bundles |
+| [phoskintime-vis](https://github.com/BioVisForge/phoskintime-vis) | offline viewer for run bundles |
+| [chronosptm](https://github.com/bibymaths/chronosptm) | this repository: curated PTM time series |
+| [phoskintime-models](https://github.com/bibymaths/phoskintime-models) | fitted models, each tied to its data and licence |
+<!-- --8<-- [end:status] -->
+
 ## Repository Layout
 
 ```
@@ -273,6 +303,9 @@ Python code.
 ---
 
 ### 1. Create a Study Folder
+
+> **This repository is public.** Never commit a study folder, paper or supplement. Prefer
+> [docs/ingesting_a_study_pack.md](docs/ingesting_a_study_pack.md), which keeps the files outside the repository.
 
 Create a new directory inside `assets/`, named using a unique citation key (e.g., `Smith2023`). Place all relevant files
 for the study in this folder, including raw data, the publication PDF, and any supplementary material.

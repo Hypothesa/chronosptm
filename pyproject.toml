@@ -41,6 +41,10 @@ dev = [
     "ruff>=0.3.0"
 ]
 
+[dependency-groups]
+# Documentation site only; not needed to run or test the project
+docs = ["zensical==0.1.6"]
+
 [build-system]
 # Use hatchling to build distributions from this pyproject.toml. Hatchling is
 # lightweight and widely supported by modern Python packaging tools.

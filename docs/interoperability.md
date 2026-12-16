@@ -13,6 +13,8 @@ sites written `S_473`, and times in minutes. Conversions (all in the `phoskintim
 | `is_imputed = true` | refuse (or record the decision) |
 | `gene_name` | `GeneID` |
 
+The exact call and what is missing from the answer: [Fetch contract](fetch_contract.md).
+
 Verified on SQLite: a curated pSTAT5 series, ingested by the real ETL and read back through `/visualize`, reproduces
 the curated fold changes to 1e-9 after these conversions.
 

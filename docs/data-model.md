@@ -31,4 +31,4 @@ therefore has no observation at its first time point. See [etl.md](etl.md).
 ## Not in the model
 
 Columns for DOI, units or readout type, data origin (exact, table, digitized), uncertainty, source figure and article
-licence (ingest keeps them as JSON in `study_metadata`); non-PTM readouts, structured experimental conditions. Proposed in [ROADMAP](../ROADMAP.md).
+licence (ingest keeps them as JSON in `study_metadata`); non-PTM readouts, structured experimental conditions. Proposed in [ROADMAP](https://github.com/bibymaths/chronosptm/blob/main/ROADMAP.md).

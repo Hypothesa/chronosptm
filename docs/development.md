@@ -22,6 +22,14 @@ TEST_POSTGRES_URL=postgresql+psycopg2://postgres:test@127.0.0.1:55432/postgres p
 docker stop chronos-test-pg
 ```
 
+## Documentation site
+
+```bash
+uv run --only-group docs zensical build --strict     # writes site/, ignored by git
+uv run --only-group docs zensical serve              # http://localhost:8000; stop the backend first
+python3 tools/build_brand.py                         # logo and icons; needs Inkscape for the PNG files
+```
+
 ## Full stack
 
 Docker Compose runs PostgreSQL, the API and the frontend; create `.env` first (see README). The Alembic steps are in
@@ -30,5 +38,5 @@ way with a synthetic study; the frontend has not.
 
 ## Conventions
 
-Branches `fix/ feat/ docs/ ci/ data/`; imperative commit messages; Alembic migration for every schema change;
-CHANGELOG entry for visible changes. See [CONTRIBUTING](../CONTRIBUTING.md).
+Branches `fix/ feat/ docs/ ci/`; imperative commit messages; Alembic migration for every schema change;
+CHANGELOG entry for visible changes. See [CONTRIBUTING](https://github.com/bibymaths/chronosptm/blob/main/CONTRIBUTING.md).
