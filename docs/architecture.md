@@ -10,15 +10,42 @@ raw study folder ──ingest──► ETLProcessor ──► PostgreSQL ◄─�
 
 | component | location | notes |
 |---|---|---|
-| Database | `postgres:15` (Docker) | schema in `backend/models.py`, baseline migration `backend/migrations/versions/52b5b9f92e83_initial_schema.py`; the API also creates missing tables at startup |
+| Database | PostgreSQL (Docker) | schema in `backend/models.py`, baseline migration `backend/migrations/versions/52b5b9f92e83_initial_schema.py`; the API also creates missing tables at startup |
 | API | `backend/main.py` (FastAPI) | run as `uvicorn backend.main:app` |
 | ETL | `data_pipeline/etl_processor.py` | imports `backend.database` and `backend.models` |
-| Ingest | `data_pipeline/ingest.py` | scans `/app/assets/<author_year>/` (compose mounts `assets/` there, read-only) |
-| Frontend | `frontend/` (Next.js) | not covered by this documentation |
-| Study data | DVC-tracked folders | [curating_studies.md](curating_studies.md) |
+| Ingest | `data_pipeline/ingest.py` | scans `/app/assets/<study key>/`; compose mounts `assets/` there, read-only. [Ingesting a study pack](ingesting_a_study_pack.md) mounts the pack from outside instead |
+| Frontend | `frontend/` (Next.js) | one page with a built-in demo chart; it does not show API data yet (KNOWN_ISSUES C-19) |
+| Study data | outside this repository, may be versioned with DVC | [curating_studies.md](curating_studies.md) |
 
 **Imports**: everything goes through the `backend` and `data_pipeline` packages, with the repository root on the path.
 In the container `/app` mirrors the repository root.
 
 **Verified** (pandas 2 and 3 on SQLite in the tests, and by hand on PostgreSQL 15 under Docker Compose): ETL → tables →
-`visualize` / `export`. **Not run**: DVC, the frontend.
+`visualize` / `export`. **Not tested**: the frontend beyond its build and first page.
+
+## Versions
+
+A test compares this table with the files that set the versions.
+
+| component | version | set in |
+|---|---|---|
+| Python in the backend image | 3.11 | `backend/Dockerfile` |
+| Python tested in CI | 3.11, 3.12 | `.github/workflows/ci.yml` |
+| PostgreSQL | 15 | `docker-compose.yml` |
+| Node.js | 18 | `frontend/Dockerfile`, `.github/workflows/ci.yml` |
+| Next.js | 15 | `frontend/package.json` |
+| React | 18 | `frontend/package.json` |
+
+The Python packages are fixed in `uv.lock` for development and CI, not in the image ([Development](development.md)).
+
+## Folders
+
+```
+backend/          API, database models, Alembic migrations, seed.py (demo data)
+data_pipeline/    ETL engine and ingest script
+frontend/         Next.js page
+docs/             this site; docs/assets/brand/ holds the logo files
+tests/            test suite, invented data only
+tools/            brand files, public-safety and denylist checks
+assets/           mounted into the backend for ingest; holds no study data in git
+```

@@ -16,13 +16,14 @@ serves them through a REST API.
 
 | page | content |
 |---|---|
-| [Architecture](architecture.md) | components, how they connect, what runs where |
+| [Running the stack](running.md) | settings, migrations, start and stop, ports |
+| [Architecture](architecture.md) | components, versions, folders |
 | [Data model](data-model.md) | the four tables and what each column means |
 | [ETL](etl.md) | exactly what the pipeline does to a raw file |
 | [API](api.md) | endpoints, parameters, response shapes |
 | [Fetch contract](fetch_contract.md) | what `phoskintime-models` reads, and what it has to add |
 | [Interoperability](interoperability.md) | using ChronosPTM data in phoskintime and related tools |
-| [Curating studies](curating_studies.md) | adding a study (DVC workflow) |
+| [Curating studies](curating_studies.md) | versioning study folders with DVC |
 | [Ingesting a study pack](ingesting_a_study_pack.md) | loading a `pkt-models` pack and checking what was stored |
 | [Data licensing](data-licensing.md) | what may be stored and served |
 | [First-start runbook](first_start_runbook.md) | bringing an existing database up to date and starting the stack |
@@ -30,3 +31,5 @@ serves them through a REST API.
 | [Known issues](known_issues.md) | what is broken or incomplete |
 | [Snapshot idea](snapshot_export_idea.md) | a design note; nothing is implemented |
 | [Maintainer runbook](maintainer_runbook.md) | GitHub settings the owner applies |
+
+--8<-- "README.md:ecosystem"

@@ -1,27 +1,30 @@
 # Fetch contract
 
 What [phoskintime-models](https://github.com/bibymaths/phoskintime-models) reads from ChronosPTM, read from its code
-(`pktmodels.chronos.fetch_visualize` and `pktmodels.fetch.to_ms`) on 2026-12-16. All numbers on this page are invented.
+(`pktmodels.chronos` and `pktmodels.fetch.to_ms`, commit `15bbd7a`) on 2026-12-16. All numbers on this page are invented.
 
-## The call
+## The calls
 
 ```bash
-pkt-models fetch --pack PACK --api http://localhost:8000 --study-id 7 --out DIR
+pkt-models fetch --pack PACK --api http://localhost:8000 --out DIR
 ```
 
-sends one request:
+sends two requests:
 
 ```
+GET /api/v1/studies?key=Synthetic2026_demo
 GET /api/v1/visualize?study_id=7
 ```
 
-- The kit uses `/visualize`, **not** `/export`. `/export` has no site type, unit or imputation flag.
-- The id is the numeric database id, **not** the study key. Find it with `GET /api/v1/studies?key=<KEY>`, which matches the
-  whole key only, and refuse the answer unless it has exactly one entry. `/search` also finds longer keys.
-- The same answer holds the licence, DOI, source, baseline time and units ([API](api.md)), to compare with the pack.
-- The answer does not name the study, so a wrong id goes unnoticed. Compare the values with the pack.
+1. `/studies` finds the study by the pack's study key; nobody types a numeric id. The kit refuses the answer unless it has
+   exactly one entry whose name, disease, condition, licence, DOI, source, baseline time and units equal the pack's.
+2. `/visualize` returns the records. The kit refuses them unless their proteins, sites and times are the pack's. **It does not
+   compare the values.**
 
-## What it receives
+Renaming or removing any of these fields, or changing how the key matches, breaks the kit. It does not use `/export`, which
+has no site type, unit or imputation flag.
+
+## What `/visualize` returns
 
 One record per stored value:
 
@@ -30,16 +33,8 @@ One record per stored value:
  "residue": "Y10", "time_value": 0.5, "time_unit": "hours", "log2fc": 3.0, "is_imputed": false}
 ```
 
-## What `/visualize` does not return
-
-| item | where the kit gets it today | in ChronosPTM |
-|---|---|---|
-| baseline time | `metadata.json` of the pack | stored in `studies.study_metadata`; returned by `/studies` and `/search` |
-| DOI, study key | `metadata.json` of the pack | DOI returned by `/studies` and `/search`; the key is the start of `name` |
-| licence, source label | its own `licences/<study>.toml` | returned by `/studies` and `/search` |
-| units of the original values | `metadata.json` of the pack | returned by `/studies` and `/search` |
-
-The pack is therefore needed for every fetch (`--pack` is required).
+It names neither the study nor its baseline time. The licence, DOI, source, baseline time and units come from `/studies`
+([API](api.md)). The kit still needs the pack (`--pack` is required): it compares the answers with it.
 
 ## What the kit does with it
 

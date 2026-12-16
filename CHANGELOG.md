@@ -29,7 +29,9 @@ All notable changes to this project are documented here.
 - The backend image is built from the repository root and `/app` mirrors it: run `uvicorn backend.main:app` and
   `python backend/seed.py`. Rebuild with `docker compose up --build`. Compose mounts `assets/` read-only.
 
-- Compose publishes the API and the frontend on 127.0.0.1 only; see "Access from other machines" in the README.
+- The README is a short entry point; setup, migrations and ports moved to `docs/running.md`. It shows the new wordmark.
+- Compose publishes the API and the frontend on 127.0.0.1 only; see "Access from other machines" in
+  `docs/running.md`.
 - Compose builds `DATABASE_URL` from the `POSTGRES_*` values; a `DATABASE_URL` line in `.env` is no longer read.
 
 ### Fixed
@@ -39,8 +41,8 @@ All notable changes to this project are documented here.
 - The ETL works on pandas 3 (C-01). The minimum pandas version is now 2.1; CI tests pandas 2 and 3.
 - A failed ingest no longer leaves an empty study that blocks the retry (C-16).
 - `alembic upgrade head` creates the full schema on an empty database (C-17). A database whose tables the API created
-  needs `alembic stamp head` once; see "Database Migrations" in the README.
+  needs `alembic stamp head` once; see `docs/first_start_runbook.md`.
 - The backend waits until PostgreSQL accepts connections (C-18).
-- Compose no longer publishes the database port on the host. Use `docker compose exec db psql` (see the README).
+- Compose no longer publishes the database port on the host. Use `docker compose exec db` (see `docs/running.md`).
 - Next.js 15.5.31 instead of 14.2.3, which had critical advisories that no 14.x release fixes in full. Start once with
   `docker compose up --build -V` to replace the old `node_modules` volume.
