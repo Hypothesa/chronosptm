@@ -29,8 +29,9 @@ All notable changes to this project are documented here.
 - The backend image is built from the repository root and `/app` mirrors it: run `uvicorn backend.main:app` and
   `python backend/seed.py`. Rebuild with `docker compose up --build`. Compose mounts `assets/` read-only.
 
-- The frontend runs on Node.js 26, Next.js 16, React 19 and Recharts 3. Start once with `docker compose up -d --build -V` to
-  replace the old `node_modules` volume.
+- The frontend runs on Node.js 26, Next.js 16, React 19, Recharts 3, Tailwind CSS 4 and TypeScript 7. Start once with
+  `docker compose up -d --build -V` to replace the old `node_modules` volume. Tailwind 4 needs Chrome 111, Safari 16.4 or
+  Firefox 128, or later.
 - The backend image runs Python 3.14 instead of 3.11; rebuild it with `docker compose up -d --build`. CI tests 3.12 and 3.14,
   and Python 3.12 is now the minimum.
 - The README is a short entry point; setup, migrations and ports moved to `docs/running.md`. It shows the new wordmark.
