@@ -1,6 +1,7 @@
 # Known issues
 
-Found by reading the code and running its pure steps at commit `41bd3df` (2026-12-16 audit, offline). Fixed items
+Found by reading the code and running its pure steps at commit `41bd3df` (2026-12-16 audit, offline); C-16 to C-18 were
+found while fixing C-02 to C-04. Fixed items
 are marked with their commit; each remaining fix changes behaviour and needs its own reviewed change.
 
 **Check** column: **ran** = reproduced by running the code (SQLite, pandas 2.x and 3.1.2); **read** = from reading the
@@ -26,6 +27,9 @@ frontend, the `/search` and `/upload` endpoints. (The C-04 fix was checked with 
 | C-13 | L | read | `condition` is a single string; no structure for experimental design (stimulus, dose, mode). Non-PTM readouts (total protein, receptor levels) have no place. | `models.py` |
 | C-14 | L | read | `PTMTarget` rows are global, not per study; there is no uniqueness constraint on (UniProt, gene, type, residue). | `models.py` |
 | C-15 | L | read | The package author is a placeholder (`support@example.com`). | `pyproject.toml` |
+| C-16 | M | ran | A failed ingest blocks its own retry: the study row is committed before the ETL runs, so after an ETL error the next run reports the study as "Already exists" and skips it, with no time points stored. Until fixed, delete its `studies` row by hand. | `ingest.py` |
+| C-17 | H | ran | The initial Alembic migration is empty: `alembic upgrade head` on a fresh database creates only `alembic_version`. The tables come from `create_all` when the API starts, so a later migration that alters `studies` fails on a fresh database. | `migrations/versions/52b5b9f92e83_initial_schema.py`, `main.py` |
+| C-18 | M | ran | The backend can crash on first start: compose does not wait until PostgreSQL accepts connections (`depends_on` without a health check) and `main.py` connects on import. Restarting the backend gets past it. | `docker-compose.yml` |
 
 What **was** verified to work (SQLite, pandas 2.x): `ETLProcessor.process_file` writes studies, time points, PTM
 targets and observations; `GET /api/v1/visualize` and `GET /api/v1/export` return them (long and wide format). See
