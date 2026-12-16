@@ -1,0 +1,29 @@
+# ETL
+
+`ETLProcessor(column_mapping, time_unit)` in `data_pipeline/etl_processor.py`. The steps below were read and the
+output checked by running them on a real series (SQLite, pandas 2.x).
+
+**Input file** (CSV/TSV/TXT): columns `UniProt`, `Gene`, `PTM`, plus one intensity column per sample. `column_mapping`
+(from `metadata.json`) maps a sample column name to a numeric time. Several columns with the same time are replicates.
+
+1. **Aggregate** replicates per time: row-wise **median**, non-numeric values become missing.
+2. **Baseline**: the smallest mapped time is the baseline.
+3. **Normalise**: log2 of each value (values ≤ 0 become missing), subtract the baseline column, **drop the baseline
+   column**, drop rows with no valid value.
+4. **Impute**: rows with more than 50 % missing values are dropped; remaining gaps are linearly interpolated (edge gaps
+   take the nearest value) and marked `is_imputed`.
+5. **PTM annotation**: `_standardize_ptm` maps text such as `Phospho (STY) Y694` or `pY694` to (`Phosphorylation`,
+   `Y694`). Matching is by short substring keywords; unknown modifications can be mislabelled (KNOWN_ISSUES C-08).
+6. **Insert**: creates the study (if absent), one `timepoints` row per remaining time, `ptm_targets` as needed, and
+   `observations`.
+
+## Worked example (invented numbers)
+
+An **invented** series for `GENEA` (site Y10) with the values 10, 80, 40, 20 and 5 at 0, 1, 2, 4 and 8 h gives `log2fc` = 3,
+2, 1 and -1 at 1, 2, 4 and 8 h and **no row at 0 h**. Fold change is recovered as `2**log2fc` (8 at 1 h), with the
+baseline time supplied from the study metadata.
+
+## `metadata.json`
+
+Read by `ingest.py`: `study_name`, `disease_doid`, `condition`, `column_mapping`. Other keys are ignored today; put
+provenance there anyway (`doi`, `baseline_time`, `units`, `data_origin`, `license`) so it can be stored later.

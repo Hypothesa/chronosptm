@@ -1,6 +1,6 @@
-from etl_processor import ETLProcessor
-from ingest import process_all_folders
-import ingest
+from data_pipeline.etl_processor import ETLProcessor
+from data_pipeline.ingest import process_all_folders
+from data_pipeline import ingest
 
 process_file = ETLProcessor.process_file
 

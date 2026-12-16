@@ -1,6 +1,6 @@
 import random
-from database import SessionLocal
-from models import Study, Timepoint, PTMTarget, Observation
+from backend.database import SessionLocal
+from backend.models import Study, Timepoint, PTMTarget, Observation
 
 
 def seed_db():

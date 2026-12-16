@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: >
+  If you use ChronosPTM in your research, please cite it using the metadata in this file.
+  Also cite the original studies whose data you use.
+title: "ChronosPTM: a time-resolved PTM database and API"
+authors:
+  - family-names: Mishra
+    given-names: Abhinav
+    orcid: "https://orcid.org/0009-0005-3179-7408"
+repository-code: "https://github.com/bibymaths/chronosptm"
+license: MIT
+version: "0.1.0"
+keywords:
+  - post-translational modifications
+  - phosphoproteomics
+  - time series
+  - database
+  - API
+  - ETL
+type: software
+abstract: >
+  ChronosPTM is a database, ETL engine and REST API for time-resolved post-translational-modification data
+  (log2 fold change over time) curated from published studies, in a format ready for modelling.

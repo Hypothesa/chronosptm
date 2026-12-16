@@ -1,0 +1,30 @@
+# Changelog
+
+All notable changes to this project are documented here.
+
+## [Unreleased]
+
+### Added
+
+- Community files: `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `TERMS_OF_USE.md`, `THIRD_PARTY.md`,
+  `DATA_LICENSE.md`, `CITATION.cff`, `.zenodo.json`, `KNOWN_ISSUES.md`, `ROADMAP.md`.
+- GitHub issue forms, pull-request template, `CODEOWNERS`, Dependabot configuration and a tests workflow.
+- Documentation under `docs/`: architecture, data model, API, ETL, interoperability, data licensing, development.
+- Unit tests for the pure ETL steps (`tests/`).
+- Import smoke tests, an Alembic upgrade/downgrade test and an end-to-end test (study pack to API) on SQLite.
+
+### Changed
+
+- `pyproject.toml`: real author, licence, URLs and pytest configuration (no code change).
+- The backend image is built from the repository root and `/app` mirrors it: run `uvicorn backend.main:app` and
+  `python backend/seed.py`. Rebuild with `docker compose up --build`. Compose mounts `assets/` read-only.
+
+### Fixed
+
+- One import layout for the API, the ETL, ingest and the container (C-02, C-03, C-04).
+- `pip install -e .` works again: `dependencies` was placed under `[project.urls]`. `python-multipart` is declared.
+- The ETL works on pandas 3 (C-01). The minimum pandas version is now 2.1; CI tests pandas 2 and 3.
+- A failed ingest no longer leaves an empty study that blocks the retry (C-16).
+- `alembic upgrade head` creates the full schema on an empty database (C-17). A database whose tables the API created
+  needs `alembic stamp head` once; see "Database Migrations" in the README.
+- The backend waits until PostgreSQL accepts connections (C-18).

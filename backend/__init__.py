@@ -1,4 +1,4 @@
-from database import Base
-import models
+from backend.database import Base
+from backend import models
 
 __all__ = ["Base", "models"]

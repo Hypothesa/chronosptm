@@ -11,12 +11,19 @@ services:
       - db_data:/var/lib/postgresql/data
     ports:
       - "5432:5432"
+    healthcheck:
+      # Over TCP on purpose: while a new volume is being initialised, the image runs a temporary
+      # server that answers on the socket only, so a socket check would report ready too early.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   # Python FastAPI backend service
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     # Pass through environment variables defined in .env
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -26,10 +33,14 @@ services:
       POSTGRES_PORT: ${POSTGRES_PORT}
       DATABASE_URL: ${DATABASE_URL}
     volumes:
-      # Mount the backend code into the container for live reload during development
-      - ./backend:/app
+      # Mount the code into the container for live reload during development
+      - ./backend:/app/backend
+      - ./data_pipeline:/app/data_pipeline
+      # Study folders read by data_pipeline/ingest.py
+      - ./assets:/app/assets:ro
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     ports:
       - "8000:8000"
 
