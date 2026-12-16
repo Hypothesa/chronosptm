@@ -10,7 +10,7 @@ This repository contains the backend (FastAPI + PostgreSQL), an ETL engine, and 
 
 ```
 chronosptm/
-├── .env # Environment variables (Postgres credentials and DB URL)
+├── .env.example # Template for .env (PostgreSQL credentials, never committed)
 ├── docker-compose.yml # Compose file orchestrating Postgres, backend and frontend
 ├── backend/ # FastAPI app, models and database configuration
 │ ├── database.py # SQLAlchemy engine and session management
@@ -44,7 +44,12 @@ newgrp docker
 
 ## Step 2: Environment Setup & Booting the Database
 
-Create a `.env` file in the root directory with PostgreSQL credentials.
+Create a `.env` file in the root directory with PostgreSQL credentials. Compose builds the database URL from them.
+
+```bash
+cp .env.example .env && chmod 600 .env     # then replace every value
+```
+
 
 ```bash
 # Start PostgreSQL in the background

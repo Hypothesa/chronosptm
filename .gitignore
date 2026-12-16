@@ -135,10 +135,10 @@ celerybeat.pid
 *.sage.py
 
 # Environments
-.env
-.envrc
+.env*
+!.env.example
 .venv
-env/
+env
 venv/
 ENV/
 env.bak/
@@ -212,3 +212,8 @@ __marimo__/
 *.zip
 *.h5
 *.parquet
+
+# Editor and frontend build output
+.idea/
+frontend/.next/
+frontend/node_modules/
