@@ -1,0 +1,14 @@
+{
+  "title": "ChronosPTM: a time-resolved PTM database and API",
+  "description": "ChronosPTM is a database, ETL engine and REST API for time-resolved post-translational-modification data (log2 fold change over time) curated from published studies.",
+  "upload_type": "software",
+  "version": "0.1.0",
+  "access_right": "open",
+  "license": "MIT",
+  "language": "eng",
+  "creators": [{"name": "Mishra, Abhinav", "orcid": "0009-0005-3179-7408"}],
+  "keywords": ["post-translational modifications", "phosphoproteomics", "time series", "database", "API"],
+  "related_identifiers": [
+    {"relation": "isSupplementTo", "identifier": "https://github.com/bibymaths/chronosptm", "scheme": "url"}
+  ]
+}

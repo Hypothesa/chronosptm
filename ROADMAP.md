@@ -1,0 +1,17 @@
+# Roadmap
+
+This is a proposal for the maintainer to confirm or change; none of it is a commitment.
+
+**Principle**: ChronosPTM stores curated measured series and serves them faithfully. It does not model, fit or
+interpret them. Study-specific facts enter through `metadata.json`, never through code constants.
+
+| order | item | why | issue |
+|---|---|---|---|
+| 1 | Make the import layout consistent and `ingest.py` importable | nothing can be ingested today | C-02, C-03, C-04 |
+| 2 | Support pandas 3 (`DataFrame.map`) and add CI | the ETL fails on current pandas | C-01 |
+| 3 | Store provenance: DOI, units/readout, data origin, uncertainty, licence, baseline time | needed for reproducible fits and for lawful redistribution | C-09, C-12 |
+| 4 | Make imputation optional and report dropped rows | measured values should be separable from interpolated ones | C-10 |
+| 5 | Read `time_unit` from `metadata.json` | non-hour studies | C-11 |
+| 6 | Safe, authenticated asset upload (or remove the route) | C-05, C-06, C-07 | |
+| 7 | Study-level and condition metadata; non-PTM readouts | pulse vs sustained designs, receptor/total-protein series | C-13 |
+| 8 | Integration tests on PostgreSQL in CI | only SQLite has been exercised | |

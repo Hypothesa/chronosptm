@@ -1,0 +1,36 @@
+name: Data correction or new study
+description: Report a wrong value or propose a study to add
+labels: ["data"]
+body:
+  - type: input
+    id: doi
+    attributes:
+      label: Study DOI
+    validations:
+      required: true
+  - type: input
+    id: location
+    attributes:
+      label: Figure, table or file the value comes from
+    validations:
+      required: true
+  - type: dropdown
+    id: origin
+    attributes:
+      label: How were the values obtained?
+      options: [exact (source data), table, digitized from a figure, author-provided]
+    validations:
+      required: true
+  - type: input
+    id: license
+    attributes:
+      label: Article licence (CC BY, CC BY-NC, subscription, unknown)
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: What is wrong, or what should be added
+      description: Do not attach papers, supplements or figure images.
+    validations:
+      required: true

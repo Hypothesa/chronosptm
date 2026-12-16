@@ -322,3 +322,22 @@ Execute the ingestion pipeline from the backend container. The system will:
 sudo docker compose exec backend python data_pipeline/ingest.py
 ```
 
+## Documentation
+
+See [`docs/`](docs/index.md): architecture, data model, ETL, API, interoperability, data licensing, development.
+Known problems are listed in [KNOWN_ISSUES.md](KNOWN_ISSUES.md); planned work in [ROADMAP.md](ROADMAP.md).
+
+## Contributing and community
+
+[CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [SECURITY.md](SECURITY.md) ·
+[CHANGELOG.md](CHANGELOG.md)
+
+## Citing
+
+See [CITATION.cff](CITATION.cff). Also cite the original studies whose data you use.
+
+## Licence
+
+Code: MIT ([LICENSE](LICENSE)). Study data keeps the licence of its source: [DATA_LICENSE.md](DATA_LICENSE.md),
+[TERMS_OF_USE.md](TERMS_OF_USE.md), [THIRD_PARTY.md](THIRD_PARTY.md).
+

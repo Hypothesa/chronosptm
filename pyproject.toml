@@ -9,8 +9,14 @@ description = "ChronosPTM: A time-resolved PTM database and API"
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [
-    { name = "ChronosPTM Team", email = "support@example.com" }
+    { name = "Abhinav Mishra", email = "mishraabhinav36@gmail.com" }
 ]
+license = { file = "LICENSE" }
+
+[project.urls]
+Homepage = "https://github.com/bibymaths/chronosptm"
+Issues = "https://github.com/bibymaths/chronosptm/issues"
+Changelog = "https://github.com/bibymaths/chronosptm/blob/main/CHANGELOG.md"
 
 # Define the runtime dependencies. These packages are required to run the
 # backend and ETL pipeline. The format follows PEP 621 and is compatible
@@ -45,3 +51,6 @@ packages = [
     "backend",
     "data_pipeline"
 ]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

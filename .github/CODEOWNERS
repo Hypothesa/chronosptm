@@ -1,0 +1,9 @@
+# Default owner for all files
+* @bibymaths
+
+docs/ @bibymaths
+.github/ @bibymaths
+backend/migrations/ @bibymaths
+data_pipeline/ @bibymaths
+pyproject.toml @bibymaths
+docker-compose.yml @bibymaths
