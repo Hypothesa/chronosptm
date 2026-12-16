@@ -7,6 +7,9 @@ from data_pipeline.etl_processor import ETLProcessor
 
 ASSETS_DIR = Path("/app/assets")
 
+# metadata.json keys that are stored elsewhere; all others (licence, source, DOI, ...) go to Study.study_metadata
+STORED_ELSEWHERE = {"study_name", "author_year", "disease_doid", "condition", "column_mapping"}
+
 
 def process_all_folders():
     assets_dir = ASSETS_DIR
@@ -36,7 +39,9 @@ def process_all_folders():
 
             # Load the metadata
             with open(meta_file, 'r') as f:
-                meta = json.load(f)
+                # Python writes missing numbers as NaN, which is not valid JSON: read them as null
+                meta = json.load(f, parse_constant=lambda _: None)
+            provenance = {key: value for key, value in meta.items() if key not in STORED_ELSEWHERE}
 
             # Categorize the files in this specific folder
             paper_path, raw_data_path, supp_path = None, None, None
@@ -60,6 +65,7 @@ def process_all_folders():
             new_study = Study(
                 name=meta.get("study_name", "Unknown Study"),
                 author_year=author_year,
+                study_metadata=json.dumps(provenance, ensure_ascii=False) if provenance else None,
                 disease_doid=meta.get("disease_doid", "Unknown"),
                 condition=meta.get("condition", "Unknown"),
             )

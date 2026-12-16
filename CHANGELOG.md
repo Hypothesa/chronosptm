@@ -12,6 +12,8 @@ All notable changes to this project are documented here.
 - Documentation under `docs/`: architecture, data model, API, ETL, interoperability, data licensing, development.
 - Unit tests for the pure ETL steps (`tests/`).
 - Import smoke tests, an Alembic upgrade/downgrade test and an end-to-end test (study pack to API) on SQLite.
+- Ingest stores the licence, source and other provenance from `metadata.json` in `studies.study_metadata` (part of C-12).
+- `docs/ingesting_a_study_pack.md`: how to load a `pkt-models` study pack and check what was stored.
 
 ### Changed
 
