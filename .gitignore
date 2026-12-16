@@ -224,3 +224,6 @@ site/
 
 # The generated marks are tracked, unlike other images
 !docs/assets/brand/*.png
+
+# Local compose settings, such as other ports
+docker-compose.override.yml

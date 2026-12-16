@@ -35,8 +35,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    # This machine only; see "Access from other machines" in the README
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
 
   # Next.js frontend service
   frontend:
@@ -54,7 +55,7 @@ services:
     depends_on:
       - backend
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
 
 volumes:
   # Persistent volume for PostgreSQL data
