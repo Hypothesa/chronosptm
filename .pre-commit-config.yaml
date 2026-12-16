@@ -30,6 +30,7 @@ repos:
       - id: check-yaml
       - id: detect-private-key
       - id: end-of-file-fixer
-        exclude: ^LICENSE$
+        exclude: ^(LICENSE|assets/logo\.svg)$
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
+        exclude: ^assets/logo\.svg$

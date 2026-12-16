@@ -380,4 +380,3 @@ See [CITATION.cff](CITATION.cff). Also cite the original studies whose data you 
 
 Code: MIT ([LICENSE](LICENSE)). Study data keeps the licence of its source: [DATA_LICENSE.md](DATA_LICENSE.md),
 [TERMS_OF_USE.md](TERMS_OF_USE.md), [THIRD_PARTY.md](THIRD_PARTY.md).
-
