@@ -1,21 +1,16 @@
-"""Stub the backend imports so the pure ETL steps can be tested without a database."""
-import importlib.util
-import sys
-import types
+"""Point the backend at a throwaway SQLite file before any test imports it (``backend.database`` reads
+``DATABASE_URL`` on import). Assigned, not defaulted, so the tests can never reach a real database."""
+import os
+import tempfile
 from pathlib import Path
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
+_TMP = tempfile.TemporaryDirectory(prefix="chronosptm-tests-")
+os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TMP.name) / 'test.db'}"
 
 
 @pytest.fixture(scope="session")
 def etl_module():
-    for name in ("backend", "backend.database", "backend.models"):
-        sys.modules.setdefault(name, types.ModuleType(name))
-    sys.modules["backend.database"].SessionLocal = None
-    sys.modules["backend"].models = sys.modules["backend.models"]
-    spec = importlib.util.spec_from_file_location("etl_processor_under_test", ROOT / "data_pipeline" / "etl_processor.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
+    from data_pipeline import etl_processor
+    return etl_processor

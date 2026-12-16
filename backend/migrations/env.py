@@ -13,14 +13,13 @@ import os
 import sys
 from pathlib import Path
 
-# --- THE BULLETPROOF PATH HACK ---
-# This forces Python to look in the /app directory inside Docker
-BASE_DIR = Path(__file__).resolve().parent.parent
+# Make the ``backend`` package importable whatever directory alembic is run from:
+# the repository root locally, /app in the container.
+BASE_DIR = Path(__file__).resolve().parents[2]
 sys.path.append(str(BASE_DIR))
-# ---------------------------------
 
-from database import Base
-import models
+from backend.database import Base
+from backend import models
 
 # 1. Force Alembic to use the DATABASE_URL from your .env file
 db_url = os.environ.get("DATABASE_URL")

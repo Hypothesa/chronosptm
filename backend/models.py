@@ -22,7 +22,7 @@ cascade to its timepoints and observations, preserving referential integrity.
 from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, String
 from sqlalchemy.orm import relationship
 
-from database import Base
+from backend.database import Base
 
 
 class Study(Base):

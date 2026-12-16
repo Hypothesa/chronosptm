@@ -15,8 +15,8 @@ services:
   # Python FastAPI backend service
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     # Pass through environment variables defined in .env
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
@@ -26,8 +26,11 @@ services:
       POSTGRES_PORT: ${POSTGRES_PORT}
       DATABASE_URL: ${DATABASE_URL}
     volumes:
-      # Mount the backend code into the container for live reload during development
-      - ./backend:/app
+      # Mount the code into the container for live reload during development
+      - ./backend:/app/backend
+      - ./data_pipeline:/app/data_pipeline
+      # Study folders read by data_pipeline/ingest.py
+      - ./assets:/app/assets:ro
     depends_on:
       - db
     ports:

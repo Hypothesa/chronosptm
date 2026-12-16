@@ -29,9 +29,9 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 import pandas as pd
 
-from database import Base, engine, get_db
-import models
-from models import Study
+from backend.database import Base, engine, get_db
+from backend import models
+from backend.models import Study
 
 
 def create_app() -> FastAPI:
