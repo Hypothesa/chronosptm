@@ -16,9 +16,9 @@ GET /api/v1/visualize?study_id=7
 ```
 
 - The kit uses `/visualize`, **not** `/export`. `/export` has no site type, unit or imputation flag.
-- The id is the numeric database id, **not** the study key. Find it with `GET /api/v1/search?category=study&q=<name>`
-  (it matches the study name, which `pkt-models pack` starts with the key) or with the check in
-  [Ingesting a study pack](ingesting_a_study_pack.md).
+- The id is the numeric database id, **not** the study key. Find it with `GET /api/v1/studies?key=<KEY>`, which matches the
+  whole key only, and refuse the answer unless it has exactly one entry. `/search` also finds longer keys.
+- The same answer holds the licence, DOI, source, baseline time and units ([API](api.md)), to compare with the pack.
 - The answer does not name the study, so a wrong id goes unnoticed. Compare the values with the pack.
 
 ## What it receives
@@ -30,14 +30,14 @@ One record per stored value:
  "residue": "Y10", "time_value": 0.5, "time_unit": "hours", "log2fc": 3.0, "is_imputed": false}
 ```
 
-## What it does not receive
+## What `/visualize` does not return
 
 | item | where the kit gets it today | in ChronosPTM |
 |---|---|---|
-| baseline time | `metadata.json` of the pack | stored in `studies.study_metadata`, not returned by the API |
-| DOI, study key | `metadata.json` of the pack | stored, not returned |
-| licence, source label | its own `licences/<study>.toml` | stored in `study_metadata`, not returned |
-| units of the original values | `metadata.json` of the pack | stored in `study_metadata`, not returned |
+| baseline time | `metadata.json` of the pack | stored in `studies.study_metadata`; returned by `/studies` and `/search` |
+| DOI, study key | `metadata.json` of the pack | DOI returned by `/studies` and `/search`; the key is the start of `name` |
+| licence, source label | its own `licences/<study>.toml` | returned by `/studies` and `/search` |
+| units of the original values | `metadata.json` of the pack | returned by `/studies` and `/search` |
 
 The pack is therefore needed for every fetch (`--pack` is required).
 
