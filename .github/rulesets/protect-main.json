@@ -1,0 +1,76 @@
+{
+  "name": "protect-main",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": [
+        "~DEFAULT_BRANCH"
+      ],
+      "exclude": []
+    }
+  },
+  "bypass_actors": [
+    {
+      "actor_id": 5,
+      "actor_type": "RepositoryRole",
+      "bypass_mode": "always"
+    }
+  ],
+  "rules": [
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
+    {
+      "type": "pull_request",
+      "parameters": {
+        "required_approving_review_count": 0,
+        "dismiss_stale_reviews_on_push": true,
+        "require_code_owner_review": false,
+        "require_last_push_approval": false,
+        "required_review_thread_resolution": true
+      }
+    },
+    {
+      "type": "required_status_checks",
+      "parameters": {
+        "strict_required_status_checks_policy": false,
+        "required_status_checks": [
+          {
+            "context": "test (py3.11, pandas 2)"
+          },
+          {
+            "context": "test (py3.11, pandas 3)"
+          },
+          {
+            "context": "test (py3.12, pandas 2)"
+          },
+          {
+            "context": "test (py3.12, pandas 3)"
+          },
+          {
+            "context": "frontend-build"
+          },
+          {
+            "context": "public-safety"
+          },
+          {
+            "context": "docs-build"
+          },
+          {
+            "context": "dependency-review"
+          },
+          {
+            "context": "codeql (python)"
+          },
+          {
+            "context": "codeql (javascript-typescript)"
+          }
+        ]
+      }
+    }
+  ]
+}

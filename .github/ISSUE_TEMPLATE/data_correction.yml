@@ -2,6 +2,9 @@ name: Data correction or new study
 description: Report a wrong value or propose a study to add
 labels: ["data"]
 body:
+  - type: markdown
+    attributes:
+      value: "This is public. Never paste values, tables or figures from a paper, not even rounded ones. Say where the problem is."
   - type: input
     id: doi
     attributes:
@@ -31,6 +34,6 @@ body:
     id: details
     attributes:
       label: What is wrong, or what should be added
-      description: Do not attach papers, supplements or figure images.
+      description: Describe it without the values. Do not attach papers, supplements or figure images.
     validations:
       required: true

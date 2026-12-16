@@ -15,6 +15,10 @@ All notable changes to this project are documented here.
 - Ingest stores the licence, source and other provenance from `metadata.json` in `studies.study_metadata` (part of C-12).
 - `docs/ingesting_a_study_pack.md`: how to load a `pkt-models` study pack and check what was stored.
 - `.env.example`, and a local pre-commit check against a private denylist (`tools/check_denylist.py`).
+- Brand marks (`tools/build_brand.py`), a documentation site (Zensical) and pages on the first start, the fetch contract,
+  a snapshot idea and the maintainer's GitHub settings.
+- Public-repository safety check (`tools/check_public_safe.py`), CodeQL, dependency review, a docs build and a frontend build
+  in CI, rulesets to apply by hand, and a docs deployment that stays off until Pages is enabled.
 
 ### Changed
 

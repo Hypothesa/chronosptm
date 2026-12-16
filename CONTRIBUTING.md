@@ -6,6 +6,21 @@ setup, the change process, and what is expected of both code and data contributi
 
 ---
 
+## The one rule without exceptions: no real or paper-derived data
+
+Never put real, private or paper-derived data in a commit, an issue, a pull request or a comment. That covers values, tables,
+figures, digitized points and rounded readings ("about 40"), whatever the licence of the paper. Use invented numbers and label
+them as invented. Everything in a public repository stays in its history.
+
+## What is welcome
+
+- Documentation, tests and bug fixes: open a pull request.
+- Changes to ETL, schema or API code, or to how values are computed, are reviewed by the owner. Open an issue first.
+
+One person maintains this project, so a review can take a while.
+
+---
+
 ## Getting started
 
 ```bash
@@ -33,11 +48,11 @@ uvx pre-commit install
 
 ## Branch naming
 
-`fix/…`, `feat/…`, `docs/…`, `refactor/…`, `ci/…`, `data/…` (new or corrected study).
+`fix/…`, `feat/…`, `docs/…`, `refactor/…`, `ci/…`.
 
 ## Commit style
 
-Concise, imperative: `fix: …`, `feat: …`, `docs: …`, `test: …`, `data: add Smith2024 (Fig. 2)`.
+Concise, imperative: `fix: …`, `feat: …`, `docs: …`, `test: …`.
 
 ## Pull requests
 
@@ -65,19 +80,13 @@ Concise, imperative: `fix: …`, `feat: …`, `docs: …`, `test: …`, `data: a
   hidden. Imputed values are flagged `is_imputed`; consumers decide whether to use them.
 - **No hard-coded absolute paths** (the ingest script's `/app/assets` is a known exception, see KNOWN_ISSUES).
 
-## Data contributions (new or corrected studies)
+## New or corrected studies
 
-A study is one `author_year` folder with `metadata.json` and one raw data file; the workflow is in
-[docs/curating_studies.md](docs/curating_studies.md). Rules:
+Study data are **not** contributed through this repository. They are kept in a private database, with the provenance and
+licence of each study, under the rules in [docs/data-licensing.md](docs/data-licensing.md).
 
-1. **Provenance**: record the DOI, the figure or table each series comes from, and whether values are exact, taken
-   from a table, or digitized (with the uncertainty).
-2. **Licence**: record the article's licence in `metadata.json` (`"license"`). Only CC-licensed or public-domain
-   article material may be redistributed. For subscription articles (for example "exclusive licensee AAAS") **do not
-   commit or serve the PDF, figures or supplementary files**; share only numerical values you extracted, with
-   attribution. See [docs/data-licensing.md](docs/data-licensing.md). This is not legal advice.
-3. **No fabricated values**; digitized values keep their uncertainty.
-4. **Corrections** go through a PR that states what changed and why, with the source.
+To propose a study or report a wrong value, use the data issue form: give the DOI and say where the problem is, without
+quoting values. Corrections of stored values are made by the owner.
 
 ## Dependency policy
 

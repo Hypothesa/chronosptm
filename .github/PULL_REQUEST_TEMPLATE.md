@@ -1,37 +1,14 @@
-## Summary
+## What and why
+<!-- one paragraph; link the issue: Fixes #123 -->
 
-<!-- One or two sentences describing what this PR does. -->
-
-## Motivation
-
-<!-- Why is this change needed? Link an issue (e.g. Closes #123). -->
-
-## Changes made
-
--
--
-
-## Testing
-
-<!-- Commands run and results. -->
-
-```bash
-pytest
-```
-
-## Data changes (if any)
-
-<!-- Study key, DOI, figure/table, whether values are exact / table / digitized, the article licence. -->
-
-## Documentation updates
-
-<!-- Pages or docstrings changed; CHANGELOG entry. -->
+## How it was checked
+<!-- commands you ran and what they showed; "tests pass" alone is not a check of a scientific result -->
 
 ## Checklist
-
-- [ ] Tests pass
-- [ ] No secrets, `.env`, credentials or local absolute paths committed
-- [ ] No papers, supplements or figure images committed
-- [ ] Alembic migration included for schema changes
-- [ ] Docs and CHANGELOG updated
-- [ ] Scientific assumptions (normalisation, imputation, units) are documented
+- [ ] Tests pass locally (`pytest`), and behaviour changes have a test
+- [ ] No private, real or paper-derived data: no values, tables, figures or rounded readings, in files or in this text
+- [ ] Examples use invented numbers only, labelled as invented
+- [ ] Licence notes and flags are untouched
+- [ ] Schema changes come with an Alembic migration
+- [ ] Docs and changelog updated
+- [ ] No secrets, tokens or personal data

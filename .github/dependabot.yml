@@ -1,17 +1,40 @@
+# Base images stay on their current versions until the maintainer decides on the upgrades. Python counts 3.11 -> 3.12 as a
+# minor version, so minor updates of that image are held back too.
 version: 2
 updates:
-  - package-ecosystem: "pip"
+  - package-ecosystem: github-actions
     directory: "/"
-    schedule: {interval: "monthly"}
-  - package-ecosystem: "pip"
-    directory: "/backend"
-    schedule: {interval: "monthly"}
-  - package-ecosystem: "npm"
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: pip
+    directories: ["/", "/backend"]
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      python: { patterns: ["*"] }
+  - package-ecosystem: npm
     directory: "/frontend"
-    schedule: {interval: "monthly"}
-  - package-ecosystem: "github-actions"
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      npm: { patterns: ["*"], update-types: [minor, patch] }
+  - package-ecosystem: docker
+    directories: ["/backend", "/frontend"]
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    groups:
+      images: { patterns: ["*"] }
+    ignore:
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: node
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: docker-compose
     directory: "/"
-    schedule: {interval: "monthly"}
-  - package-ecosystem: "docker"
-    directory: "/backend"
-    schedule: {interval: "monthly"}
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

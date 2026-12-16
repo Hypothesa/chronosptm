@@ -6,7 +6,6 @@ title: "ChronosPTM: a time-resolved PTM database and API"
 authors:
   - family-names: Mishra
     given-names: Abhinav
-    orcid: "https://orcid.org/0009-0005-3179-7408"
 repository-code: "https://github.com/bibymaths/chronosptm"
 license: MIT
 version: "0.1.0"
