@@ -12,35 +12,35 @@ CI fails if they do not match.
 > `backend/requirements.txt`, which sets only minimum versions. Nothing keeps the two in step, so they can drift: a green CI
 > run does not test the versions in the image. When you change a runtime dependency, update both.
 
-pandas 2.1 or later is supported, including pandas 3; CI runs both major versions.
+pandas 2.1 or later is supported, including pandas 3; CI runs both major versions. The Python versions are listed under
+[Architecture](architecture.md#versions).
 
 ## Tests
 
 `tests/` covers the pure ETL steps, the import of every module, Alembic migrations, and a synthetic study pack
-taken through the ETL to `/visualize` and `/export`. They run on a temporary SQLite file: `tests/conftest.py` sets
+taken through the ETL to `/visualize` and `/export`, the study lookup, and the repository checks. They run on a temporary SQLite file: `tests/conftest.py` sets
 `DATABASE_URL` itself. There are no PostgreSQL or frontend tests in CI yet (ROADMAP item 8).
 
 The migration tests also run on PostgreSQL when `TEST_POSTGRES_URL` points to a throwaway server (never a real one):
 
 ```bash
 docker run -d --rm --name chronos-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:15
-TEST_POSTGRES_URL=postgresql+psycopg2://postgres:test@127.0.0.1:55432/postgres pytest tests/test_migrations.py
+TEST_POSTGRES_URL=postgresql+psycopg2://postgres:test@127.0.0.1:55432/postgres uv run --locked --extra dev pytest tests/test_migrations.py
 docker stop chronos-test-pg
 ```
 
 ## Documentation site
 
 ```bash
-uv run --only-group docs zensical build --strict     # writes site/, ignored by git
-uv run --only-group docs zensical serve              # http://localhost:8000; stop the backend first
+uv run --locked --only-group docs zensical build --strict     # writes site/, ignored by git
+uv run --locked --only-group docs zensical serve              # http://localhost:8000; stop the backend first
 python3 tools/build_brand.py                         # logo and icons; needs Inkscape for the PNG files
 ```
 
 ## Full stack
 
-Docker Compose runs PostgreSQL, the API and the frontend; create `.env` first (see README). The Alembic steps are in
-the README. The database and backend services have been run this
-way with a synthetic study; the frontend has not.
+See [Running the stack](running.md). To try a change without touching your own database, use a second project with other
+ports, its own volume and its own `.env` file: `docker compose -p ctest --env-file <file> -f docker-compose.yml -f <ports>.yml …`.
 
 ## Conventions
 

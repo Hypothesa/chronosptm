@@ -30,8 +30,8 @@ uv sync --locked --extra dev --python 3.12     # Python 3.11+ is required
 uv run --locked --extra dev pytest
 ```
 
-The unit tests need no database. The full stack (PostgreSQL, API, frontend) runs under Docker Compose; see the
-[README](README.md) and [docs/development.md](docs/development.md).
+The unit tests need no database. For the full stack see [docs/running.md](docs/running.md); for more on development see
+[docs/development.md](docs/development.md).
 
 > **pandas:** version 2.1 or later, including 3; CI runs the suite on both major versions.
 

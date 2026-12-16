@@ -7,7 +7,7 @@ from their own distributions under their own licences:
 |---|---|
 | FastAPI, Uvicorn, Starlette | API server |
 | SQLAlchemy, Alembic, psycopg2 | database layer and migrations |
-| PostgreSQL | database (Docker image `postgres:15`) |
+| PostgreSQL | database (Docker image `postgres`) |
 | pandas, NumPy | ETL |
 | DVC | versioning of study data folders |
 | Next.js, React, Tailwind CSS | frontend |

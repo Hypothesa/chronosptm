@@ -12,4 +12,5 @@ The marks are original work of this project (MIT, as the code). The letters are 
 font outlines are used. The subtitle is SVG text set in the viewer's own sans-serif font; no font file is embedded or
 distributed.
 
-The banner `assets/logo.svg` is older and separate; this tool does not change it.
+The banner `assets/logo.svg` is the older logo and is no longer shown anywhere. It stays for now because it is the only file
+that keeps the `assets/` folder, which compose mounts, in git.

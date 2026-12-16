@@ -1,4 +1,9 @@
-## Adding New Studies (DVC Workflow)
+# Curating studies
+
+Versioning study folders with [DVC](https://dvc.org), in a private repository of their own, **outside** this one. The
+commands were run once with an invented study. DVC only versions the files; it does not load them into the database.
+
+## Adding a study
 
 All operations must be executed from the **real repository path**, not the symlink.
 
@@ -19,11 +24,8 @@ mkdir -p studies/STUDY_001
 Add your files:
 
 ```bash
-# example
-cp data.csv studies/STUDY_001/
-cp metadata.json studies/STUDY_001/
-cp paper.pdf studies/STUDY_001/
-cp figure.png studies/STUDY_001/
+cp data.csv metadata.json studies/STUDY_001/     # what ingest reads
+cp paper.pdf figure.png studies/STUDY_001/      # kept for reference, never published
 ```
 
 ---
@@ -39,14 +41,14 @@ dvc add studies/STUDY_001
 This will:
 
 * create `studies/STUDY_001.dvc`
-* update `.gitignore` to exclude raw files
+* write `studies/.gitignore` to exclude the raw files
 
 ---
 
 ### 3. Commit metadata to Git
 
 ```bash
-git add studies/STUDY_001.dvc .gitignore
+git add studies/STUDY_001.dvc studies/.gitignore
 git commit -m "track STUDY_001"
 ```
 
@@ -85,11 +87,19 @@ You should see:
 
 ---
 
+### 6. Load it into the database
+
+Ingest looks for study folders directly below `/app/assets`, so a link to the data repository inside `assets/` is **not**
+enough: the container cannot follow it. Prepare and check the study as in
+[Ingesting a study pack](ingesting_a_study_pack.md). The folder name becomes the study key.
+
+---
+
 ## Important Rules
 
 ### Always operate from the real path
 
-Never run DVC or Git from the symlink:
+If you keep a symlink to the data repository, never run DVC or Git from it:
 
 ```bash
 # ❌ avoid

@@ -1,7 +1,7 @@
 # First-start runbook
 
 For an existing PostgreSQL 15 volume (`chronosptm_db_data`) that was created before the baseline migration. For a new,
-empty database see "Database Migrations" in the [README](https://github.com/bibymaths/chronosptm/blob/main/README.md).
+empty database see [Running the stack](running.md).
 
 !!! danger "Two rules"
     - **Never add `-v` to `docker compose down`.** It deletes the database.

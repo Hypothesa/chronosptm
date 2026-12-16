@@ -9,7 +9,7 @@ Four tables (`backend/models.py`).
 | `id` | int, PK | |
 | `name` | string(255) | human-readable study name |
 | `author_year` | string(64) | folder key, e.g. `Smith2023`; the ingest script skips a study whose key already exists |
-| `study_metadata` | string | JSON; provenance from `metadata.json` (licence, source, DOI, baseline time, …); not returned by the API |
+| `study_metadata` | string | JSON; provenance from `metadata.json` (licence, source, DOI, baseline time, …); `/studies` and `/search` return five of its fields ([API](api.md)) |
 | `disease_doid` | string(64), required | Disease Ontology ID |
 | `condition` | string(255) | one experimental condition as a single string |
 
