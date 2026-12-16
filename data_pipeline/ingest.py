@@ -5,9 +5,11 @@ from backend.database import SessionLocal
 from backend.models import Study
 from data_pipeline.etl_processor import ETLProcessor
 
+ASSETS_DIR = Path("/app/assets")
+
 
 def process_all_folders():
-    assets_dir = Path("/app/assets")
+    assets_dir = ASSETS_DIR
     print(f"\n🔍 Scanning {assets_dir} for new study folders...\n")
 
     # Iterate through every item in the assets folder
@@ -62,16 +64,15 @@ def process_all_folders():
                 condition=meta.get("condition", "Unknown"),
             )
             db.add(new_study)
-            db.commit()
-            db.refresh(new_study)
+            # Only assign the id: process_file commits the study together with its
+            # data, so a failed ETL leaves nothing behind and can be retried.
+            db.flush()
 
             # Run ETL
             processor = ETLProcessor(column_mapping=meta["column_mapping"], time_unit="hours")
             try:
-                # Path inside docker: /app/assets/Smith2023/data.txt
-                docker_data_path = f"/app/assets/{author_year}/{Path(raw_data_path).name}"
                 processor.process_file(
-                    path=docker_data_path,
+                    path=str(study_folder / Path(raw_data_path).name),
                     study_id=new_study.id,
                     disease_doid=new_study.disease_doid,
                     condition=new_study.condition,
