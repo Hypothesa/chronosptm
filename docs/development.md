@@ -10,9 +10,17 @@ pandas 2.1 or later is supported, including pandas 3; CI runs both major version
 
 ## Tests
 
-`tests/` covers the pure ETL steps, the import of every module, Alembic upgrade/downgrade, and a synthetic study pack
+`tests/` covers the pure ETL steps, the import of every module, Alembic migrations, and a synthetic study pack
 taken through the ETL to `/visualize` and `/export`. They run on a temporary SQLite file: `tests/conftest.py` sets
 `DATABASE_URL` itself. There are no PostgreSQL or frontend tests in CI yet (ROADMAP item 8).
+
+The migration tests also run on PostgreSQL when `TEST_POSTGRES_URL` points to a throwaway server (never a real one):
+
+```bash
+docker run -d --rm --name chronos-test-pg -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 postgres:15
+TEST_POSTGRES_URL=postgresql+psycopg2://postgres:test@127.0.0.1:55432/postgres pytest tests/test_migrations.py
+docker stop chronos-test-pg
+```
 
 ## Full stack
 

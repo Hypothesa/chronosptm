@@ -10,7 +10,7 @@ raw study folder ──ingest──► ETLProcessor ──► PostgreSQL ◄─�
 
 | component | location | notes |
 |---|---|---|
-| Database | `postgres:15` (Docker) | schema in `backend/models.py`, migration `backend/migrations/versions/52b5b9f92e83_initial_schema.py` |
+| Database | `postgres:15` (Docker) | schema in `backend/models.py`, baseline migration `backend/migrations/versions/52b5b9f92e83_initial_schema.py`; the API also creates missing tables at startup |
 | API | `backend/main.py` (FastAPI) | run as `uvicorn backend.main:app` |
 | ETL | `data_pipeline/etl_processor.py` | imports `backend.database` and `backend.models` |
 | Ingest | `data_pipeline/ingest.py` | scans `/app/assets/<author_year>/` (compose mounts `assets/` there, read-only) |

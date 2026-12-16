@@ -59,50 +59,45 @@ sudo docker compose down -v
 
 ## Step 3: Database Migrations (Alembic)
 
-### 1. Initialize migrations
+Alembic is already configured (`backend/alembic.ini`, `backend/migrations/`). Pick the case that fits your database.
+
+### New, empty database
+
+Migrate before the API starts for the first time:
 
 ```bash
-cd backend
-alembic init migrations
-cd ..
+sudo docker compose run --rm backend alembic upgrade head
 ```
 
-### 2. Configure alembic.ini
+### Database whose tables the API created at startup
 
-Comment out the default URL:
-
-```ini
-# sqlalchemy.url = driver://user:pass@localhost/dbname
-```
-
-### 3. Configure backend/migrations/env.py
-
-Insert below `config = context.config`:
-
-```python
-# import os
-# import backend.models
-# from backend.database import Base 
-# 
-# db_url = os.environ.get("DATABASE_URL")
-# if db_url:
-#     config.set_main_option("sqlalchemy.url", db_url)
-# 
-# target_metadata = Base.metadata
-# 
-# if config.config_file_name is not None:
-#     fileConfig(config.config_file_name)
-```
-
-### 4. Generate and apply schema
+Starting the API creates missing tables without telling Alembic, so `upgrade head` stops with `relation "studies"
+already exists` (nothing is changed). Record the baseline once, then compare the database with the models:
 
 ```bash
-# Generate migration
-sudo docker compose exec backend alembic revision --autogenerate -m "initial schema"
+sudo docker compose exec backend alembic stamp head
+sudo docker compose exec backend alembic check
+```
 
-# Apply migration
+`stamp` writes only Alembic's own version table. Use `stamp head` only while `52b5b9f92e83` is the newest migration;
+once there are later ones, use `alembic stamp 52b5b9f92e83` followed by `alembic upgrade head`.
+
+`check` should end with `No new upgrade operations detected.` If it reports `add_column` for `studies.author_year`, the
+tables are older than that column, which was added to the models without a migration. Add it (it is nullable and
+changes no stored value), then run `check` again:
+
+```sql
+ALTER TABLE studies ADD COLUMN author_year VARCHAR(64);
+```
+
+### After a change to the models
+
+```bash
+sudo docker compose exec backend alembic revision --autogenerate -m "describe the change"
 sudo docker compose exec backend alembic upgrade head
 ```
+
+`alembic downgrade base` drops all tables **with their data**.
 
 ## Step 4: Booting the Full Stack
 
