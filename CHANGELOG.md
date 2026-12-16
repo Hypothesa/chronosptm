@@ -23,3 +23,5 @@ All notable changes to this project are documented here.
 
 - One import layout for the API, the ETL, ingest and the container (C-02, C-03, C-04).
 - `pip install -e .` works again: `dependencies` was placed under `[project.urls]`. `python-multipart` is declared.
+- The ETL works on pandas 3 (C-01). The minimum pandas version is now 2.1; CI tests pandas 2 and 3.
+- A failed ingest no longer leaves an empty study that blocks the retry (C-16).

@@ -12,7 +12,7 @@ frontend, the `/search` and `/upload` endpoints. (The C-04 fix was checked with 
 
 | ID | Sev | Check | Issue | Where |
 |---|---|---|---|---|
-| C-01 | H | ran | ETL fails on pandas 3: `DataFrame.applymap` was removed (`AttributeError`). `pandas>=2.0` is allowed by the dependency pins. Use `DataFrame.map` or pin `<3`. | `data_pipeline/etl_processor.py` `_baseline_normalize` |
+| C-01 | H | ran | **Fixed in `641b9cf`.** ETL fails on pandas 3: `DataFrame.applymap` was removed (`AttributeError`). `pandas>=2.0` is allowed by the dependency pins. Use `DataFrame.map` or pin `<3`. | `data_pipeline/etl_processor.py` `_baseline_normalize` |
 | C-02 | H | ran | **Fixed in `a83cec2`.** `data_pipeline/ingest.py` cannot be imported: it does `from backend.models import Study` while `backend/__init__.py` already imports `models` as a top-level module, so the `studies` table is defined twice (`InvalidRequestError`). No import arrangement tried makes both work. | `backend/__init__.py`, `ingest.py`, `etl_processor.py` |
 | C-03 | H | ran | **Fixed in `a83cec2`.** `data_pipeline/__init__.py` uses `from etl_processor import …` (implicit relative import), so `import data_pipeline` fails unless the folder itself is on `sys.path`. | `data_pipeline/__init__.py` |
 | C-04 | M | read | **Fixed in `a83cec2`.** In the container the backend folder is mounted as `/app` (`COPY . /app`, compose volume), so the package name `backend` used by the ETL and ingest imports does not exist there, while `main.py` uses top-level `database`/`models`. Two import conventions in one codebase. | `backend/Dockerfile`, `docker-compose.yml`, `main.py` |
@@ -27,7 +27,7 @@ frontend, the `/search` and `/upload` endpoints. (The C-04 fix was checked with 
 | C-13 | L | read | `condition` is a single string; no structure for experimental design (stimulus, dose, mode). Non-PTM readouts (total protein, receptor levels) have no place. | `models.py` |
 | C-14 | L | read | `PTMTarget` rows are global, not per study; there is no uniqueness constraint on (UniProt, gene, type, residue). | `models.py` |
 | C-15 | L | read | The package author is a placeholder (`support@example.com`). | `pyproject.toml` |
-| C-16 | M | ran | A failed ingest blocks its own retry: the study row is committed before the ETL runs, so after an ETL error the next run reports the study as "Already exists" and skips it, with no time points stored. Until fixed, delete its `studies` row by hand. | `ingest.py` |
+| C-16 | M | ran | **Fixed in `70a60fb`.** A failed ingest blocks its own retry: the study row is committed before the ETL runs, so after an ETL error the next run reports the study as "Already exists" and skips it, with no time points stored. A study left over from a failed run before the fix still has to be removed by hand (delete its `studies` row). | `ingest.py` |
 | C-17 | H | ran | The initial Alembic migration is empty: `alembic upgrade head` on a fresh database creates only `alembic_version`. The tables come from `create_all` when the API starts, so a later migration that alters `studies` fails on a fresh database. | `migrations/versions/52b5b9f92e83_initial_schema.py`, `main.py` |
 | C-18 | M | ran | The backend can crash on first start: compose does not wait until PostgreSQL accepts connections (`depends_on` without a health check) and `main.py` connects on import. Restarting the backend gets past it. | `docker-compose.yml` |
 

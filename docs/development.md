@@ -6,7 +6,7 @@ uv pip install -e '.[dev]'
 pytest
 ```
 
-Use `pandas<3` until KNOWN_ISSUES C-01 is fixed.
+pandas 2.1 or later is supported, including pandas 3; CI runs both major versions.
 
 ## Tests
 

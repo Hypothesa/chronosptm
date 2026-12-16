@@ -19,9 +19,7 @@ pytest
 The unit tests need no database. The full stack (PostgreSQL, API, frontend) runs under Docker Compose; see the
 [README](README.md) and [docs/development.md](docs/development.md).
 
-> **pandas:** the ETL calls `DataFrame.applymap`, which pandas 3 removed ([KNOWN_ISSUES](KNOWN_ISSUES.md) C-01).
-> Until that is fixed, develop with `pandas<3`. CI marks the affected test as an expected failure on pandas 3, so a
-> fix shows up as a failing "unexpected pass" that tells you to remove the marker.
+> **pandas:** version 2.1 or later, including 3; CI runs the suite on both major versions.
 
 ## Branch naming
 

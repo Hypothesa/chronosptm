@@ -20,5 +20,5 @@ raw study folder ──ingest──► ETLProcessor ──► PostgreSQL ◄─�
 **Imports**: everything goes through the `backend` and `data_pipeline` packages, with the repository root on the path.
 In the container `/app` mirrors the repository root.
 
-**Verified** (pandas 2.x; SQLite in the tests, and once by hand on PostgreSQL 15 under Docker Compose): ETL → tables →
+**Verified** (pandas 2 and 3 on SQLite in the tests, and by hand on PostgreSQL 15 under Docker Compose): ETL → tables →
 `visualize` / `export`. **Not run**: DVC, the frontend.
