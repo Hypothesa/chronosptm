@@ -51,6 +51,13 @@ Create a `.env` file in the root directory with PostgreSQL credentials.
 sudo docker compose --env-file .env up -d db
 ```
 
+The database is reachable only from the other services, not from the host, so it does not need port 5432 to be free. To
+open a SQL prompt:
+
+```bash
+sudo docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
 Troubleshooting: If the database was started without `.env`, reset it:
 
 ```bash

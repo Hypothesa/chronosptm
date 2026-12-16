@@ -9,8 +9,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - db_data:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
     healthcheck:
       # Over TCP on purpose: while a new volume is being initialised, the image runs a temporary
       # server that answers on the socket only, so a socket check would report ready too early.
