@@ -29,8 +29,8 @@ A test compares this table with the files that set the versions.
 
 | component | version | set in |
 |---|---|---|
-| Python in the backend image | 3.11 | `backend/Dockerfile` |
-| Python tested in CI | 3.11, 3.12 | `.github/workflows/ci.yml` |
+| Python in the backend image | 3.14 | `backend/Dockerfile` |
+| Python tested in CI | 3.12, 3.14 | `.github/workflows/ci.yml` |
 | PostgreSQL | 15 | `docker-compose.yml` |
 | Node.js | 18 | `frontend/Dockerfile`, `.github/workflows/ci.yml` |
 | Next.js | 15 | `frontend/package.json` |

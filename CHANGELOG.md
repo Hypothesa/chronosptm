@@ -29,6 +29,8 @@ All notable changes to this project are documented here.
 - The backend image is built from the repository root and `/app` mirrors it: run `uvicorn backend.main:app` and
   `python backend/seed.py`. Rebuild with `docker compose up --build`. Compose mounts `assets/` read-only.
 
+- The backend image runs Python 3.14 instead of 3.11; rebuild it with `docker compose up -d --build`. CI tests 3.12 and 3.14,
+  and Python 3.12 is now the minimum.
 - The README is a short entry point; setup, migrations and ports moved to `docs/running.md`. It shows the new wordmark.
 - Compose publishes the API and the frontend on 127.0.0.1 only; see "Access from other machines" in
   `docs/running.md`.

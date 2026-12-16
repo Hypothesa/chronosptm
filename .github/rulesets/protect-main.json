@@ -40,16 +40,16 @@
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
           {
-            "context": "test (py3.11, pandas 2)"
-          },
-          {
-            "context": "test (py3.11, pandas 3)"
-          },
-          {
             "context": "test (py3.12, pandas 2)"
           },
           {
             "context": "test (py3.12, pandas 3)"
+          },
+          {
+            "context": "test (py3.14, pandas 2)"
+          },
+          {
+            "context": "test (py3.14, pandas 3)"
           },
           {
             "context": "frontend-build"
