@@ -15,6 +15,6 @@ them with an ETL engine, and serves them through a REST API and a web frontend.
 | [Data licensing](data-licensing.md) | what may be stored and served |
 | [Development](development.md) | setup, tests, conventions |
 
-Status of this documentation: written from the code at commit `41bd3df`, with the pure ETL steps and the `visualize`
+Status of this documentation: written from the code at commit `744fbeb`, with the pure ETL steps and the `visualize`
 and `export` endpoints exercised on SQLite. Items that were only read, not run, say so. See
 [KNOWN_ISSUES](../KNOWN_ISSUES.md).

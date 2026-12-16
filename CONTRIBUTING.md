@@ -21,6 +21,16 @@ The unit tests need no database. The full stack (PostgreSQL, API, frontend) runs
 
 > **pandas:** version 2.1 or later, including 3; CI runs the suite on both major versions.
 
+## Private values (maintainer)
+
+Values that must never be committed go into a file outside the repository, one per line. A pre-commit hook refuses
+staged files that contain one of them. Without the variable the hook says it was skipped.
+
+```bash
+export CHRONOSPTM_DENYLIST=/path/outside/the/repo/denylist.txt
+uvx pre-commit install
+```
+
 ## Branch naming
 
 `fix/…`, `feat/…`, `docs/…`, `refactor/…`, `ci/…`, `data/…` (new or corrected study).

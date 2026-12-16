@@ -14,12 +14,15 @@ All notable changes to this project are documented here.
 - Import smoke tests, an Alembic upgrade/downgrade test and an end-to-end test (study pack to API) on SQLite.
 - Ingest stores the licence, source and other provenance from `metadata.json` in `studies.study_metadata` (part of C-12).
 - `docs/ingesting_a_study_pack.md`: how to load a `pkt-models` study pack and check what was stored.
+- `.env.example`, and a local pre-commit check against a private denylist (`tools/check_denylist.py`).
 
 ### Changed
 
 - `pyproject.toml`: real author, licence, URLs and pytest configuration (no code change).
 - The backend image is built from the repository root and `/app` mirrors it: run `uvicorn backend.main:app` and
   `python backend/seed.py`. Rebuild with `docker compose up --build`. Compose mounts `assets/` read-only.
+
+- Compose builds `DATABASE_URL` from the `POSTGRES_*` values; a `DATABASE_URL` line in `.env` is no longer read.
 
 ### Fixed
 
