@@ -105,6 +105,7 @@ export default function Dashboard() {
                                 <YAxis stroke="#6B7280" tick={{fill: '#6B7280'}}
                                        domain={['dataMin - 1', 'dataMax + 1']}/>
                                 <Tooltip
+                                    itemSorter={() => 0}
                                     contentStyle={{
                                         backgroundColor: '#fff',
                                         borderRadius: '8px',
@@ -112,7 +113,7 @@ export default function Dashboard() {
                                         boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)'
                                     }}
                                 />
-                                <Legend wrapperStyle={{paddingTop: '20px'}}/>
+                                <Legend itemSorter={null} wrapperStyle={{paddingTop: '20px'}}/>
                                 <Line type="monotone" dataKey="TP53_S315" stroke="#3B82F6" strokeWidth={3} dot={{r: 4}}
                                       activeDot={{r: 6}}/>
                                 <Line type="monotone" dataKey="EGFR_Y1068" stroke="#EF4444" strokeWidth={3} dot={{r: 4}}
