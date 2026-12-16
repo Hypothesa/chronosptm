@@ -29,3 +29,5 @@ All notable changes to this project are documented here.
   needs `alembic stamp head` once; see "Database Migrations" in the README.
 - The backend waits until PostgreSQL accepts connections (C-18).
 - Compose no longer publishes the database port on the host. Use `docker compose exec db psql` (see the README).
+- Next.js 15.5.31 instead of 14.2.3, which had critical advisories that no 14.x release fixes in full. Start once with
+  `docker compose up --build -V` to replace the old `node_modules` volume.
