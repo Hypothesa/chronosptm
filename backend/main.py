@@ -2,8 +2,9 @@
 FastAPI application for the ChronosPTM backend.
 
 This module wires together the SQLAlchemy models with a REST API. It exposes
-three main endpoints under ``/api/v1``:
+main endpoints under ``/api/v1``:
 
+* ``GET /api/v1/studies`` – Find a study by its exact key.
 * ``GET /api/v1/search`` – Search across studies, diseases (via DOID), or genes.
 * ``GET /api/v1/visualize`` – Retrieve long‑format observation data for plotting
   time‑series charts on the frontend.
@@ -16,6 +17,7 @@ defined in ``backend/database.py`` and ``backend/models.py``.
 """
 
 from __future__ import annotations
+import json
 import shutil
 from io import StringIO
 from typing import Any, Dict, List, Optional
@@ -25,13 +27,35 @@ from fastapi import File, UploadFile, Form
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 import pandas as pd
 
 from backend.database import Base, engine, get_db
 from backend import models
 from backend.models import Study
+
+
+# Stored metadata returned with a study, so that a client can check where a series comes from
+STUDY_METADATA_FIELDS = ("license", "doi", "source", "baseline_time", "units")
+
+
+def study_response(study: Study) -> Dict[str, Any]:
+    """A study as the API returns it. Metadata that is missing or not a JSON object gives null fields."""
+    try:
+        stored = json.loads(study.study_metadata or "{}", parse_constant=lambda _: None)  # NaN is not valid JSON
+    except ValueError:
+        stored = {}
+    if not isinstance(stored, dict):
+        stored = {}
+    return {
+        "id": study.id,
+        "name": study.name,
+        "disease_doid": study.disease_doid,
+        "condition": study.condition,
+        "metadata": {field: stored.get(field) for field in STUDY_METADATA_FIELDS},
+    }
 
 
 def create_app() -> FastAPI:
@@ -52,6 +76,30 @@ def create_app() -> FastAPI:
     Base.metadata.create_all(bind=engine)
 
     # Define API routes in a subfunction to capture 'app' closure
+    @app.get("/health")
+    def health(db: Session = Depends(get_db)) -> Dict[str, str]:
+        """Answer 200 if the API runs and reaches its database, 503 if it does not reach it."""
+        try:
+            db.execute(select(1))
+        except SQLAlchemyError:
+            raise HTTPException(status_code=503, detail="Database not reachable") from None
+        return {"status": "ok"}
+
+    @app.get("/api/v1/studies")
+    def studies_by_key(
+            key: str = Query(..., min_length=1, description="Study key, complete and in the stored case"),
+            db: Session = Depends(get_db),
+    ) -> List[Dict[str, Any]]:
+        """Return the studies with exactly this key: the name is the key, or starts with ``<key>:``.
+
+        No match gives an empty list. More than one entry means that the key is not unique.
+        """
+        name = models.Study.name
+        prefix = f"{key}:"
+        # substr, not LIKE: "_" in a key would be a wildcard, and SQLite ignores the case
+        stmt = select(models.Study).where(or_(name == key, func.substr(name, 1, len(prefix)) == prefix))
+        return [study_response(s) for s in db.execute(stmt.order_by(models.Study.id)).scalars()]
+
     @app.get("/api/v1/search")
     def search(
             category: str = Query(
@@ -74,27 +122,11 @@ def create_app() -> FastAPI:
         if category == "study":
             stmt = select(models.Study).where(models.Study.name.ilike(q_like))
             results = db.execute(stmt).scalars().all()
-            return [
-                {
-                    "id": s.id,
-                    "name": s.name,
-                    "disease_doid": s.disease_doid,
-                    "condition": s.condition,
-                }
-                for s in results
-            ]
+            return [study_response(s) for s in results]
         elif category == "disease":
             stmt = select(models.Study).where(models.Study.disease_doid.ilike(q_like))
             results = db.execute(stmt).scalars().all()
-            return [
-                {
-                    "id": s.id,
-                    "name": s.name,
-                    "disease_doid": s.disease_doid,
-                    "condition": s.condition,
-                }
-                for s in results
-            ]
+            return [study_response(s) for s in results]
         elif category == "gene":
             stmt = select(models.PTMTarget).where(models.PTMTarget.gene_name.ilike(q_like))
             results = db.execute(stmt).scalars().all()

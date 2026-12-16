@@ -160,6 +160,19 @@ sudo docker compose --env-file .env up --build
 * API docs: [http://localhost:8000/docs](http://localhost:8000/docs)
 * Frontend: [http://localhost:3000](http://localhost:3000)
 
+**Access from other machines:** both ports are open on this machine only. The API has no login (see
+[SECURITY](SECURITY.md)), so open them only in a network you trust, with a `docker-compose.override.yml` of your own:
+
+```yaml
+services:
+  backend:
+    ports: !override ["8000:8000"]
+  frontend:
+    ports: !override ["3000:3000"]
+```
+
+The frontend and the CORS setting still point to `localhost`, so this alone opens the API, not a working web page.
+
 Monitor containers:
 
 ```bash

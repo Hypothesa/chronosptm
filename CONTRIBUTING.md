@@ -37,11 +37,11 @@ The unit tests need no database. The full stack (PostgreSQL, API, frontend) runs
 
 ## Private values (maintainer)
 
-Values that must never be committed go into a file outside the repository, one per line. A pre-commit hook refuses
-staged files that contain one of them. Without the variable the hook says it was skipped.
+Values that must never be committed go into `~/.config/pkt/denylist.txt` (mode 600), one per line. A pre-commit hook
+refuses staged files that contain one of them. Without that file the hook says it was skipped. To keep the list elsewhere
+outside the repository, set `CHRONOSPTM_DENYLIST` to its path. Install the hooks once per clone:
 
 ```bash
-export CHRONOSPTM_DENYLIST=/path/outside/the/repo/denylist.txt
 uvx pre-commit install
 ```
 
