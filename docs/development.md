@@ -1,7 +1,7 @@
 # Development
 
 ```bash
-uv sync --locked --extra dev --python 3.12
+uv sync --locked --extra dev --python 3.14
 uv run --locked --extra dev pytest
 ```
 

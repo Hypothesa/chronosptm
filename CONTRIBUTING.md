@@ -26,7 +26,7 @@ One person maintains this project, so a review can take a while.
 ```bash
 git clone https://github.com/bibymaths/chronosptm.git
 cd chronosptm
-uv sync --locked --extra dev --python 3.12     # Python 3.11+ is required
+uv sync --locked --extra dev --python 3.14     # Python 3.12+ is required
 uv run --locked --extra dev pytest
 ```
 

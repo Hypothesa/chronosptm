@@ -7,7 +7,7 @@ name = "chronosptm"
 version = "0.1.0"
 description = "ChronosPTM: A time-resolved PTM database and API"
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12"
 authors = [
     { name = "Abhinav Mishra", email = "mishraabhinav36@gmail.com" }
 ]

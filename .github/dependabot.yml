@@ -1,4 +1,4 @@
-# Base images stay on their current versions until the maintainer decides on the upgrades. Python counts 3.11 -> 3.12 as a
+# Base images stay on their current versions until the maintainer decides on the upgrades. Python counts 3.14 -> 3.15 as a
 # minor version, so minor updates of that image are held back too.
 version: 2
 updates:
