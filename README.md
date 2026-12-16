@@ -142,7 +142,7 @@ sudo docker compose logs frontend
 ### Option A: Dummy data
 
 ```bash
-sudo docker compose exec backend python seed.py
+sudo docker compose exec backend python backend/seed.py
 ```
 
 ### Option B: Real data ingestion

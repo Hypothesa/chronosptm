@@ -10,13 +10,15 @@ Use `pandas<3` until KNOWN_ISSUES C-01 is fixed.
 
 ## Tests
 
-`tests/` covers the pure ETL steps without a database (the `backend` imports are stubbed in `tests/conftest.py`).
-There are no database, API or frontend tests in CI yet (ROADMAP item 8).
+`tests/` covers the pure ETL steps, the import of every module, Alembic upgrade/downgrade, and a synthetic study pack
+taken through the ETL to `/visualize` and `/export`. They run on a temporary SQLite file: `tests/conftest.py` sets
+`DATABASE_URL` itself. There are no PostgreSQL or frontend tests in CI yet (ROADMAP item 8).
 
 ## Full stack
 
 Docker Compose runs PostgreSQL, the API and the frontend; create `.env` first (see README). The Alembic steps are in
-the README. This path has not been run for this documentation.
+the README. The database and backend services have been run this
+way with a synthetic study; the frontend has not.
 
 ## Conventions
 

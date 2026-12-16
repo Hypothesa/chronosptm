@@ -11,7 +11,15 @@ All notable changes to this project are documented here.
 - GitHub issue forms, pull-request template, `CODEOWNERS`, Dependabot configuration and a tests workflow.
 - Documentation under `docs/`: architecture, data model, API, ETL, interoperability, data licensing, development.
 - Unit tests for the pure ETL steps (`tests/`).
+- Import smoke tests, an Alembic upgrade/downgrade test and an end-to-end test (study pack to API) on SQLite.
 
 ### Changed
 
 - `pyproject.toml`: real author, licence, URLs and pytest configuration (no code change).
+- The backend image is built from the repository root and `/app` mirrors it: run `uvicorn backend.main:app` and
+  `python backend/seed.py`. Rebuild with `docker compose up --build`. Compose mounts `assets/` read-only.
+
+### Fixed
+
+- One import layout for the API, the ETL, ingest and the container (C-02, C-03, C-04).
+- `pip install -e .` works again: `dependencies` was placed under `[project.urls]`. `python-multipart` is declared.

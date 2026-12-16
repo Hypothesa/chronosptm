@@ -1,20 +1,20 @@
 # Known issues
 
-Found by reading the code and running its pure steps at commit `41bd3df` (2026-12-16 audit, offline). Nothing here
-has been fixed; each fix changes behaviour and needs its own reviewed change.
+Found by reading the code and running its pure steps at commit `41bd3df` (2026-12-16 audit, offline). Fixed items
+are marked with their commit; each remaining fix changes behaviour and needs its own reviewed change.
 
 **Check** column: **ran** = reproduced by running the code (SQLite, pandas 2.x and 3.1.2); **read** = from reading the
-cited lines, not reproduced. **Not run at all**: PostgreSQL, `alembic upgrade`, `docker compose`, DVC, the frontend,
-the `/search` and `/upload` endpoints.
+cited lines, not reproduced. **Not run in the audit**: PostgreSQL, `alembic upgrade`, `docker compose`, DVC, the
+frontend, the `/search` and `/upload` endpoints. (The C-04 fix was checked with `docker compose` on PostgreSQL 15.)
 
 **Severity**: H (blocks use), M (wrong or lossy results), L (cosmetic or hygiene).
 
 | ID | Sev | Check | Issue | Where |
 |---|---|---|---|---|
 | C-01 | H | ran | ETL fails on pandas 3: `DataFrame.applymap` was removed (`AttributeError`). `pandas>=2.0` is allowed by the dependency pins. Use `DataFrame.map` or pin `<3`. | `data_pipeline/etl_processor.py` `_baseline_normalize` |
-| C-02 | H | ran | `data_pipeline/ingest.py` cannot be imported: it does `from backend.models import Study` while `backend/__init__.py` already imports `models` as a top-level module, so the `studies` table is defined twice (`InvalidRequestError`). No import arrangement tried makes both work. | `backend/__init__.py`, `ingest.py`, `etl_processor.py` |
-| C-03 | H | ran | `data_pipeline/__init__.py` uses `from etl_processor import …` (implicit relative import), so `import data_pipeline` fails unless the folder itself is on `sys.path`. | `data_pipeline/__init__.py` |
-| C-04 | M | read | In the container the backend folder is mounted as `/app` (`COPY . /app`, compose volume), so the package name `backend` used by the ETL and ingest imports does not exist there, while `main.py` uses top-level `database`/`models`. Two import conventions in one codebase. | `backend/Dockerfile`, `docker-compose.yml`, `main.py` |
+| C-02 | H | ran | **Fixed in `a83cec2`.** `data_pipeline/ingest.py` cannot be imported: it does `from backend.models import Study` while `backend/__init__.py` already imports `models` as a top-level module, so the `studies` table is defined twice (`InvalidRequestError`). No import arrangement tried makes both work. | `backend/__init__.py`, `ingest.py`, `etl_processor.py` |
+| C-03 | H | ran | **Fixed in `a83cec2`.** `data_pipeline/__init__.py` uses `from etl_processor import …` (implicit relative import), so `import data_pipeline` fails unless the folder itself is on `sys.path`. | `data_pipeline/__init__.py` |
+| C-04 | M | read | **Fixed in `a83cec2`.** In the container the backend folder is mounted as `/app` (`COPY . /app`, compose volume), so the package name `backend` used by the ETL and ingest imports does not exist there, while `main.py` uses top-level `database`/`models`. Two import conventions in one codebase. | `backend/Dockerfile`, `docker-compose.yml`, `main.py` |
 | C-05 | M | read | `main.py` sets `study.paper_pdf_path`, `raw_data_path`, `supplementary_path`, which are not columns in `Study`; `ingest.py` computes the same three paths and never stores them. | `main.py`, `models.py`, `ingest.py` |
 | C-06 | M | read | The upload route is registered with `@app.get` but takes a file and form fields. | `main.py` |
 | C-07 | M | read | Upload path safety and access: the `identifier` form field and the upload's file extension are placed into the target file name without checks (`/app/assets/{name}`), so a value such as `../x` can leave the assets folder; the route has no authentication. Not reproduced. | `main.py` `upload_study_asset` |
