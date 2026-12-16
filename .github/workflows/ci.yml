@@ -22,8 +22,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-      - run: uv venv --python ${{ matrix.python }}
-      - run: uv pip install -e '.[dev]' 'pandas>=2.1,==${{ matrix.pandas }}.*'
+      # --locked: fail if uv.lock does not match pyproject.toml, instead of updating it
+      - run: uv sync --locked --extra dev --python ${{ matrix.python }}
+      # uv.lock holds one pandas version; this replaces it only in the jobs for the other major version
+      - run: uv pip install 'pandas>=2.1,==${{ matrix.pandas }}.*'
       # --no-sync: keep the pandas version chosen by the matrix
       - run: uv run --no-sync pytest -q -rs
   frontend-build:
@@ -53,7 +55,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2
-      - run: uv run --only-group docs --python 3.12 zensical build --strict
+      - run: uv run --locked --only-group docs --python 3.12 zensical build --strict
   dependency-review:
     name: dependency-review
     # The action needs a public repository (or a paid plan)

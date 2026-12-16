@@ -1,10 +1,12 @@
 # Development
 
 ```bash
-uv venv --python 3.12 && source .venv/bin/activate
-uv pip install -e '.[dev]'
-pytest
+uv sync --locked --extra dev --python 3.12
+uv run --locked --extra dev pytest
 ```
+
+`uv.lock` fixes the package versions. After changing dependencies in `pyproject.toml`, run `uv lock` and commit both files;
+CI fails if they do not match. The backend image installs from `backend/requirements.txt`, not from `uv.lock`.
 
 pandas 2.1 or later is supported, including pandas 3; CI runs both major versions.
 

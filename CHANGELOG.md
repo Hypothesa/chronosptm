@@ -14,6 +14,7 @@ All notable changes to this project are documented here.
 - Import smoke tests, an Alembic upgrade/downgrade test and an end-to-end test (study pack to API) on SQLite.
 - Ingest stores the licence, source and other provenance from `metadata.json` in `studies.study_metadata` (part of C-12).
 - `docs/ingesting_a_study_pack.md`: how to load a `pkt-models` study pack and check what was stored.
+- `uv.lock`; CI installs from it with `uv sync --locked`.
 - `.env.example`, and a local pre-commit check against a private denylist (`tools/check_denylist.py`).
 - Brand marks (`tools/build_brand.py`), a documentation site (Zensical) and pages on the first start, the fetch contract,
   a snapshot idea and the maintainer's GitHub settings.
