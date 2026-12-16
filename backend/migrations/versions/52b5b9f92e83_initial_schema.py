@@ -1,7 +1,7 @@
 """initial schema
 
 Revision ID: 52b5b9f92e83
-Revises: 
+Revises:
 Create Date: 2026-03-19 00:42:13.717320
 
 """

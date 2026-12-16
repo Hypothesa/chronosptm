@@ -10,7 +10,8 @@ A pack is a folder named after the study key. Ingest reads two of its files:
 | `data.csv` | `UniProt`, `Gene`, `PTM`, and one value column per time, including the baseline |
 | `metadata.json` | name, disease, condition, column mapping, and provenance: licence, source, DOI, baseline time, units |
 
-**Never commit a pack with measured values.** Keep packs outside this repository: git does not ignore files in
+**Never commit a pack with measured values, and never ingest a scenario pack** (see
+[Fetch contract](fetch_contract.md)). Keep packs outside this repository: git does not ignore files in
 `assets/`. The steps below mount the pack from outside instead.
 
 ## Where the pack and the ETL differ
@@ -22,13 +23,14 @@ A pack is a folder named after the study key. Ingest reads two of its files:
 | short times | hours rounded to 6 decimals | stored as given | 5 min becomes 0.083333 h, which reads back as 4.99998 min |
 | site | `PTM` as passed to `--ptm` | finds `Y10` in `pY10` and stores it as Phosphorylation | pass `pY10`. `Y10` is stored as type Unknown. `Y_10` and `pY_10` are not recognised as a site |
 | baseline | a normal value column | divides by the earliest time, then drops that column (C-09) | no row for the baseline; its time is only in the stored metadata |
-| replicates | one value per time | takes the median of columns that share a time | give one row per time: with two rows at the same time, `pack` shifts all later values by one column |
+| replicates | one value per time | takes the median of columns that share a time | give one row per time: older versions of `pack` shifted all later values by one column when a time was repeated; newer ones refuse it |
 | study key | folder name and `author_year` | uses the folder name, ignores `author_year` | do not rename the folder; at most 64 characters |
 | uncertainty | per value, `NaN` if unknown | no column of its own | kept in the stored metadata, `NaN` as null |
 
 ## 1. Prepare
 
-Run everything from the project root in one terminal, with the stack running. Back up the database first.
+Run everything from the project root in one terminal, with the stack running. Back up the database first
+([First-start runbook](first_start_runbook.md), step 9).
 
 ```bash
 KEY=Synthetic2026_demo

@@ -1,0 +1,102 @@
+# Documentation site. Sources: docs/ ; build: uv run --only-group docs zensical build --strict ; output: site/ (gitignored)
+[project]
+site_name = "ChronosPTM"
+site_description = "Time-resolved PTM series: database, ETL and API."
+site_author = "Abhinav Mishra"
+site_url = "https://bibymaths.github.io/chronosptm/"
+repo_url = "https://github.com/bibymaths/chronosptm"
+repo_name = "bibymaths/chronosptm"
+edit_uri = "edit/main/docs/"
+copyright = "Copyright (c) 2026 Abhinav Mishra. MIT."
+docs_dir = "docs"
+site_dir = "site"
+use_directory_urls = true
+extra_css = ["stylesheets/brand.css"]
+nav = [
+  { "Home" = "index.md" },
+  { "Reference" = [
+    { "Architecture" = "architecture.md" },
+    { "Data model" = "data-model.md" },
+    { "ETL" = "etl.md" },
+    { "API" = "api.md" },
+    { "Fetch contract" = "fetch_contract.md" },
+    { "Interoperability" = "interoperability.md" },
+  ] },
+  { "Data" = [
+    { "Curating studies" = "curating_studies.md" },
+    { "Ingesting a study pack" = "ingesting_a_study_pack.md" },
+    { "Data licensing" = "data-licensing.md" },
+  ] },
+  { "Operate" = [
+    { "First-start runbook" = "first_start_runbook.md" },
+    { "Development" = "development.md" },
+    { "Known issues" = "known_issues.md" },
+    { "Snapshot idea" = "snapshot_export_idea.md" },
+    { "Maintainer runbook" = "maintainer_runbook.md" },
+  ] },
+]
+
+[project.theme]
+variant = "modern"
+language = "en"
+logo = "assets/brand/logo.svg"
+favicon = "assets/brand/favicon.svg"
+features = [
+  "content.code.copy",
+  "content.action.edit",
+  "navigation.footer",
+  "navigation.indexes",
+  "navigation.instant",
+  "navigation.path",
+  "navigation.sections",
+  "navigation.tabs",
+  "navigation.top",
+  "navigation.tracking",
+  "search.highlight",
+]
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme)"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun-moon"
+toggle.name = "Switch to light mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: light)"
+scheme = "default"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/sun"
+toggle.name = "Switch to dark mode"
+
+[[project.theme.palette]]
+media = "(prefers-color-scheme: dark)"
+scheme = "slate"
+primary = "custom"
+accent = "custom"
+toggle.icon = "lucide/moon"
+toggle.name = "Switch to system preference"
+
+[[project.extra.social]]
+icon = "fontawesome/brands/github"
+link = "https://github.com/bibymaths/chronosptm"
+
+[project.markdown_extensions]
+abbr = {}
+admonition = {}
+attr_list = {}
+def_list = {}
+footnotes = {}
+md_in_html = {}
+tables = {}
+toc.permalink = true
+pymdownx.details = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.inlinehilite = {}
+pymdownx.keys = {}
+pymdownx.superfences = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.tasklist.custom_checkbox = true
+pymdownx.snippets.base_path = ["."]
+pymdownx.snippets.check_paths = true

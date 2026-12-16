@@ -1,28 +1,15 @@
 name: Feature request
-description: Suggest an improvement
+description: Suggest an addition or change
 labels: ["enhancement"]
 body:
   - type: textarea
     id: problem
     attributes:
-      label: Problem or use case
+      label: Problem
+      description: What you are trying to do and cannot
     validations:
       required: true
   - type: textarea
     id: proposal
     attributes:
-      label: Proposed change
-    validations:
-      required: true
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Alternatives considered
-  - type: checkboxes
-    id: scope
-    attributes:
-      label: Does it change stored data or the API contract?
-      options:
-        - label: It changes the schema (needs a migration)
-        - label: It changes API responses
-        - label: It changes how values are normalised
+      label: Proposal and alternatives

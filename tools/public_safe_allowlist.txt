@@ -1,0 +1,2 @@
+# PDFs that may be in this public repository, one path per line. Reviewed by the maintainer.
+# Never a paper, a supplement or anything made from them.
