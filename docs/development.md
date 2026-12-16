@@ -6,7 +6,11 @@ uv run --locked --extra dev pytest
 ```
 
 `uv.lock` fixes the package versions. After changing dependencies in `pyproject.toml`, run `uv lock` and commit both files;
-CI fails if they do not match. The backend image installs from `backend/requirements.txt`, not from `uv.lock`.
+CI fails if they do not match.
+
+> **Two dependency sources:** `uv.lock` covers development and CI; the backend Docker image installs from
+> `backend/requirements.txt`, which sets only minimum versions. Nothing keeps the two in step, so they can drift: a green CI
+> run does not test the versions in the image. When you change a runtime dependency, update both.
 
 pandas 2.1 or later is supported, including pandas 3; CI runs both major versions.
 
