@@ -35,6 +35,8 @@ A test compares this table with the files that set the versions.
 | Node.js | 26 | `frontend/Dockerfile`, `.github/workflows/ci.yml` |
 | Next.js | 16 | `frontend/package.json` |
 | React | 19 | `frontend/package.json` |
+| Tailwind CSS | 4 | `frontend/package.json` |
+| TypeScript | 7 | `frontend/package.json` |
 
 The Python packages are fixed in `uv.lock` for development and CI, not in the image ([Development](development.md)).
 

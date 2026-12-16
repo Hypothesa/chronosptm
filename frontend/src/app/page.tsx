@@ -41,14 +41,14 @@ export default function Dashboard() {
 
     return (
         <div className="min-h-screen bg-gray-50 flex flex-col">
-            <nav className="bg-white shadow-sm border-b border-gray-200 px-6 py-4 flex justify-between items-center">
+            <nav className="bg-white shadow-xs border-b border-gray-200 px-6 py-4 flex justify-between items-center">
                 <h1 className="text-2xl font-extrabold text-blue-700 tracking-tight">Chronos<span
                     className="text-gray-800">PTM</span></h1>
                 <div className="flex space-x-4">
                     <input
                         type="text"
                         placeholder="Search Gene (e.g., TP53)..."
-                        className="border border-gray-300 rounded-md px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        className="border border-gray-300 rounded-md px-4 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                     />
                     <button
                         className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors">
@@ -60,7 +60,7 @@ export default function Dashboard() {
             <main className="flex-1 max-w-7xl w-full mx-auto p-6 grid grid-cols-1 lg:grid-cols-4 gap-6">
 
                 <div className="lg:col-span-1 space-y-6">
-                    <div className="bg-white p-5 rounded-lg shadow-sm border border-gray-200">
+                    <div className="bg-white p-5 rounded-lg shadow-xs border border-gray-200">
                         <h2 className="text-lg font-semibold text-gray-800 mb-4">Dataset Controls</h2>
                         <div className="space-y-4">
                             <div>
@@ -84,14 +84,14 @@ export default function Dashboard() {
                         </div>
                     </div>
 
-                    <div className="bg-white p-5 rounded-lg shadow-sm border border-gray-200">
+                    <div className="bg-white p-5 rounded-lg shadow-xs border border-gray-200">
                         <h2 className="text-sm font-semibold text-gray-800 mb-2">Study Metadata</h2>
                         <p className="text-xs text-gray-600 mb-1"><strong>Condition:</strong> DrugX_10uM</p>
                         <p className="text-xs text-gray-600"><strong>Disease DOID:</strong> DOID:162</p>
                     </div>
                 </div>
 
-                <div className="lg:col-span-3 bg-white p-6 rounded-lg shadow-sm border border-gray-200">
+                <div className="lg:col-span-3 bg-white p-6 rounded-lg shadow-xs border border-gray-200">
                     <div className="flex justify-between items-center mb-6">
                         <h2 className="text-xl font-bold text-gray-800">Temporal Dynamics (Log2 Fold Change)</h2>
                         {loading && <span className="text-sm text-blue-500 animate-pulse">Fetching data...</span>}

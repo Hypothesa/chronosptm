@@ -17,7 +17,8 @@ def major(requirement):
 def test_version_table_matches_the_files():
     table = dict(re.findall(r"^\| ([^|]+?) \| ([\d., ]+?) \| `", read("docs/architecture.md"), re.M))
     ci = read(".github/workflows/ci.yml")
-    packages = json.loads(read("frontend/package.json"))["dependencies"]
+    manifest = json.loads(read("frontend/package.json"))
+    packages = manifest["dependencies"] | manifest["devDependencies"]
     assert table == {
         "Python in the backend image": re.search(r"^FROM python:([\d.]+)-", read("backend/Dockerfile"), re.M)[1],
         "Python tested in CI": ", ".join(re.findall(r'[\d.]+', re.search(r"python: \[(.*?)\]", ci)[1])),
@@ -25,6 +26,8 @@ def test_version_table_matches_the_files():
         "Node.js": re.search(r"^FROM node:(\d+)-", read("frontend/Dockerfile"), re.M)[1],
         "Next.js": major(packages["next"]),
         "React": major(packages["react"]),
+        "Tailwind CSS": major(packages["tailwindcss"]),
+        "TypeScript": major(packages["typescript"]),
     }
     assert re.search(r'node-version: "(\d+)"', ci)[1] == table["Node.js"]
 
