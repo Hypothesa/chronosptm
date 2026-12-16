@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Fail if a staged file contains a value from a private denylist. Standard library only.
 
-Runs as a local pre-commit hook, never in CI. The list lives outside the repository; the environment variable
-CHRONOSPTM_DENYLIST holds its path. One value per line, `#` starts a comment line. Values are never printed."""
+Runs as a local pre-commit hook, never in CI. The list lives outside the repository, in ~/.config/pkt/denylist.txt or
+where the environment variable CHRONOSPTM_DENYLIST points. One value per line, `#` starts a comment line. Values are
+never printed."""
 import os
 import re
 import subprocess
@@ -10,6 +11,7 @@ import sys
 from pathlib import Path
 
 VARIABLE = "CHRONOSPTM_DENYLIST"
+DEFAULT = "~/.config/pkt/denylist.txt"
 
 
 def git(*args: str) -> bytes:
@@ -23,10 +25,10 @@ def pattern(value: str) -> re.Pattern[bytes]:
 
 def main() -> int:
     location = os.environ.get(VARIABLE)
-    if not location:
-        print(f"denylist: skipped, {VARIABLE} is not set")
+    if not location and not Path(DEFAULT).expanduser().is_file():
+        print(f"denylist: skipped, no {DEFAULT} and {VARIABLE} is not set")
         return 0
-    path = Path(location).expanduser().resolve()
+    path = Path(location or DEFAULT).expanduser().resolve()
     if path.is_relative_to(Path(git("rev-parse", "--show-toplevel").decode().strip()).resolve()):
         print("denylist: the list must be outside the repository")
         return 2

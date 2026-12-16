@@ -9,7 +9,7 @@ repos:
         pass_filenames: false
         always_run: true
       - id: denylist
-        name: denylist (private values, list outside the repository in CHRONOSPTM_DENYLIST)
+        name: denylist (private values, list outside the repository in ~/.config/pkt/denylist.txt)
         entry: python3 tools/check_denylist.py
         language: system
         pass_filenames: false

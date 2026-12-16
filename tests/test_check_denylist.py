@@ -25,7 +25,8 @@ def denylist(tmp_path):
 
 
 def check(repo, denylist):
-    env = {k: v for k, v in os.environ.items() if k != "CHRONOSPTM_DENYLIST"}
+    # HOME is a throwaway folder, so the real default list is never read
+    env = {k: v for k, v in os.environ.items() if k != "CHRONOSPTM_DENYLIST"} | {"HOME": str(repo.parent / "home")}
     if denylist is not None:
         env["CHRONOSPTM_DENYLIST"] = str(denylist)
     return subprocess.run([sys.executable, SCRIPT], cwd=repo, env=env, capture_output=True, text=True)
@@ -69,6 +70,24 @@ def test_without_a_denylist_it_is_skipped_and_says_so(repo):
     result = check(repo, None)
     assert result.returncode == 0
     assert "skipped" in result.stdout
+
+
+def test_default_location_is_read_without_the_variable(repo):
+    default = repo.parent / "home" / ".config" / "pkt" / "denylist.txt"
+    default.parent.mkdir(parents=True)
+    default.write_text("invented-secret\n")
+    stage(repo, "a.txt", "invented-secret\n")
+    result = check(repo, None)
+    assert result.returncode == 1
+    assert "invented-secret" not in result.stdout + result.stderr
+
+
+def test_the_variable_wins_over_the_default_location(repo, denylist):
+    default = repo.parent / "home" / ".config" / "pkt" / "denylist.txt"
+    default.parent.mkdir(parents=True)
+    default.write_text("only-in-the-default\n")
+    stage(repo, "a.txt", "only-in-the-default\n")
+    assert check(repo, denylist).returncode == 0
 
 
 def test_missing_denylist_file_fails(repo, tmp_path):
