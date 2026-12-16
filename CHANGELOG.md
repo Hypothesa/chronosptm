@@ -28,3 +28,4 @@ All notable changes to this project are documented here.
 - `alembic upgrade head` creates the full schema on an empty database (C-17). A database whose tables the API created
   needs `alembic stamp head` once; see "Database Migrations" in the README.
 - The backend waits until PostgreSQL accepts connections (C-18).
+- Compose no longer publishes the database port on the host. Use `docker compose exec db psql` (see the README).

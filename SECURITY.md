@@ -24,7 +24,7 @@ suggested fix. The maintainer will acknowledge and assess the report; no fixed r
 ChronosPTM is a research prototype. Before exposing it beyond localhost:
 
 - **Credentials**: keep `.env` out of git (it is in `.gitignore`); use strong database credentials.
-- **Database port**: `docker-compose.yml` publishes PostgreSQL on port 5432; do not expose it publicly.
+- **Database port**: `docker-compose.yml` does not publish PostgreSQL; only the other services can reach it. Keep it so.
 - **CORS** allows only `http://localhost:3000`; set the origin deliberately for any other deployment.
 - **No authentication** exists on the API, including the file-upload route. Put it behind an authenticating reverse
   proxy or do not expose it. Known concerns about that route are listed in [KNOWN_ISSUES](KNOWN_ISSUES.md) (C-08).
