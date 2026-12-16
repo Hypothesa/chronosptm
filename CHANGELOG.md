@@ -28,3 +28,5 @@ All notable changes to this project are documented here.
 - `alembic upgrade head` creates the full schema on an empty database (C-17). A database whose tables the API created
   needs `alembic stamp head` once; see "Database Migrations" in the README.
 - The backend waits until PostgreSQL accepts connections (C-18).
+- Next.js 15.5.31 instead of 14.2.3, which had critical advisories that no 14.x release fixes in full. Start once with
+  `docker compose up --build -V` to replace the old `node_modules` volume.
