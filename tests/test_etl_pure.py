@@ -15,14 +15,18 @@ def etl(etl_module):
     ("pY694", ("Phosphorylation", "Y694")),
     ("Acetyl (K) K120", ("Acetylation", "K120")),
     ("Ubiquitination K48", ("Ubiquitination", "K48")),
+    ("acK120", ("Acetylation", "K120")),
+    ("meK4", ("Methylation", "K4")),
+    ("ubK48", ("Ubiquitination", "K48")),
+    ("Phospho Y694", ("Phosphorylation", "Y694")),
 ])
 def test_standardize_ptm(etl, text, expected):
     assert etl._standardize_ptm(text) == expected
 
 
-@pytest.mark.xfail(strict=True, reason="KNOWN_ISSUES C-08: 'p' substring match labels unknown modifications phosphorylation")
-def test_unknown_modification_is_not_phosphorylation(etl):
-    assert etl._standardize_ptm("Palmitoyl C12")[0] == "Unknown"
+@pytest.mark.parametrize("text", ["Palmitoyl C12", "Myristoyl G2", "Amidated F10", "Deamidated N45", "S-nitrosyl C73"])
+def test_unknown_modification_is_not_guessed(etl, text):
+    assert etl._standardize_ptm(text)[0] == "Unknown"  # C-08: short keywords matched anywhere in the text
 
 
 def test_replicates_are_aggregated_by_median(etl):

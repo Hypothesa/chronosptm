@@ -14,6 +14,16 @@ All notable changes to this project are documented here.
 - Import smoke tests, an Alembic upgrade/downgrade test and an end-to-end test (study pack to API) on SQLite.
 - Ingest stores the licence, source and other provenance from `metadata.json` in `studies.study_metadata` (part of C-12).
 - `docs/ingesting_a_study_pack.md`: how to load a `pkt-models` study pack and check what was stored.
+- **API 1.1** (all additions; the fields of 1.0 are unchanged):
+  - `/health` returns `api_version` and `mode`; `CHRONOSPTM_MODE=public` serves values only for studies whose licence
+    flag `redistribute` is `true` (C-21).
+  - `/visualize` and `/export` take `key=` instead of `study_id=`. Every `/visualize` record names `study_id`, `study_key`,
+    `baseline_time`, `condition_id`, and `error`, `error_type` and `n` where stored.
+  - `/studies` and `/search` return `key`, `baseline_time`, `time_unit`, `impute`, `redistribute` and `conditions`.
+  - Ingest reads `time_unit`, `impute`, `error_mapping`, `n_mapping`, `error_type` and `conditions` from `metadata.json`,
+    checks `baseline_time`, and reports every dropped row with its reason (C-09, C-10, C-11, C-13 in part).
+  - Migration `7f3a9c1e2b40` adds the columns and the `conditions` table and fills them from the stored metadata. **Run
+    `alembic upgrade head` before starting the new API** (`docs/running.md`, "Updating").
 - The frontend lists the stored studies and shows the chart, metadata and export of the selected one (C-19). It no longer
   has built-in demo numbers; `backend/seed.py` still loads a demo study.
 - `GET /api/v1/studies` lists all studies, `?key=` finds one by its exact key, and `GET /health`.
@@ -42,6 +52,8 @@ All notable changes to this project are documented here.
 - Compose builds `DATABASE_URL` from the `POSTGRES_*` values; a `DATABASE_URL` line in `.env` is no longer read.
 
 ### Fixed
+
+- Unknown modification types are stored as `Unknown`; `Palmitoyl` was stored as phosphorylation (C-08).
 
 - One import layout for the API, the ETL, ingest and the container (C-02, C-03, C-04).
 - `pip install -e .` works again: `dependencies` was placed under `[project.urls]`. `python-multipart` is declared.

@@ -10,10 +10,12 @@ output checked by running them on a real series (SQLite, pandas 2.x).
 2. **Baseline**: the smallest mapped time is the baseline.
 3. **Normalise**: log2 of each value (values ≤ 0 become missing), subtract the baseline column, **drop the baseline
    column**, drop rows with no valid value.
-4. **Impute**: rows with more than 50 % missing values are dropped; remaining gaps are linearly interpolated (edge gaps
-   take the nearest value) and marked `is_imputed`.
+4. **Impute** (unless `"impute": false`): rows with more than 50 % missing values are dropped; remaining gaps are linearly
+   interpolated (edge gaps take the nearest value) and marked `is_imputed`. With `false` gaps stay missing. Every dropped
+   row is reported with its reason: baseline missing, zero or negative; no value after the baseline; too many gaps.
 5. **PTM annotation**: `_standardize_ptm` maps text such as `Phospho (STY) Y694` or `pY694` to (`Phosphorylation`,
-   `Y694`). Matching is by short substring keywords; unknown modifications can be mislabelled (KNOWN_ISSUES C-08).
+   `Y694`). Words (`phospho`, `acetyl`, …) count at the start of a word, short forms (`p`, `ac`, `ub`, `me`) only directly
+   before a residue; anything else is `Unknown`.
 6. **Insert**: creates the study (if absent), one `timepoints` row per remaining time, `ptm_targets` as needed, and
    `observations`.
 
@@ -25,6 +27,7 @@ baseline time supplied from the study metadata.
 
 ## `metadata.json`
 
-Read by `ingest.py`: `study_name`, `disease_doid`, `condition`, `column_mapping`. All other keys except `author_year`
+Read by `ingest.py`: `study_name`, `disease_doid`, `condition`, `column_mapping`, and the options of
+[ingesting_a_study_pack.md](ingesting_a_study_pack.md) (time unit, imputation, errors, conditions). All other keys except `author_year`
 (`license`, `source`, `doi`, `baseline_time`, `units`, `data_origin`, …) are stored as JSON in `studies.study_metadata`.
 They are not used in the calculation. See [ingesting_a_study_pack.md](ingesting_a_study_pack.md).

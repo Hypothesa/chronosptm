@@ -84,8 +84,9 @@ def test_only_the_local_frontend_may_read_the_api(client, origin, allowed):
 
 def test_lookup_and_search_return_the_metadata(client):
     found = client.get("/api/v1/studies", params={"key": KEY}).json()
-    assert found == [{"id": 1, "name": f"{KEY}: invented series", "disease_doid": "DOID:0000000",
-                      "condition": "invented", "metadata": PROVENANCE}]
+    assert [{k: s[k] for k in ("id", "name", "disease_doid", "condition", "metadata")} for s in found] == [
+        {"id": 1, "name": f"{KEY}: invented series", "disease_doid": "DOID:0000000", "condition": "invented",
+         "metadata": PROVENANCE}]
     for category, q in [("study", "invented series"), ("disease", "DOID:0000000")]:
         results = client.get("/api/v1/search", params={"category": category, "q": q}).json()
         assert next(s for s in results if s["id"] == 1) == found[0]
@@ -100,7 +101,7 @@ def test_missing_or_unreadable_metadata_is_null_not_an_error(client):
 
 def test_health(client):
     response = client.get("/health")
-    assert (response.status_code, response.json()) == (200, {"status": "ok"})
+    assert response.status_code == 200 and response.json()["status"] == "ok"
 
 
 def test_health_reports_an_unreachable_database_without_details(client):

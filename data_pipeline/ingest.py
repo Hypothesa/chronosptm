@@ -8,7 +8,26 @@ from data_pipeline.etl_processor import ETLProcessor
 ASSETS_DIR = Path("/app/assets")
 
 # metadata.json keys that are stored elsewhere; all others (licence, source, DOI, ...) go to Study.study_metadata
-STORED_ELSEWHERE = {"study_name", "author_year", "disease_doid", "condition", "column_mapping"}
+STORED_ELSEWHERE = {"study_name", "author_year", "disease_doid", "condition", "column_mapping", "conditions",
+                    "error_mapping", "n_mapping", "error_type", "impute"}
+TIME_UNITS = ("seconds", "minutes", "hours", "days")
+
+
+def study_options(meta: dict) -> dict:
+    """The ingest options of metadata.json, checked. Raises ValueError on a value that cannot be stored as meant."""
+    unit = meta.get("time_unit", "hours")
+    if unit not in TIME_UNITS:
+        raise ValueError(f"time_unit {unit!r} is not one of {TIME_UNITS}")
+    impute = meta.get("impute", True)
+    if not isinstance(impute, bool):
+        raise ValueError(f"impute must be true or false, not {impute!r}")
+    times = [float(t) for t in meta["column_mapping"].values()]
+    baseline = meta.get("baseline_time")
+    if baseline is not None and float(baseline) != min(times):
+        raise ValueError(f"baseline_time {baseline} is not the earliest time of column_mapping ({min(times)})")
+    redistribute = meta.get("redistribute")
+    return {"time_unit": unit, "impute": impute, "baseline_time": min(times),
+            "redistribute": redistribute if isinstance(redistribute, bool) else None}
 
 
 def process_all_folders():
@@ -42,6 +61,11 @@ def process_all_folders():
                 # Python writes missing numbers as NaN, which is not valid JSON: read them as null
                 meta = json.load(f, parse_constant=lambda _: None)
             provenance = {key: value for key, value in meta.items() if key not in STORED_ELSEWHERE}
+            try:
+                options = study_options(meta)
+            except (ValueError, KeyError, TypeError) as e:
+                print(f"❌ Error for '{author_year}': {e}. Nothing stored.")
+                continue
 
             # Categorize the files in this specific folder
             paper_path, raw_data_path, supp_path = None, None, None
@@ -68,6 +92,7 @@ def process_all_folders():
                 study_metadata=json.dumps(provenance, ensure_ascii=False) if provenance else None,
                 disease_doid=meta.get("disease_doid", "Unknown"),
                 condition=meta.get("condition", "Unknown"),
+                **options,
             )
             db.add(new_study)
             # Only assign the id: process_file commits the study together with its
@@ -75,7 +100,10 @@ def process_all_folders():
             db.flush()
 
             # Run ETL
-            processor = ETLProcessor(column_mapping=meta["column_mapping"], time_unit="hours")
+            processor = ETLProcessor(column_mapping=meta["column_mapping"], time_unit=options["time_unit"],
+                                     impute=options["impute"], error_mapping=meta.get("error_mapping"),
+                                     error_type=meta.get("error_type"), n_mapping=meta.get("n_mapping"),
+                                     conditions=meta.get("conditions"))
             try:
                 processor.process_file(
                     path=str(study_folder / Path(raw_data_path).name),
@@ -84,7 +112,13 @@ def process_all_folders():
                     condition=new_study.condition,
                     session=db
                 )
-                print(f"✅ Successfully ingested '{author_year}'!\n")
+                report = processor.report
+                print(f"✅ Successfully ingested '{author_year}'!")
+                print(f"   {report['rows']} rows read, {report['stored']} stored, {len(report['dropped'])} dropped; "
+                      f"{report['imputed_values']} values imputed")
+                for gene, ptm, reason in report["dropped"]:
+                    print(f"   dropped {gene} {ptm}: {reason}")
+                print()
             except Exception as e:
                 print(f"❌ ETL Failed for '{author_year}': {e}")
                 db.rollback()

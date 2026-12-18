@@ -21,7 +21,12 @@ GET /api/v1/visualize?study_id=7
 2. `/visualize` returns the records. The kit refuses them unless their proteins, sites and times are the pack's. **It does not
    compare the values.**
 
-Renaming or removing any of these fields, or changing how the key matches, breaks the kit. It does not use `/export`, which
+Renaming or removing any of these fields, or changing how the key matches, breaks the kit.
+
+Since API 1.1 the answers carry more, all of it optional for the kit: `/health` gives `api_version`; `/studies` gives
+`key`, `baseline_time`, `time_unit`, `impute`, `redistribute` and `conditions`; every `/visualize` record gives `study_id`,
+`study_key`, `baseline_time`, `condition_id`, `error`, `error_type` and `n`, and `/visualize?key=` works instead of the id.
+A study with conditions has one series per site **and condition**. Field meanings: [API](api.md). It does not use `/export`, which
 has no site type, unit or imputation flag.
 
 ## What `/visualize` returns
@@ -33,7 +38,7 @@ One record per stored value:
  "residue": "Y10", "time_value": 0.5, "time_unit": "hours", "log2fc": 3.0, "is_imputed": false}
 ```
 
-It names neither the study nor its baseline time. The licence, DOI, source, baseline time and units come from `/studies`
+Since 1.1 each record names its study and baseline time. The licence, DOI, source and units come from `/studies`
 ([API](api.md)). The kit still needs the pack (`--pack` is required): it compares the answers with it.
 
 ## What the kit does with it

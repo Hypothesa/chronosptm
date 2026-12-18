@@ -69,6 +69,22 @@ docker compose down                        # stops everything and keeps the data
   `node_modules` volume, not the database.
 - The API runs from your working copy and reloads when a file in `backend/` changes, so switching branches restarts it.
 
+## Updating
+
+After pulling a new version, migrate **before** the API starts: it creates missing tables at startup, but no columns.
+
+```bash
+docker compose down     # never add -v here
+docker compose run --rm --build backend alembic upgrade head
+docker compose up -d --build -V
+```
+
+## Public mode
+
+`CHRONOSPTM_MODE=public` (in `.env` or the shell) makes `/visualize` and `/export` answer 403 for every study whose
+licence flag `redistribute` is not `true`; the default, `local`, serves everything. Check it with `curl
+http://localhost:8000/health`. Public mode is not authentication: see [SECURITY](https://github.com/bibymaths/chronosptm/blob/main/SECURITY.md).
+
 ## Demo data
 
 ```bash

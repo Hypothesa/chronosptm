@@ -26,6 +26,8 @@ services:
     # URL: use letters and digits only.
     environment:
       DATABASE_URL: postgresql+psycopg2://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+      # local: serve every study; public: serve values only where the licence allows (docs/running.md)
+      CHRONOSPTM_MODE: ${CHRONOSPTM_MODE:-local}
     volumes:
       # Mount the code into the container for live reload during development
       - ./backend:/app/backend

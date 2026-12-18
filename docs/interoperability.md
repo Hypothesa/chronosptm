@@ -8,7 +8,7 @@ sites written `S_473`, and times in minutes. Conversions (all in the `phoskintim
 |---|---|
 | `residue` `S473` | `Psite` `S_473` |
 | `log2fc` | `2**log2fc` |
-| baseline column dropped | add a column of 1.0 at the study's baseline time (`metadata.baseline_time` in `/studies`) |
+| baseline column dropped | add a column of 1.0 at the study's baseline time (`baseline_time` in `/studies` or in each `/visualize` record) |
 | `time_value` in hours | minutes (× 60) |
 | `is_imputed = true` | refuse (or record the decision) |
 | `gene_name` | `GeneID` |

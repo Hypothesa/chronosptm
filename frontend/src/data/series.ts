@@ -22,6 +22,7 @@ export type Observation = {
     time_unit: string;
     log2fc: number;
     is_imputed: boolean;
+    condition_id?: string | null;   // API 1.1; null if the study declares no conditions
 };
 
 export type Point = {time: number; values: Record<string, number>};
@@ -35,13 +36,15 @@ export const defaultStudy = (studies: Study[]): Study | undefined =>
 
 /** One point per time and one series per site; a missing value stays missing. Only the first `limit` sites are drawn. */
 export function toChart(records: Observation[], limit = 10) {
-    const site = (r: Observation) => JSON.stringify([r.uniprot_id, r.modification_type, r.protein_ptm]);
+    const site = (r: Observation) =>
+        JSON.stringify([r.uniprot_id, r.modification_type, r.protein_ptm, r.condition_id ?? null]);
     const sites = new Map(records.map(r => [site(r), r]));
-    const names = [...sites.values()].map(r => r.protein_ptm);
+    const name = (r: Observation) => r.condition_id ? `${r.protein_ptm} · ${r.condition_id}` : r.protein_ptm;
+    const names = [...sites.values()].map(name);
     const series: Series[] = [...sites].slice(0, limit).map(([id, r]) => ({
         id,
-        label: names.filter(n => n === r.protein_ptm).length > 1
-            ? `${r.protein_ptm} (${r.uniprot_id}, ${r.modification_type})` : r.protein_ptm,
+        label: names.filter(n => n === name(r)).length > 1
+            ? `${name(r)} (${r.uniprot_id}, ${r.modification_type})` : name(r),
     }));
 
     const shown = records.filter(r => series.some(s => s.id === site(r)));

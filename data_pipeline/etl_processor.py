@@ -65,26 +65,36 @@ class ETLProcessor:
         A string describing the unit of the provided time values (e.g. ``'hour'``).
     """
 
-    def __init__(self, column_mapping: Mapping[str, float], time_unit: str = "hour") -> None:
+    def __init__(self, column_mapping: Mapping[str, float], time_unit: str = "hour", *, impute: bool = True,
+                 error_mapping: Mapping[str, str] | None = None, error_type: str | None = None,
+                 n_mapping: Mapping[str, str] | None = None, conditions: Iterable[Mapping] | None = None) -> None:
         self.column_mapping = column_mapping
         self.time_unit = time_unit
+        self.impute = impute
+        self.error_mapping = dict(error_mapping or {})
+        self.error_type = error_type
+        self.n_mapping = dict(n_mapping or {})
+        self.conditions = [dict(c) for c in conditions] if conditions is not None else None
+        # Filled by process_file: rows read and stored, and why each other row was dropped
+        self.report: Dict[str, object] = {}
 
     # -------------------------------------------------------------------------
     # PTM Standardization
     # -------------------------------------------------------------------------
+    # Words that name a modification, matched at the start of a word ("Phospho (STY)", "Acetyl (K)")
     _PTM_TYPE_PATTERNS: Dict[str, str] = {
-        # Mapping of keywords to human‑readable modification types
         'phospho': 'Phosphorylation',
-        'p': 'Phosphorylation',
         'acetyl': 'Acetylation',
-        'ac': 'Acetylation',
         'ubiquitin': 'Ubiquitination',
-        'ub': 'Ubiquitination',
         'methyl': 'Methylation',
-        'me': 'Methylation',
         'glyco': 'Glycosylation',
         'sumo': 'Sumoylation',
     }
+    # Short forms, only directly before a residue ("pY694", "acK120"). Matched anywhere, "p" made "Palmitoyl"
+    # a phosphorylation (C-08).
+    _PTM_SHORT_FORMS: Dict[str, str] = {'p': 'Phosphorylation', 'ac': 'Acetylation', 'ub': 'Ubiquitination',
+                                        'me': 'Methylation'}
+    _SHORT_FORM_REGEX = re.compile(r'(?<![A-Za-z])(p|ac|ub|me)(?=[A-Z]\d+\b)')
 
     _RESIDUE_REGEX = re.compile(r'([A-Z])(\d+)')
 
@@ -111,11 +121,14 @@ class ETLProcessor:
 
         lower = annotation.lower()
         mod_type = 'Unknown'
-        # Try to match known modification keywords
         for key, human in self._PTM_TYPE_PATTERNS.items():
-            if key in lower:
+            if re.search(rf'(?<![a-z]){key}', lower):
                 mod_type = human
                 break
+        else:
+            short = self._SHORT_FORM_REGEX.search(annotation)
+            if short:
+                mod_type = self._PTM_SHORT_FORMS[short.group(1)]
         # Extract the first residue pattern (uppercase letter + digits)
         residue_match = self._RESIDUE_REGEX.search(annotation)
         residue = residue_match.group(0) if residue_match else annotation.strip()
@@ -224,6 +237,8 @@ class ETLProcessor:
             Boolean DataFrame indicating where values were imputed. Same shape
             and index/columns as ``imputed_df``.
         """
+        if not self.impute:
+            return df.copy(), pd.DataFrame(False, index=df.index, columns=df.columns)
         # Identify rows with too many missing values (>50% missing)
         thresh = df.shape[1] * 0.5
         mask = df.isna().sum(axis=1) <= thresh
@@ -240,6 +255,60 @@ class ETLProcessor:
                 imputed_flags.loc[idx, na_mask & interpolated.notna()] = True
                 filtered.loc[idx] = interpolated
         return filtered, imputed_flags
+
+    _ERROR_TYPES = ("SD", "SEM")
+
+    def _read_errors(self, df: pd.DataFrame, timepoints: List[float]):
+        """Errors and counts per time from the columns that ``error_mapping`` and ``n_mapping`` name.
+
+        Each maps a value column of ``column_mapping`` to a column of the file. A time with several value columns
+        (replicates) is refused: the error would not belong to the median that is stored.
+        """
+        columns_of: Dict[float, List[str]] = defaultdict(list)
+        for raw_col, time in self.column_mapping.items():
+            columns_of[time].append(raw_col)
+        if self.error_mapping and self.error_type not in self._ERROR_TYPES:
+            raise ValueError(f"error_type must be one of {self._ERROR_TYPES} when error_mapping is given, "
+                             f"not {self.error_type!r}")
+        result = []
+        for mapping in (self.error_mapping, self.n_mapping):
+            per_time: Dict[float, pd.Series] = {}
+            for value_col, extra_col in mapping.items():
+                if value_col not in self.column_mapping:
+                    raise ValueError(f"{value_col!r} is not a value column of column_mapping")
+                if extra_col not in df.columns:
+                    raise ValueError(f"column {extra_col!r} is missing from the data file")
+                time = self.column_mapping[value_col]
+                if len(columns_of[time]) > 1:
+                    raise ValueError(f"time {time} has several value columns; errors and n need one column per time")
+                per_time[time] = pd.to_numeric(df[extra_col], errors='coerce')
+            result.append(per_time)
+        return result
+
+    def _read_conditions(self, df: pd.DataFrame, meta: pd.DataFrame):
+        """The condition of each row, from a ``Condition`` column and the declared ``conditions``; None without both."""
+        has_column = 'Condition' in df.columns
+        if self.conditions is None and not has_column:
+            return None
+        if self.conditions is None or not has_column:
+            raise ValueError("a Condition column and declared conditions go together; one of them is missing")
+        declared = [c.get("condition_id") for c in self.conditions]
+        if len(declared) != len(set(declared)) or not all(isinstance(c, str) and c.strip() for c in declared):
+            raise ValueError(f"condition_id must be non-empty and unique: {declared}")
+        allowed = {"condition_id", "stimulus", "perturbation", "dose", "description"}
+        for c in self.conditions:
+            if set(c) - allowed:
+                raise ValueError(f"unknown keys in condition {c.get('condition_id')!r}: {sorted(set(c) - allowed)}")
+        condition_of = df['Condition'].astype(str).str.strip()
+        unknown = sorted(set(condition_of) - set(declared))
+        if unknown:
+            raise ValueError(f"conditions not declared in metadata.json: {unknown}")
+        key = meta.assign(Condition=condition_of)
+        repeated = key[key.duplicated(['UniProt', 'Gene', 'PTM', 'Condition'], keep=False)]
+        if not repeated.empty:
+            raise ValueError("a site appears twice in one condition: "
+                             f"{sorted(set(map(tuple, repeated[['Gene', 'PTM', 'Condition']].values.tolist())))}")
+        return condition_of
 
     # -------------------------------------------------------------------------
     # Main ETL entry point
@@ -286,6 +355,7 @@ class ETLProcessor:
                 raise ValueError(f"Missing required columns in input file: {missing}")
             # Extract the PTM annotation separately
             meta_df = raw_df[['UniProt', 'Gene', 'PTM']].copy()
+            condition_of = self._read_conditions(raw_df, meta_df)
 
             # -----------------------------------------------------------------
             # 2. Aggregate replicates by timepoint
@@ -293,16 +363,33 @@ class ETLProcessor:
             aggregated_df, timepoints = self._aggregate_replicates(raw_df)
             # Determine baseline timepoint as the smallest time value
             baseline_time = min(timepoints)
+            errors, counts = self._read_errors(raw_df, timepoints)
 
             # -----------------------------------------------------------------
             # 3. Normalize to log2 fold change relative to baseline
             # -----------------------------------------------------------------
+            log_df = aggregated_df.map(lambda x: np.log2(x) if pd.notna(x) and x > 0 else np.nan)
             fc_df = self._baseline_normalize(aggregated_df, baseline_time)
 
             # -----------------------------------------------------------------
             # 4. Impute missing values and flag them
             # -----------------------------------------------------------------
             imputed_df, imputed_flags = self._impute_missing(fc_df)
+            imputed_df = imputed_df.dropna(how='all')
+
+            dropped = []
+            for idx in meta_df.index:
+                if idx in imputed_df.index:
+                    continue
+                if pd.isna(log_df.loc[idx, baseline_time]):
+                    reason = "baseline value missing, zero or negative"
+                elif idx not in fc_df.index:
+                    reason = "no value after the baseline"
+                else:
+                    reason = "more than half of the values after the baseline missing; not imputed"
+                dropped.append((str(meta_df.loc[idx, 'Gene']), str(meta_df.loc[idx, 'PTM']), reason))
+            self.report = {"rows": len(meta_df), "stored": len(imputed_df), "dropped": dropped,
+                           "imputed_values": int(imputed_flags.loc[imputed_df.index].to_numpy().sum())}
 
             # -----------------------------------------------------------------
             # 5. Prepare auxiliary lookup for PTM targets and timepoints
@@ -351,6 +438,13 @@ class ETLProcessor:
                 key = (tgt.uniprot_id, tgt.gene_name, tgt.modification_type, tgt.residue)
                 target_cache[key] = tgt
 
+            condition_refs: Dict[str, int] = {}
+            for declared in self.conditions or []:
+                condition = models.Condition(study_id=study.id, **declared)
+                session.add(condition)
+                session.flush()
+                condition_refs[condition.condition_id] = condition.id
+
             # -----------------------------------------------------------------
             # 6. Build Observation objects for bulk insert
             # -----------------------------------------------------------------
@@ -381,11 +475,17 @@ class ETLProcessor:
                     # Skip NaN values (should be none after imputation)
                     if pd.isna(log2fc):
                         continue
+                    error = errors.get(time)
+                    count = counts.get(time)
                     obs = models.Observation(
                         ptm_target_id=ptm_target.id,
                         timepoint_id=tp_entities[time].id,
                         log2fc=float(log2fc),
                         is_imputed=imputed,
+                        condition_ref=condition_refs.get(condition_of[idx]) if condition_of is not None else None,
+                        error=None if error is None or pd.isna(error[idx]) else float(error[idx]),
+                        error_type=self.error_type if error is not None and pd.notna(error[idx]) else None,
+                        n=None if count is None or pd.isna(count[idx]) else int(count[idx]),
                     )
                     observations_to_insert.append(obs)
 

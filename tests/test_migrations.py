@@ -13,8 +13,9 @@ import pytest
 import sqlalchemy as sa
 
 ROOT = Path(__file__).resolve().parents[1]
-TABLES = {"studies", "timepoints", "ptm_targets", "observations"}
+TABLES = {"studies", "timepoints", "ptm_targets", "observations", "conditions"}
 BASELINE = "52b5b9f92e83"
+HEAD = "7f3a9c1e2b40"
 LOG2FC = 0.1 + 0.2  # not exactly representable: any rounding on the way would show
 
 LATER_MIGRATION = '''
@@ -70,7 +71,7 @@ def alembic(url, *args, cwd=ROOT):
 
 def add_migration(project, upgrade):
     path = project / "backend" / "migrations" / "versions" / "later.py"
-    path.write_text(LATER_MIGRATION.format(down_revision=BASELINE, upgrade=upgrade))
+    path.write_text(LATER_MIGRATION.format(down_revision=HEAD, upgrade=upgrade))
 
 
 def execute(url, *statements):
@@ -167,5 +168,79 @@ def test_check_reveals_a_startup_database_older_than_author_year(url):
     assert result.returncode != 0
     assert "author_year" in result.stdout + result.stderr
     execute(url, "ALTER TABLE studies ADD COLUMN author_year VARCHAR(64)")  # the documented repair
+    alembic(url, "check")
+    assert observations(url) == [(LOG2FC, False)]
+
+
+OLD_TABLES = {"studies", "timepoints", "ptm_targets", "observations"}
+OLD_SCHEMA = [  # the four tables as the API before 1.1 created them, with study_metadata as ingest stored it
+    "CREATE TABLE studies (id INTEGER PRIMARY KEY, name VARCHAR(255), author_year VARCHAR(64), study_metadata VARCHAR, "
+    "disease_doid VARCHAR(64) NOT NULL, condition VARCHAR(255))",
+    "CREATE TABLE timepoints (id INTEGER PRIMARY KEY, study_id INTEGER NOT NULL REFERENCES studies(id) ON DELETE CASCADE, "
+    "time_value FLOAT NOT NULL, time_unit VARCHAR(32) NOT NULL)",
+    "CREATE TABLE ptm_targets (id INTEGER PRIMARY KEY, uniprot_id VARCHAR(32) NOT NULL, gene_name VARCHAR(64) NOT NULL, "
+    "modification_type VARCHAR(64) NOT NULL, residue VARCHAR(8) NOT NULL)",
+    "CREATE TABLE observations (id INTEGER PRIMARY KEY, ptm_target_id INTEGER NOT NULL REFERENCES ptm_targets(id) "
+    "ON DELETE CASCADE, timepoint_id INTEGER NOT NULL REFERENCES timepoints(id) ON DELETE CASCADE, "
+    "log2fc FLOAT NOT NULL, is_imputed BOOLEAN NOT NULL)",
+]
+
+
+def old_database(url):
+    """A database at the baseline revision, with two invented studies: one with provenance, one without."""
+    alembic(url, "upgrade", BASELINE)
+    execute(
+        url,
+        "INSERT INTO studies (id, name, author_year, study_metadata, disease_doid) VALUES (1, 'A: invented', 'A', "
+        "'{\"baseline_time\": 0.0, \"time_unit\": \"hours\", \"redistribute\": false, \"doi\": \"10.0000/x\"}', 'Unknown')",
+        "INSERT INTO studies (id, name, disease_doid) VALUES (2, 'B', 'Unknown')",
+        "INSERT INTO timepoints (id, study_id, time_value, time_unit) VALUES (1, 1, 0.25, 'hours'), (2, 2, 2.0, 'minutes')",
+        "INSERT INTO ptm_targets (id, uniprot_id, gene_name, modification_type, residue) "
+        "VALUES (1, 'SYN001', 'GENEA', 'Phosphorylation', 'S10')",
+        f"INSERT INTO observations (ptm_target_id, timepoint_id, log2fc, is_imputed) VALUES (1, 1, {LOG2FC!r}, false), "
+        f"(1, 2, {-LOG2FC!r}, true)",
+    )
+
+
+def studies_v11(url):
+    return [tuple(r) for r in execute(url, "SELECT id, baseline_time, time_unit, redistribute, impute FROM studies ORDER BY id")]
+
+
+def test_upgrade_to_1_1_keeps_values_and_fills_the_new_study_columns(url):
+    old_database(url)
+    alembic(url, "upgrade", "head")
+    alembic(url, "check")
+    assert studies_v11(url) == [(1, 0.0, "hours", False, True), (2, None, "minutes", None, True)]
+    assert sorted(observations(url)) == sorted([(LOG2FC, False), (-LOG2FC, True)])
+    assert [tuple(r) for r in execute(url, "SELECT condition_ref, error, error_type, n FROM observations")] == [
+        (None, None, None, None)] * 2
+
+
+def test_upgrade_to_1_1_after_the_new_api_created_the_conditions_table(url):
+    """The API creates missing tables at startup, so a database can have `conditions` before the migration runs."""
+    old_database(url)
+    start_api_once(url)            # the API of 1.1 creates the missing table, and no column
+    assert "conditions" in tables(url)
+    alembic(url, "upgrade", "head")
+    alembic(url, "check")
+    assert studies_v11(url)[0] == (1, 0.0, "hours", False, True)
+
+
+def test_downgrade_from_1_1_keeps_the_values(url):
+    old_database(url)
+    alembic(url, "upgrade", "head")
+    alembic(url, "downgrade", BASELINE)
+    assert tables(url) == OLD_TABLES | {"alembic_version"}
+    assert sorted(observations(url)) == sorted([(LOG2FC, False), (-LOG2FC, True)])
+    alembic(url, "upgrade", "head")
+    assert studies_v11(url)[0] == (1, 0.0, "hours", False, True)
+
+
+def test_a_database_the_new_api_created_takes_the_documented_stamp_and_upgrade(url):
+    """First-start runbook, step 5: stamp the baseline, then upgrade. Works whichever API version created the tables."""
+    start_api_once(url)
+    add_observation(url)
+    alembic(url, "stamp", BASELINE)
+    alembic(url, "upgrade", "head")
     alembic(url, "check")
     assert observations(url) == [(LOG2FC, False)]

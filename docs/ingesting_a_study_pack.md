@@ -8,24 +8,51 @@ A pack is a folder named after the study key. Ingest reads two of its files:
 | file | content |
 |---|---|
 | `data.csv` | `UniProt`, `Gene`, `PTM`, and one value column per time, including the baseline |
-| `metadata.json` | name, disease, condition, column mapping, and provenance: licence, source, DOI, baseline time, units |
+| `metadata.json` | name, disease, condition, column mapping, provenance (licence, source, DOI, baseline time, units) and the options below |
 
 **Never commit a pack with measured values, and never ingest a scenario pack** (see
 [Fetch contract](fetch_contract.md)). Keep packs outside this repository: git does not ignore files in
 `assets/`. The steps below mount the pack from outside instead.
+
+## Options in `metadata.json` (API 1.1)
+
+All are optional; without them ingest works as before.
+
+| key | values | effect |
+|---|---|---|
+| `time_unit` | `seconds`, `minutes`, `hours` (default), `days` | the unit of `column_mapping`; stored and returned with every value. Anything else stores nothing |
+| `baseline_time` | a number | must be the earliest time of `column_mapping`, or nothing is stored |
+| `impute` | `true` (default), `false` | `false`: gaps stay missing, and no row is dropped for having too many |
+| `redistribute` | `true`, `false` | whether the licence allows serving the values publicly ([API](api.md#modes)) |
+| `error_type` | `SD`, `SEM` | required with `error_mapping` |
+| `error_mapping` | `{value column: error column}` | one error per value, on the original scale. Only for times with **one** value column |
+| `n_mapping` | `{value column: count column}` | the number of replicates behind each value |
+| `conditions` | list of `{condition_id, stimulus, perturbation, dose, description}` | goes with a `Condition` column in `data.csv` that names one declared `condition_id` per row; each row is normalised to its own baseline. A site may appear once per condition |
+
+Ingest refuses, and stores nothing for, a study whose options do not fit together: an undeclared condition, a `Condition`
+column without `conditions`, a repeated `condition_id`, a site twice in one condition, an error column that is not in the
+file, or errors for a time with replicate columns.
+
+It prints what it stored and **every dropped row with the reason**:
+
+```
+✅ Successfully ingested 'Synthetic2026_demo'!
+   4 rows read, 3 stored, 1 dropped; 0 values imputed
+   dropped GENEB pS5: baseline value missing, zero or negative
+```
 
 ## Where the pack and the ETL differ
 
 | | pack | ChronosPTM | consequence |
 |---|---|---|---|
 | columns | value columns listed in `column_mapping` | the same | none |
-| time unit | hours; `time_unit` in the metadata | always stores `hours`, ignores `time_unit` (C-11) | a pack in minutes is stored with the wrong unit: convert first |
+| time unit | `time_unit` in the metadata | stored as given (seconds, minutes, hours, days) | none; `phoskintime-models` reads hours only |
 | short times | hours rounded to 6 decimals | stored as given | 5 min becomes 0.083333 h, which reads back as 4.99998 min |
-| site | `PTM` as passed to `--ptm` | finds `Y10` in `pY10` and stores it as Phosphorylation | pass `pY10`. `Y10` is stored as type Unknown. `Y_10` and `pY_10` are not recognised as a site |
-| baseline | a normal value column | divides by the earliest time, then drops that column (C-09) | no row for the baseline; its time is only in the stored metadata |
+| site | `PTM` as passed to `--ptm` | finds `Y10` in `pY10` and stores it as Phosphorylation | pass `pY10`. `Y10` and unknown words such as `Palmitoyl` are stored as type Unknown. `Y_10` and `pY_10` are not recognised as a site |
+| baseline | a normal value column | divides by the earliest time, then drops that column | no row for the baseline; its time is in `baseline_time` of `/studies` and `/visualize` |
 | replicates | one value per time | takes the median of columns that share a time | give one row per time: older versions of `pack` shifted all later values by one column when a time was repeated; newer ones refuse it |
 | study key | folder name and `author_year` | uses the folder name, ignores `author_year` | do not rename the folder; at most 64 characters |
-| uncertainty | per value, `NaN` if unknown | no column of its own | kept in the stored metadata, `NaN` as null |
+| uncertainty | per value, `NaN` if unknown | stored per value only through `error_mapping` | otherwise kept in the stored metadata, `NaN` as null |
 
 ## 1. Prepare
 

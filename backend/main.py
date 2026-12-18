@@ -2,7 +2,7 @@
 FastAPI application for the ChronosPTM backend.
 
 This module wires together the SQLAlchemy models with a REST API. It exposes
-main endpoints under ``/api/v1``:
+main endpoints under ``/api/v1``, and ``/health`` (version and mode):
 
 * ``GET /api/v1/studies`` – List all studies, or find one by its exact key.
 * ``GET /api/v1/search`` – Search across studies, diseases (via DOID), or genes.
@@ -18,6 +18,7 @@ defined in ``backend/database.py`` and ``backend/models.py``.
 
 from __future__ import annotations
 import json
+import os
 import shutil
 from io import StringIO
 from typing import Any, Dict, List, Optional
@@ -37,8 +38,22 @@ from backend import models
 from backend.models import Study
 
 
+# Version of the API and of its records. Raised with every change a client could notice; a client may refuse a version
+# it does not know.
+API_VERSION = "1.1"
+
 # Stored metadata returned with a study, so that a client can check where a series comes from
 STUDY_METADATA_FIELDS = ("license", "doi", "source", "baseline_time", "units")
+CONDITION_FIELDS = ("condition_id", "stimulus", "perturbation", "dose", "description")
+MODES = ("local", "public")
+
+
+def api_mode() -> str:
+    """``local`` serves every study; ``public`` serves values only of studies whose licence flag allows it (C-21)."""
+    mode = os.environ.get("CHRONOSPTM_MODE", "local")
+    if mode not in MODES:
+        raise HTTPException(status_code=500, detail=f"CHRONOSPTM_MODE must be one of {MODES}")
+    return mode
 
 
 def study_response(study: Study) -> Dict[str, Any]:
@@ -55,7 +70,51 @@ def study_response(study: Study) -> Dict[str, Any]:
         "disease_doid": study.disease_doid,
         "condition": study.condition,
         "metadata": {field: stored.get(field) for field in STUDY_METADATA_FIELDS},
+        "key": study.author_year,
+        "baseline_time": study.baseline_time,
+        "time_unit": study.time_unit,
+        "impute": study.impute,
+        "redistribute": study.redistribute,
+        "conditions": [{field: getattr(c, field) for field in CONDITION_FIELDS} for c in study.conditions],
     }
+
+
+def resolve_study(db: Session, study_id: Optional[int], key: Optional[str]) -> Study:
+    """The one study named by ``study_id`` or ``key``; in public mode only if its licence allows serving values."""
+    if study_id is None and key is None:
+        raise HTTPException(status_code=422, detail="give study_id or key")
+    if key is not None:
+        found = db.execute(select(Study).where(Study.author_year == key).order_by(Study.id)).scalars().all()
+        if not found:
+            raise HTTPException(status_code=404, detail=f"no study with key {key!r}")
+        if len(found) > 1:
+            raise HTTPException(status_code=409, detail=f"{len(found)} studies have key {key!r}")
+        study = found[0]
+        if study_id is not None and study_id != study.id:
+            raise HTTPException(status_code=422, detail=f"study_id {study_id} is not the study with key {key!r}")
+    else:
+        study = db.get(Study, study_id)
+        if study is None:
+            raise HTTPException(status_code=404, detail=f"no study with id {study_id}")
+    if api_mode() == "public" and study.redistribute is not True:
+        raise HTTPException(status_code=403, detail=f"the licence of study {study.id} does not allow serving its values")
+    return study
+
+
+def observation_rows(db: Session, study: Study, genes=None, uniprot_ids=None):
+    """(observation, target, time point, condition id) of one study."""
+    query = (
+        db.query(models.Observation, models.PTMTarget, models.Timepoint, models.Condition.condition_id)
+        .join(models.PTMTarget, models.Observation.ptm_target_id == models.PTMTarget.id)
+        .join(models.Timepoint, models.Observation.timepoint_id == models.Timepoint.id)
+        .outerjoin(models.Condition, models.Observation.condition_ref == models.Condition.id)
+        .filter(models.Timepoint.study_id == study.id)
+    )
+    if genes:
+        query = query.filter(models.PTMTarget.gene_name.in_(genes))
+    if uniprot_ids:
+        query = query.filter(models.PTMTarget.uniprot_id.in_(uniprot_ids))
+    return query.order_by(models.Observation.id).all()
 
 
 def create_app() -> FastAPI:
@@ -83,7 +142,7 @@ def create_app() -> FastAPI:
             db.execute(select(1))
         except SQLAlchemyError:
             raise HTTPException(status_code=503, detail="Database not reachable") from None
-        return {"status": "ok"}
+        return {"status": "ok", "api_version": API_VERSION, "mode": api_mode()}
 
     @app.get("/api/v1/studies")
     def list_studies(
@@ -147,52 +206,45 @@ def create_app() -> FastAPI:
 
     @app.get("/api/v1/visualize")
     def visualize(
-            study_id: int = Query(..., description="ID of the study to visualise"),
+            study_id: Optional[int] = Query(None, description="ID of the study to visualise"),
+            key: Optional[str] = Query(None, min_length=1, description="Study key, instead of or with study_id"),
             gene: Optional[str] = Query(None, description="Filter by gene name"),
             uniprot_id: Optional[str] = Query(None, description="Filter by UniProt accession"),
             db: Session = Depends(get_db),
     ) -> List[Dict[str, Any]]:
-        """Return observations in long format for plotting.
+        """Return the observations of one study in long format.
 
-        Each result includes the protein/PTM identifier, time value, time unit,
-        log2 fold change, and whether the value was imputed. Results can be
-        filtered by gene name or UniProt accession.
+        Each record names its study, site, time, log2 fold change and whether the value was imputed; since API 1.1 also
+        the baseline time, the condition and the error and n of the original value, where stored.
         """
-        # Build base query joining observations to PTM targets, timepoints and study
-        query = (
-            db.query(models.Observation, models.PTMTarget, models.Timepoint)
-            .join(models.PTMTarget, models.Observation.ptm_target_id == models.PTMTarget.id)
-            .join(models.Timepoint, models.Observation.timepoint_id == models.Timepoint.id)
-            .join(models.Study, models.Timepoint.study_id == models.Study.id)
-            .filter(models.Study.id == study_id)
-        )
-        if gene:
-            query = query.filter(models.PTMTarget.gene_name == gene)
-        if uniprot_id:
-            query = query.filter(models.PTMTarget.uniprot_id == uniprot_id)
-        rows = query.all()
-        # Format the response
-        results: List[Dict[str, Any]] = []
-        for obs, ptm, tp in rows:
-            protein_ptm = f"{ptm.gene_name}_{ptm.residue}"
-            results.append(
-                {
-                    "protein_ptm": protein_ptm,
-                    "uniprot_id": ptm.uniprot_id,
-                    "gene_name": ptm.gene_name,
-                    "modification_type": ptm.modification_type,
-                    "residue": ptm.residue,
-                    "time_value": tp.time_value,
-                    "time_unit": tp.time_unit,
-                    "log2fc": obs.log2fc,
-                    "is_imputed": obs.is_imputed,
-                }
-            )
-        return results
+        study = resolve_study(db, study_id, key)
+        rows = observation_rows(db, study, [gene] if gene else None, [uniprot_id] if uniprot_id else None)
+        return [
+            {
+                "protein_ptm": f"{ptm.gene_name}_{ptm.residue}",
+                "uniprot_id": ptm.uniprot_id,
+                "gene_name": ptm.gene_name,
+                "modification_type": ptm.modification_type,
+                "residue": ptm.residue,
+                "time_value": tp.time_value,
+                "time_unit": tp.time_unit,
+                "log2fc": obs.log2fc,
+                "is_imputed": obs.is_imputed,
+                "study_id": study.id,
+                "study_key": study.author_year,
+                "baseline_time": study.baseline_time,
+                "condition_id": condition_id,
+                "error": obs.error,
+                "error_type": obs.error_type,
+                "n": obs.n,
+            }
+            for obs, ptm, tp, condition_id in rows
+        ]
 
     @app.get("/api/v1/export")
     def export(
-            study_id: int = Query(..., description="Study ID to export data from"),
+            study_id: Optional[int] = Query(None, description="Study ID to export data from"),
+            key: Optional[str] = Query(None, min_length=1, description="Study key, instead of or with study_id"),
             genes: Optional[List[str]] = Query(
                 None, description="Optional list of gene names to filter by", alias="gene"
             ),
@@ -205,42 +257,24 @@ def create_app() -> FastAPI:
 
         The CSV uses the format:
 
-        * Rows: ``<Gene>_<Residue>`` for each unique PTM target.
+        * Rows: ``<Gene>_<Residue>`` for each unique PTM target, and a ``condition_id`` column if the study has
+          conditions.
         * Columns: numeric timepoints (ordered ascending).
         * Values: log2 fold change.
 
         Filters can be applied via ``genes`` and/or ``uniprot_ids`` to restrict
         the export to specific targets.
         """
-        # Query observations with joins as in visualize
-        query = (
-            db.query(models.Observation, models.PTMTarget, models.Timepoint)
-            .join(models.PTMTarget, models.Observation.ptm_target_id == models.PTMTarget.id)
-            .join(models.Timepoint, models.Observation.timepoint_id == models.Timepoint.id)
-            .join(models.Study, models.Timepoint.study_id == models.Study.id)
-            .filter(models.Study.id == study_id)
-        )
-        if genes:
-            query = query.filter(models.PTMTarget.gene_name.in_(genes))
-        if uniprot_ids:
-            query = query.filter(models.PTMTarget.uniprot_id.in_(uniprot_ids))
-        rows = query.all()
+        study = resolve_study(db, study_id, key)
+        rows = observation_rows(db, study, genes, uniprot_ids)
         if not rows:
             raise HTTPException(status_code=404, detail="No data found for the specified filters")
-        # Build a DataFrame for pivoting
-        data = []
-        for obs, ptm, tp in rows:
-            protein_ptm = f"{ptm.gene_name}_{ptm.residue}"
-            data.append(
-                {
-                    "protein_ptm": protein_ptm,
-                    "time_value": tp.time_value,
-                    "log2fc": obs.log2fc,
-                }
-            )
+        data = [{"protein_ptm": f"{ptm.gene_name}_{ptm.residue}", "condition_id": condition_id,
+                 "time_value": tp.time_value, "log2fc": obs.log2fc} for obs, ptm, tp, condition_id in rows]
         df = pd.DataFrame(data)
-        # Pivot to wide format (rows=protein_ptm, columns=time_value)
-        wide = df.pivot(index="protein_ptm", columns="time_value", values="log2fc")
+        # Pivot to wide format (rows=protein_ptm, and the condition if the study has conditions; columns=time_value)
+        index = ["protein_ptm", "condition_id"] if df["condition_id"].notna().any() else "protein_ptm"
+        wide = df.pivot(index=index, columns="time_value", values="log2fc")
         # Ensure deterministic ordering of timepoints
         wide = wide.sort_index().sort_index(axis=1)
         # Convert to CSV string

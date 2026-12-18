@@ -14,7 +14,7 @@ name of the volume from it.
 |---|---|
 | 1. Copy, 2. Dump and check, 3. Build | no |
 | 4. Start the database | no rows; PostgreSQL writes its own files |
-| 5. Stamp | **yes**: only Alembic's version table |
+| 5. Stamp and migrate | **yes**: Alembic's version table, new empty columns and one table; stored values stay the same |
 | 6. Check | no |
 | 7. Add the column, only if step 6 asks for it | **yes**: one empty column; stored values stay the same |
 | 8. Start everything | creates tables only if some are missing |
@@ -66,13 +66,15 @@ docker compose up -d --wait db
 
 The API must not run yet: it creates missing tables when it starts.
 
-## 5. Stamp the baseline
+## 5. Stamp the baseline, then migrate
 
 ```bash
-docker compose run --rm backend alembic stamp head
+docker compose run --rm backend alembic stamp 52b5b9f92e83
+docker compose run --rm backend alembic upgrade head
 ```
 
-Use `head` only while `52b5b9f92e83` is the newest migration; later, stamp `52b5b9f92e83` and run `alembic upgrade head`.
+`stamp` records that the tables of the baseline exist; `upgrade` then adds what later versions need (API 1.1: new
+columns and the `conditions` table, filled from the stored metadata). It skips what the API already created.
 
 ## 6. Check the schema
 

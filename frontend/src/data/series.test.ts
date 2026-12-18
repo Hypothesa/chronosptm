@@ -38,6 +38,12 @@ test('two sites with the same name stay apart', () => {
     assert.deepEqual(Object.values(chart.points[0].values), [1, 2]);
 });
 
+test('the same site in two conditions gives two series, named by condition', () => {
+    const chart = toChart([value('GENEA', 1, 1, {condition_id: 'control'}), value('GENEA', 1, 2, {condition_id: 'treated'})]);
+    assert.deepEqual(chart.series.map(s => s.label), ['GENEA_Y10 · control', 'GENEA_Y10 · treated']);
+    assert.deepEqual(Object.values(chart.points[0].values), [1, 2]);
+});
+
 test('imputed values and sites that are left out are counted', () => {
     const many = Array.from({length: 12}, (_, i) => value(`GENE${i}`, 1, i, {is_imputed: i < 2}));
     const chart = toChart(many, 10);

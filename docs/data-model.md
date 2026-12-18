@@ -1,6 +1,6 @@
 # Data model
 
-Four tables (`backend/models.py`).
+Five tables (`backend/models.py`); the fifth, `conditions`, and the columns marked 1.1 came with API 1.1.
 
 **`studies`**
 
@@ -12,6 +12,13 @@ Four tables (`backend/models.py`).
 | `study_metadata` | string | JSON; provenance from `metadata.json` (licence, source, DOI, baseline time, …); `/studies` and `/search` return five of its fields ([API](api.md)) |
 | `disease_doid` | string(64), required | Disease Ontology ID |
 | `condition` | string(255) | one experimental condition as a single string |
+| `baseline_time` | float | 1.1: time of the baseline, in `time_unit` |
+| `time_unit` | string(32) | 1.1: `seconds`, `minutes`, `hours` or `days` |
+| `redistribute` | bool | 1.1: the licence allows serving the values publicly; null = not stated |
+| `impute` | bool | 1.1: gaps were interpolated at ingest |
+
+**`conditions`** (1.1): `study_id` → `studies` (cascade delete), `condition_id` (unique per study), `stimulus`,
+`perturbation`, `dose` (float), `description`; the columns of PhosKinTime's DATA_SCHEMA v1.1.
 
 **`timepoints`**: `study_id` → `studies` (cascade delete), `time_value` (float), `time_unit` (string; the ingest
 script writes `hours`).
@@ -19,16 +26,17 @@ script writes `hours`).
 **`ptm_targets`**: `uniprot_id`, `gene_name`, `modification_type` (e.g. `Phosphorylation`), `residue` (letter + number,
 e.g. `S473`). Rows are shared across studies.
 
-**`observations`**: `ptm_target_id`, `timepoint_id`, `log2fc` (float), `is_imputed` (bool).
+**`observations`**: `ptm_target_id`, `timepoint_id`, `log2fc` (float), `is_imputed` (bool); 1.1: `condition_ref` →
+`conditions` (null without conditions), `error` (float, original scale), `error_type` (`SD`/`SEM`), `n` (int).
 
 ## Value semantics
 
 `log2fc` is `log2(median intensity at time t) − log2(median intensity at the study's earliest time)`. The earliest
 time is the **baseline**; its column is **dropped and not stored**, and no column records which time it was
-(`study_metadata` does, if `metadata.json` has `baseline_time`). Each study
+(since 1.1 `studies.baseline_time` does). Each study
 therefore has no observation at its first time point. See [etl.md](etl.md).
 
 ## Not in the model
 
-Columns for DOI, units or readout type, data origin (exact, table, digitized), uncertainty, source figure and article
-licence (ingest keeps them as JSON in `study_metadata`); non-PTM readouts, structured experimental conditions. Proposed in [ROADMAP](https://github.com/bibymaths/chronosptm/blob/main/ROADMAP.md).
+Columns for DOI, units or readout type, data origin (exact, table, digitized), source figure and article licence (ingest
+keeps them as JSON in `study_metadata`); non-PTM readouts, structured experimental conditions. Proposed in [ROADMAP](https://github.com/bibymaths/chronosptm/blob/main/ROADMAP.md).

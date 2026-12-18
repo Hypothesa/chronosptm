@@ -19,7 +19,7 @@ targets and observations. Cascading deletes ensure that removing a study will
 cascade to its timepoints and observations, preserving referential integrity.
 """
 
-from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, String
+from sqlalchemy import Boolean, Column, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import relationship
 
 from backend.database import Base
@@ -52,6 +52,11 @@ class Study(Base):
     study_metadata: str | None = Column(String, nullable=True)
     disease_doid: str = Column(String(64), nullable=False, index=True)
     condition: str | None = Column(String(255), nullable=True)
+    # API 1.1. Null in a study stored before: the migration fills them from study_metadata where it can.
+    baseline_time: float | None = Column(Float, nullable=True)        # in time_unit; its own values are not stored
+    time_unit: str | None = Column(String(32), nullable=True)
+    redistribute: bool | None = Column(Boolean, nullable=True)        # the licence allows serving the values publicly
+    impute: bool | None = Column(Boolean, nullable=True)              # missing values were interpolated at ingest
 
     # Relationship to timepoints; cascade deletes to remove orphaned rows
     timepoints = relationship(
@@ -60,6 +65,30 @@ class Study(Base):
         cascade="all, delete-orphan",
         passive_deletes=True,
     )
+    conditions = relationship(
+        "Condition",
+        back_populates="study",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        order_by="Condition.id",
+    )
+
+
+class Condition(Base):
+    """One experiment of a study, in the columns of PhosKinTime's DATA_SCHEMA v1.1 (API 1.1)."""
+
+    __tablename__ = "conditions"
+    __table_args__ = (UniqueConstraint("study_id", "condition_id", name="uq_conditions_study_condition"),)
+
+    id: int = Column(Integer, primary_key=True)
+    study_id: int = Column(Integer, ForeignKey("studies.id", ondelete="CASCADE"), nullable=False, index=True)
+    condition_id: str = Column(String(128), nullable=False)
+    stimulus: str | None = Column(String, nullable=True)
+    perturbation: str | None = Column(String, nullable=True)          # e.g. "inhibit:JAK1@0.5"
+    dose: float | None = Column(Float, nullable=True)
+    description: str | None = Column(String, nullable=True)
+
+    study = relationship("Study", back_populates="conditions")
 
 
 class Timepoint(Base):
@@ -129,6 +158,11 @@ class Observation(Base):
     )
     log2fc: float = Column(Float, nullable=False)
     is_imputed: bool = Column(Boolean, default=False, nullable=False)
+    # API 1.1, all optional
+    condition_ref: int | None = Column(Integer, ForeignKey("conditions.id", ondelete="CASCADE"), nullable=True, index=True)
+    error: float | None = Column(Float, nullable=True)                # on the original scale (units), not log2
+    error_type: str | None = Column(String(8), nullable=True)         # "SD" or "SEM"
+    n: int | None = Column(Integer, nullable=True)
 
     # Back‑references for easy joins
     ptm_target = relationship("PTMTarget", back_populates="observations")
