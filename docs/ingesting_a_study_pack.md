@@ -11,8 +11,8 @@ A pack is a folder named after the study key. Ingest reads two of its files:
 | `metadata.json` | name, disease, condition, column mapping, provenance (licence, source, DOI, baseline time, units) and the options below |
 
 **Never commit a pack with measured values, and never ingest a scenario pack** (see
-[Fetch contract](fetch_contract.md)). Keep packs outside this repository: git does not ignore files in
-`assets/`. The steps below mount the pack from outside instead.
+[Fetch contract](fetch_contract.md)). Keep packs outside this repository. Git ignores everything in `assets/` except
+the logo, but a forced `git add` would still take it. The steps below mount the pack from outside instead.
 
 ## Options in `metadata.json` (API 1.1)
 

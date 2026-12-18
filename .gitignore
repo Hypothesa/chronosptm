@@ -217,6 +217,8 @@ __marimo__/
 .idea/
 frontend/.next/
 frontend/node_modules/
+# Written by Next.js on every build and dev start
+frontend/next-env.d.ts
 
 # Built documentation site
 site/
@@ -227,3 +229,8 @@ site/
 
 # Local compose settings, such as other ports
 docker-compose.override.yml
+
+# Real study data: never commit. Study folders and links to data repositories in assets/ stay local; only the
+# logo is tracked. Load studies as in docs/ingesting_a_study_pack.md.
+assets/*
+!assets/logo.svg
