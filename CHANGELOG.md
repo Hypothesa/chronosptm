@@ -4,6 +4,10 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
+First release. API version 1.1 (`/health`).
+
 ### Added
 
 - Community files: `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `TERMS_OF_USE.md`, `THIRD_PARTY.md`,
@@ -64,3 +68,6 @@ All notable changes to this project are documented here.
 - The backend waits until PostgreSQL accepts connections (C-18).
 - Compose no longer publishes the database port on the host. Use `docker compose exec db` (see `docs/running.md`).
 - Next.js 14.2.3 had critical advisories that no 14.x release fixes in full; it is replaced (see Changed).
+
+[Unreleased]: https://github.com/bibymaths/chronosptm/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/bibymaths/chronosptm/releases/tag/v0.1.0
