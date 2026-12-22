@@ -7,21 +7,57 @@ A pack is a folder named after the study key. Ingest reads two of its files:
 
 | file | content |
 |---|---|
-| `data.csv` | `UniProt`, `Gene`, `PTM`, and one value column per time, including the baseline |
+| `data.csv` | `UniProt`, `Gene`, `PTM`, one value column per time (one per replicate), and optionally `Condition` and `Entity` |
 | `metadata.json` | name, disease, condition, column mapping, provenance (licence, source, DOI, baseline time, units) and the options below |
 
 **Never commit a pack with measured values, and never ingest a scenario pack** (see
 [Fetch contract](fetch_contract.md)). Keep packs outside this repository. Git ignores everything in `assets/` except
 the logo, but a forced `git add` would still take it. The steps below mount the pack from outside instead.
 
-## Options in `metadata.json` (API 1.1)
+## Strict input (API 1.2)
+
+An unknown key in `metadata.json` or an unknown column in `data.csv` is an error, and nothing is stored. Allowed keys:
+`study_name`, `disease_doid`, `condition`, `column_mapping`, `author_year`, `doi`, `license`, `redistribute`, `source`,
+`units`, `readout`, `data_origin`, `digitization_uncertainty_abs`, `baseline_note`, and the options below. Allowed
+columns: `UniProt`, `Gene`, `PTM`, `Condition`, `Entity`, and those that `column_mapping`, `error_mapping` and
+`n_mapping` name (every mapped column must be there).
+
+## Entities
+
+`Entity` is `ptm_site` (default), `protein` (total protein) or `transcript` (mRNA). A protein or transcript row leaves
+`PTM` empty and gives the accession of the protein, or of the protein the transcript encodes.
+
+An entity gets a canonical id (from `ptmweave map`) **only if a mapping table confirms it**: the accession is in the table
+and, for a site, the residue is at that position of its sequence. Everything else is stored without an id and served with
+a status and a reason: `unresolved` if only the syntax could be checked, otherwise what ptmweave found wrong. Ingest
+prints them. The mapping table is, in this order:
+
+1. the file named by `PTMWEAVE_MAPPING` (columns `uniprot`, `entry_name`, `gene`, `synonyms`, `sequence`);
+2. the human UniProt table in ptmweave's cache (`PTMWEAVE_CACHE`), if `ptmweave fetch uniprot` put one there.
+
+**Without either, every row is `unresolved`.** A container starts with an empty cache, so mount one as below.
+
+ChronosPTM never downloads it. To check the stored ids against a UniProt table, fetch one into a folder outside the
+repository and resolve again (no value changes):
+
+```bash
+mkdir -p ~/ptmweave-cache
+docker compose run --rm -v ~/ptmweave-cache:/cache -e PTMWEAVE_CACHE=/cache backend ptmweave fetch uniprot
+docker compose run --rm -v ~/ptmweave-cache:/cache -e PTMWEAVE_CACHE=/cache backend python -m data_pipeline.resolve_ids
+```
+
+The same two options (`-v` and `-e`) work for ingest.
+
+## Options in `metadata.json`
 
 All are optional; without them ingest works as before.
 
 | key | values | effect |
 |---|---|---|
 | `time_unit` | `seconds`, `minutes`, `hours` (default), `days` | the unit of `column_mapping`; stored and returned with every value. Anything else stores nothing |
-| `baseline_time` | a number | must be the earliest time of `column_mapping`, or nothing is stored |
+| `value_type` | `intensity`, `log2_intensity`, `linear_fc`, `log2_fc`, `log2_ratio` | what the value columns hold. **Declare it.** Without it, `intensity` is assumed and the study is flagged `value_type_declared: false` (likewise `time_unit`) |
+| `baseline_time` | a number | intensities: must be the earliest time. `linear_fc`, `log2_fc`: required, the time the values are relative to. `log2_ratio`: must be absent |
+| `replicate_mapping` | `{value column: label}` | pairs a replicate's columns across times; each is then compared with its own baseline. Without it, replicates are numbered in column order and compared with the median baseline |
 | `impute` | `true` (default), `false` | `false`: gaps stay missing, and no row is dropped for having too many |
 | `redistribute` | `true`, `false` | whether the licence allows serving the values publicly ([API](api.md#modes)) |
 | `error_type` | `SD`, `SEM` | required with `error_mapping` |
@@ -50,7 +86,7 @@ It prints what it stored and **every dropped row with the reason**:
 | short times | hours rounded to 6 decimals | stored as given | 5 min becomes 0.083333 h, which reads back as 4.99998 min |
 | site | `PTM` as passed to `--ptm` | finds `Y10` in `pY10` and stores it as Phosphorylation | pass `pY10`. `Y10` and unknown words such as `Palmitoyl` are stored as type Unknown. `Y_10` and `pY_10` are not recognised as a site |
 | baseline | a normal value column | divides by the earliest time, then drops that column | no row for the baseline; its time is in `baseline_time` of `/studies` and `/visualize` |
-| replicates | one value per time | takes the median of columns that share a time | give one row per time: older versions of `pack` shifted all later values by one column when a time was repeated; newer ones refuse it |
+| replicates | one value per time | keeps every column as a replicate (`/records`); `/visualize` gives their median | give one row per series: older versions of `pack` shifted all later values by one column when a time was repeated; newer ones refuse it |
 | study key | folder name and `author_year` | uses the folder name, ignores `author_year` | do not rename the folder; at most 64 characters |
 | uncertainty | per value, `NaN` if unknown | stored per value only through `error_mapping` | otherwise kept in the stored metadata, `NaN` as null |
 
@@ -90,7 +126,7 @@ Read the output: the command exits with 0 even if a study fails.
 
 | output | meaning |
 |---|---|
-| `✅ Successfully ingested` | stored |
+| `✅ Successfully ingested` | stored; dropped rows and rows without an id are listed below it |
 | `❌ ETL Failed` or `❌ Error` | nothing was stored; fix the pack, then repeat steps 1 and 2 |
 | `⏩ Skipping … Already exists` | a study with this key is stored; ingest never updates it |
 

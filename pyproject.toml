@@ -4,7 +4,7 @@
 
 [project]
 name = "chronosptm"
-version = "0.1.0"
+version = "0.1.1"
 description = "ChronosPTM: A time-resolved PTM database and API"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -26,6 +26,8 @@ dependencies = [
     "numpy>=1.23.0",
     "dvc>=3.67.0",
     "python-multipart",
+    # canonical PTM site ids (ecosystem contract)
+    "ptmweave>=0.2.0,<0.3",
 ]
 
 [project.urls]

@@ -4,6 +4,29 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-22
+
+API version 1.2 (`/health`).
+
+### Added
+
+- **API 1.2**, following the ecosystem contracts (additions; the fields of 1.0 and 1.1 keep their names and meanings):
+  - canonical ids from `ptmweave map` (0.2.0) (`site_id`), only where a mapping table confirms them; otherwise
+    `id_status` says `unresolved` (syntax checks only) or why the row was refused;
+  - `value_type`, `time_unit` and baseline declared on every record; packs may declare `value_type`;
+  - `/records`: every replicate and condition; protein and transcript series (`Entity` column);
+  - `/export/ptmcurve` with its metadata, and `python -m data_pipeline.export_ptmcurve`;
+  - `python -m data_pipeline.resolve_ids`, to check stored ids against a UniProt table.
+- Migration `b4d1f0a2c9e7`. **Rebuild (`ptmweave` is a new dependency), then `alembic upgrade head` before starting the
+  new API** (`docs/running.md`, "Updating").
+
+### Changed
+
+- Ingest is strict: an unknown key in `metadata.json`, an unknown column in the data file, or a missing mapped column
+  stores nothing.
+- `/export` leaves imputed cells empty unless `include_imputed=true`.
+- Replicate columns are kept one by one; `/visualize` still serves their median.
+
 ## [0.1.0] - 2026-12-19
 
 First release. API version 1.1 (`/health`).
@@ -69,5 +92,6 @@ First release. API version 1.1 (`/health`).
 - Compose no longer publishes the database port on the host. Use `docker compose exec db` (see `docs/running.md`).
 - Next.js 14.2.3 had critical advisories that no 14.x release fixes in full; it is replaced (see Changed).
 
-[Unreleased]: https://github.com/bibymaths/chronosptm/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/bibymaths/chronosptm/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/bibymaths/chronosptm/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/bibymaths/chronosptm/releases/tag/v0.1.0
