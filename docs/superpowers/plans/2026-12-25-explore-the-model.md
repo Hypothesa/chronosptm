@@ -4,85 +4,103 @@
 > superpowers:executing-plans to work through this plan task by task. Steps use checkbox (`- [ ]`) syntax for
 > tracking.
 
-**Goal:** the atlas gains a playable "Explore the model" page per PhosKinTime run, with change points. It loses its
-own copies of what phoskintime-vis, kinopt-vis and tfopt-vis already draw, and it gets faster.
+**Goal:** the atlas becomes three pages (Home, Study, and Model, which is the Explorer of a run's fitted model),
+with change points, top-k similar curves and a Zen mode with livegraph's orbital network and the entropy production
+rate. It loses everything phoskintime-vis, kinopt-vis and tfopt-vis already show, the SQL page and phone layouts.
 
 **Architecture:**
-- Each run's fitted SBML is published, then lifted (experiment parameters added, defaults equal to the fit),
-  compiled once in Node with sbmlsim-core, and parity-checked against the run's stored trajectories.
-- In the browser, sbmlsim-core's worker pool simulates each knob change. The page draws Cascade, SBGN or Living
-  networks and the curves from that one result per scenario.
-- PhosKinTime's `cpdust` is ported into atlas-core with SIMD lanes. It marks change points through the existing wasm
-  variant loader.
+- Each run's fitted SBML is published, lifted (experiment parameters added, defaults equal to the fit), compiled once
+  in Node with sbmlsim-core, and parity-checked against the run's stored trajectories (done, part D).
+- In the browser, sbmlsim-core's worker pool simulates each knob change (done, F1). The Explorer draws the network
+  band (Cascade or SBGN) and the curve cards from that one result per scenario. Zen mode feeds the same result, and
+  the engine's reaction rates, to the vendored livegraph viewer.
+- PhosKinTime's `cpdust` runs in atlas-core with SIMD lanes (done, part E). The similarity index and kernels stay and
+  serve "Similar: top k".
 
 **Tech stack:**
 - Svelte 5, Vite, TypeScript, vitest, Playwright;
 - sbmlsim-core 0.106.0 (npm, MIT);
+- livegraph 1.0.0 viewer (vendored, MIT, © 2026 Aditya Mishra);
 - Rust atlas-core and atlas-build (scalar, AVX2, NEON, wasm simd128 and relaxed SIMD);
 - Python gather (uv, pytest);
-- vendored kinopt-vis v0.12.0, tfopt-vis v0.3.0 and phoskintime-vis v0.6.0.
+- vendored phoskintime-vis v0.6.0 (plot helpers, tokens, text metrics only).
 
-**Spec:** `docs/superpowers/specs/2026-12-25-explore-the-model-design.md`
+**Spec:** `docs/superpowers/specs/2026-12-25-explore-the-model-design.md` (amended for the user's steer, v3 and v4).
 
-**Shape:** six parts, each one branch and one PR from `main`, each working and tested on its own:
-- A Look;
-- B Remove what the vis packages already do;
-- C Speed and repeats;
-- D Model files in the snapshot;
-- E Change points in atlas-core;
-- F Explore the model.
-
-The order is A → B → C, then D and E (independent of each other), then F (needs A, D and E).
+**Shape:** stacked branches, each one PR:
+- A Look (done, PR #36);
+- B and C: superseded by the steer (below);
+- D Model files in the snapshot (done, PR #37);
+- E Change points in atlas-core (done, PR #38);
+- F The Explorer (`feat/atlas-explore`; F1 and F2 done);
+- G Three pages and the removals (`feat/atlas-pages`, from F);
+- H Zen mode (`feat/atlas-zen`, from G);
+- I Docs, screenshots, PRs (on H).
 
 ## Global constraints
 
 - Work only in chronosptm. Never change, push to or open an issue in another repository. phoskintime-core is read
   only.
 - Every copied file keeps its notice and carries the one-line origin header. Regenerate `atlas/web/COPIED.md` with
-  `npm run copied`. Rust copies go in `THIRD_PARTY.md` (file, origin repo:path, tag, commit, licence).
-- Measured, derived (ptmcurve), model, and computed by the atlas are named in words on every plot and table. Values
-  the page simulates are labelled exactly "simulated by the atlas (sbmlsim-core 0.106.0)". Change points are
-  labelled exactly "change point (computed by the atlas, cpdust)".
+  `npm run copied`. Rust copies go in `THIRD_PARTY.md` (file, origin repo:path, tag, commit, licence). livegraph's
+  origin: `livegraph 1.0.0, zip supplied by the user on 2026-12-25, sha256
+  c619132138e3a9ade9527c8f3a037753169977d37338a3fe0e2a4ff1897cdd51, MIT, Copyright (c) 2026 Aditya Mishra`.
+- Measured, derived (ptmcurve), model, and computed by the atlas are named in words on every plot and table. Exact
+  labels:
+  - simulated values: "simulated by the atlas (sbmlsim-core 0.106.0)";
+  - change points: "change point (computed by the atlas, cpdust)", as "<curve> — change point (computed by the atlas,
+    cpdust)" in a legend;
+  - σ: "σ, opposite reactions paired (computed by the atlas)";
+  - Zen legend: "ring: as fitted · fill: your change · dashed: measured".
 - Null is missing, never zero. Nothing is imputed. Never invent an accession, citation, licence, unit, version or
-  number. Every value traces to a snapshot file with a sha256.
+  number. Every value traces to a snapshot file with a sha256. Every citation that reaches the site is checked
+  against its DOI first.
 - A run whose licence does not allow publication never reaches the site. Neither do its `model.xml`, `petab/` and
   `engine/` files.
 - Real TGF-β data (`~/Documents/phoskintime-subnets`, `~/Documents/phoskintime-baselines`, any `data/real`) is never
   copied, committed or published. Fixtures use invented names only.
 - Never run `pixi run phoskintime run …` (no PhosKinTime workflows).
 - The existing API, frontend, docker-compose and the no-Docker setup keep working. Their CI jobs stay green.
+- Desktop only: built for 1024 px and wider; no `@media` rules for small screens.
 - Conventional Commits, in small steps, about every 10 minutes. Commit messages end with the session's
   Co-Authored-By and Claude-Session lines.
 - Push the branch and open a PR. Never merge, tag, release or deploy unless the user asks for it in so many words.
   Every GitHub release triggers Zenodo: ask first.
 - Engine floors:
-  - sbmlsim-core needs wasm fixed-width SIMD (Chrome 91, Firefox 89, Safari 16.4). Without it, the Explore page shows
-    the stored trajectories and says the browser cannot run the model.
+  - sbmlsim-core needs wasm fixed-width SIMD (Chrome 91, Firefox 89, Safari 16.4). Without it, the Explorer shows the
+    stored trajectories and says the browser cannot run the model.
   - atlas-core keeps its scalar fallback.
 - Test commands:
   - `cd atlas && uv run --locked pytest`;
   - `cargo test --locked --workspace` and `cargo test --locked --release -p atlas-core`;
-  - `bash scripts/build-atlas-wasm.sh && node scripts/check-atlas-wasm.mjs`;
-  - `cd atlas/web && npm run check && npm run lint && npm test && npm run test:e2e`.
+  - `bash scripts/build-atlas-wasm.sh && node scripts/check-atlas-wasm.mjs target/atlas-wasm/dist`;
+  - `cd atlas/web && npm run check && npm run lint && npm test && npm run test:e2e` (projects chromium-isolated,
+    chromium-plain, firefox-isolated, firefox-plain locally; WebKit runs in CI).
 
 ## Review focus
 
-1. **A run whose SBML does not compile, or fails parity:** Explore shows the stored trajectories, every knob is
-   disabled, and one sentence gives the reason. No knob silently does nothing. Tests: F1, F5.
-2. **Solver failure for one scenario** (max steps, or blow-up after a large parameter change): keep the last good
-   result on screen and say "the solver stopped at t = … for this change". Never show a partial curve as complete.
-   Test: F1.
-3. **A tampered or old share link** (an unknown id, a value outside the bounds, a non-finite value, a run without
-   that experiment): each bad item is dropped with a notice naming it, and the rest of the link still applies.
-   Test: F2.
-4. **Nulls:** a measured or stored value that is null leaves a gap, and the RSS counts the points it left out. A
-   series with fewer than 3 finite points, or constant, gets no change points and does not crash. Tests: F6, E1.
-5. **A larger network** (about 200 species): layout under 50 ms, and playback holds 30 fps with only attributes
-   written per frame. Hover cards and labels never overlap node boxes. Test: F3.
+1. **A model the engine cannot run** (no SIMD, parity failure, compile failure, a solver stop): the Explorer shows
+   the stored trajectories, every knob is disabled, one sentence gives the reason; a solver stop keeps the last good
+   result and says "the solver stopped at t = … for this change". Zen mode in the same states shows the stored
+   as-fitted values and no σ. Tests: F5, H2, H3.
+2. **A tampered or old link** (an unknown id or value in `x=`, a `#/protein/…` link from the archived release, `zen=1`
+   on an unavailable model, `sim=99`): bad items are dropped with a notice naming them, old routes redirect, k is
+   clamped to 1–20. Tests: F2 (done), G1, F10, H2.
+3. **Nulls everywhere:** a null measured or stored value leaves a gap; the RSS counts what it left out; change points
+   run on each finite run, none for fewer than 3 points; a null in Zen draws no fill ("no value"); a missing flux
+   makes its σ term missing, not 0, and the total says how many terms it has. Tests: F6, F8, H2, H3.
+4. **σ at the edges:** one side of a pair at or below atol (the lower bound, marked ≥), both at or below atol (0),
+   fluxes a hair above atol (exact, finite), a knocked-out kinase (its sites' pairs become bounds), a model whose
+   amounts are not dimensionless (the unit is derived, never assumed). Test: H3.
+5. **A larger network** (about 200 species): the band layout under 50 ms and playback at 30 fps with only attributes
+   written per frame; Zen mode lays out and animates without freezing the knobs panel. Tests: F3, H2.
 
 ---
 
 ## Part A — Look (branch `feat/atlas-look`)
+
+**Done:** PR #36 (`feat/atlas-look`), commits dbf6e0c and 4cc353f.
+
 
 ### Task A1: Slate and Midnight tokens, tonal buttons, a contrast test
 
@@ -123,269 +141,20 @@ The order is A → B → C, then D and E (independent of each other), then F (ne
 
 ---
 
-## Part B — Remove what the vis packages already do (branch `refactor/atlas-vis-panels`)
+## Parts B and C — superseded by the user's steer (2026-12-25)
 
-### Task B1: Vendor kinopt-vis and tfopt-vis
-
-**Files:**
-- Create: `atlas/web/src/vendor/kinopt-vis/`, copied from kinopt-vis v0.12.0
-  (`3d99228b6a05a2cafe4905691efc8b2ab55c4e83`). Take the dependency closure of `src/lib/panels/registry.ts`,
-  `src/lib/ui/WhatIf.svelte`, `src/lib/model/bundle.ts` and `src/lib/resim/`, plus `LICENSE`, `NOTICE` and
-  `THIRD_PARTY.md`.
-- Create: `atlas/web/src/vendor/tfopt-vis/`, the same closure from tfopt-vis v0.3.0
-  (`ad20baaa6a244b830512a1838f59b5a20520c6af`).
-- Modify: `atlas/web/scripts/copied.mjs`. Add origins `kinopt-vis` and `tfopt-vis`, read with `git show <commit>:<path>`
-  as for pkv.
-- Modify: `atlas/web/COPIED.md` (regenerated) and `atlas/web/scripts/licenses.ts` (both licence texts ship).
-- Test: `atlas/web/tests/unit/licenses.test.ts`.
-
-**Interfaces:**
-- Produces:
-  - `import { PANELS as KINOPT_PANELS } from '../vendor/kinopt-vis/lib/panels/registry'`;
-  - `import { PANELS as TFOPT_PANELS } from '../vendor/tfopt-vis/lib/panels/registry'` (same `PanelDef` shape as
-    pkv's);
-  - each package's `openBundle` from `lib/model/bundle.ts`;
-  - `WhatIf.svelte`.
-
-- [ ] **Step 1:** Add to `licenses.test.ts`: `every vendored file names its origin`. Each file under
-  `src/vendor/{kinopt-vis,tfopt-vis}` has a header with repo, tag, commit and licence (JSON and fonts excepted, as
-  for pkv), and `COPIED.md` lists it.
-- [ ] **Step 2:** `npm test -- licenses` → FAIL.
-- [ ] **Step 3:** Copy with a small script, then `npm run copied`.
-- [ ] **Step 4:** `npm test -- licenses` and `npm run check` → PASS. Nothing imports the new folders yet.
-- [ ] **Step 5:** Commit `chore(atlas): vendor kinopt-vis 0.12.0 and tfopt-vis 0.3.0`.
-
-### Task B2: KinOpt and TFOpt companions on the Run page draw their own viewer
-
-**Files:**
-- Modify: `atlas/web/src/pages/Run.svelte:172`. Replace the "not drawn here (see GAPS)" paragraph with a
-  `CompanionPanels` tab per companion bundle.
-- Create: `atlas/web/src/lib/run/CompanionPanels.svelte`. Open the companion's zip bytes with the vendored package's
-  `openBundle`, then render its registry through `PanelCard` by availability, as `RunPanels.svelte` does for pkv,
-  plus that package's `WhatIf`.
-- Modify: `docs/atlas/GAPS.md` (drop the "full set of kinopt-vis/tfopt-vis panels" entry).
-- Test: `atlas/web/tests/e2e/atlas.spec.ts`.
-
-- [ ] **Step 1:** e2e `run page draws KinOpt and TFOpt panels`. Open the Run page of the invented run with
-  `example.kinopt.zip` and `synthetic-study.tfopt.zip`. Expect the tab "KinOpt (kinopt-vis 0.12.0)" with panel
-  titles from KinOpt's registry, including "What-if", and the tab "TFOpt (tfopt-vis 0.3.0)" likewise. No console
-  errors.
-- [ ] **Step 2:** `npm run test:e2e -- -g "KinOpt and TFOpt"` → FAIL.
-- [ ] **Step 3:** Implement. The bundle bytes come from the existing `Companion` file read: verified sha256, no second
-  fetch.
-- [ ] **Step 4:** → PASS.
-- [ ] **Step 5:** Commit `feat(atlas): draw KinOpt and TFOpt companions with kinopt-vis and tfopt-vis`.
-
-### Task B3: Entity pages use the vis panels; gather writes `runs/companions.parquet`
-
-**Files:**
-- Modify: `atlas/build/gather.py:313-550`. Replace `_kinopt_contributions`, `_tfopt_tables`, `_write_contributions`
-  and `_write_tfopt` with `_companion_index(path, run_id, study_key, tool, site_ids, transcripts, rec) -> list[dict]`
-  and `_write_companions(out, rows)`.
-- Modify: `atlas/FORMAT.md`. Remove the three parquet entries. Add
-  `runs/companions.parquet  kind "index": run_id, study_key, bundle, tool ("KinOpt"|"TFOpt"), entity_id, role ("site"|"kinase"|"mrna"|"tf"), vis_protein, vis_site (null unless role is "site"), vis_target (null unless TFOpt)`.
-- Modify: `atlas/web/src/lib/data/atlas.ts:26-28,148` (path `companions: 'runs/companions.parquet'`).
-- Create: `atlas/web/src/lib/sections/CompanionSection.svelte`. For an entity, load its rows of `companions.parquet`,
-  open each bundle once, and render the vendored panels with the vis selection set:
-  - KinOpt site: `fit-site`, `act-site-detail`, `w-alpha-site`, `ko-site`;
-  - KinOpt kinase: `act-series`, `ko-top`;
-  - TFOpt mRNA: `fit/Target`, `weights/AlphaTarget`, `control/KoTarget`;
-  - TFOpt TF: `activity/Series`.
-- Modify: `atlas/web/src/pages/{Site,Protein,Regulator}.svelte` (use `CompanionSection`).
-- Delete:
-  - `atlas/web/src/lib/sections/KinoptSection.svelte`, `TfoptSection.svelte`;
-  - `atlas/web/src/lib/plots/KinoptPlot.svelte`, `RemovalPlot.svelte`;
-  - `atlas/web/src/lib/compute/additivity.ts`, and its tests in `tests/unit/compute.test.ts`.
-- Test: `atlas/tests/test_gather.py`, and e2e.
-
-- [ ] **Step 1:** pytest `test_companion_index`. The gather of the invented sources writes `runs/companions.parquet`
-  with one row per KinOpt site in `example.kinopt.zip` that maps to an atlas site, `role == "site"` and the KinOpt
-  protein and psite in `vis_protein` and `vis_site`, and one row per TFOpt target in `synthetic-study.tfopt.zip`.
-  The three old parquet files are not written. Add `test_companion_index_licence`: a companion of a run whose
-  licence blocks publication writes no row.
-- [ ] **Step 2:** `cd atlas && uv run --locked pytest -k companion` → FAIL.
-- [ ] **Step 3:** Implement gather, then FORMAT.md, then the web side.
-- [ ] **Step 4:** pytest → PASS.
-  - e2e `site page shows KinOpt fit and knockouts from kinopt-vis`: the panels named above, with the site selected.
-  - e2e `mRNA page shows TFOpt from tfopt-vis`.
-  - `npm run check` passes with the files deleted.
-- [ ] **Step 5:** Commit `refactor(atlas): KinOpt and TFOpt on entity pages through their viewers; companions index`.
-
-### Task B4: Rivals → phoskintime-vis Compare; Misses → phoskintime-vis residual panels; one model plot
-
-**Files:**
-- Modify: `atlas/web/src/pages/Study.svelte:101,103`. Replace `RivalsSection` and `MissesSection` with:
-  - "Compare two runs": two selects over the study's runs; the vendored `ui/Compare.svelte` gets the two
-    `LoadedBundle`s;
-  - `OverlayPlot`: measured with every run, as today.
-- Modify: `atlas/web/src/pages/Run.svelte` (the pkv residual panels `Residuals`, `ResidualTime`, `ResidualDiag` and
-  `Gof` already come through `RunPanels`; drop the `MissesSection` tab).
-- Modify: `atlas/web/src/pages/{Site,Protein}.svelte` (`ModelSection` → `OverlayPlot`).
-- Delete:
-  - `lib/sections/RivalsSection.svelte`, `MissesSection.svelte`, `ModelSection.svelte`;
-  - `lib/plots/ResidualPlot.svelte`, `ModelPlot.svelte`;
-  - `lib/compute/params.ts`.
-  - Keep `lib/compute/residuals.ts`: F6 uses it.
-- Test: e2e.
-
-- [ ] **Step 1:** e2e `study compares two runs with phoskintime-vis`. On the invented study with two runs, choosing A
-  and B shows Compare's parameter and trajectory deltas, and each run's own metrics table is labelled as tool
-  output. e2e `run page has no atlas residual section` (the "What the model misses" heading is gone; the pkv panel
-  "Residuals" is present).
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement and delete.
-- [ ] **Step 4:** → PASS, plus `npm run check && npm test`.
-- [ ] **Step 5:** Commit `refactor(atlas): compare runs and residuals through phoskintime-vis`.
-
-### Task B5: Delete unused vendored files
-
-**Files:**
-- Delete: `atlas/web/src/vendor/pkv/lib/model/provenance.ts`, `lib/ui/CommandPalette.svelte`, `lib/ui/RunHeader.svelte`.
-- Modify: `COPIED.md` (regenerated) and `docs/atlas/GAPS.md` (if any entry named them).
-- Test: `atlas/web/tests/unit/licenses.test.ts`.
-
-- [ ] **Step 1:** Add the test `no vendored file is unused`. Walk the import graph from `src/main.ts` (Vite's
-  `build.rollupOptions` manifest via `vite build --manifest`, or a static import scan). Every `.ts` and `.svelte` file
-  under `src/vendor/` is reachable.
-- [ ] **Step 2:** → FAIL (it lists the three files, plus any other unreachable file found).
-- [ ] **Step 3:** Delete what it lists. `npm run copied`.
-- [ ] **Step 4:** → PASS. `npm run build` passes `scripts/check-size.mjs`.
-- [ ] **Step 5:** Commit `chore(atlas): drop vendored files nothing uses`.
-
----
-
-## Part C — Speed and repeats (branch `perf/atlas-speed`)
-
-### Task C1: Hash each file once
-
-**Files:**
-- Modify:
-  - `atlas/web/src/lib/data/snapshot.ts:139` (the only hash);
-  - `atlas/web/src/lib/data/opfs.ts:84,96` (content-addressed: the name is `<sha256>`; no re-hash on read or put);
-  - `atlas/web/public/sw.js:171` (cache the bytes, no hash; drop the Cache Storage copy of snapshot files and keep
-    only the shell).
-- Test: `atlas/web/tests/unit/data.test.ts`.
-
-**Interfaces:**
-- Produces: `Snapshot.bytes(path): Promise<Uint8Array>`, unchanged for callers. `Opfs.get(sha256): Promise<Uint8Array | null>`
-  and `Opfs.put(sha256, bytes): Promise<void>`.
-
-- [ ] **Step 1:** Test `a file is hashed once across first visit and two reloads`. Spy on `sha256()`, read the same
-  file through `Snapshot` three times with a shared OPFS fake: exactly one call. Test `a refused file is never
-  stored`: bytes whose sha256 differs from `atlas.json` raise `Refused` and `Opfs.put` is not called.
-- [ ] **Step 2:** `npm test -- data` → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS. The e2e first visit still passes on Chromium, Firefox and WebKit.
-- [ ] **Step 5:** Commit `perf(atlas): hash each snapshot file once`.
-
-### Task C2: A lean main chunk
-
-**Files:**
-- Create: `atlas/web/src/lib/appState.svelte.ts`: theme, route-level flags and the palette state, everything
-  `App.svelte`, `Nav`, `TopBar` and `Palette` read today from the vendored `ui/state.svelte.ts`.
-- Modify: `App.svelte:3`, `lib/ui/{Nav,TopBar,Palette}.svelte` (import `appState`). The vendored state, contracts and
-  validators load only with `pages/Run.svelte` and the companion and compare sections.
-- Modify: `atlas/web/scripts/check-size.mjs`. Add a budget for the entry chunk: fail when `index-*.js` exceeds the
-  size measured after this task + 5 %, written into the script with the date.
-- Test: `npm run build`.
-
-- [ ] **Step 1:** In `check-size.mjs`, assert that the entry chunk contains none of the strings `ajv`,
-  `validateManifest` or `TABLE_SCHEMAS` (the markers of the validators and `tables.ts`).
-- [ ] **Step 2:** `npm run build` → FAIL on the marker check.
-- [ ] **Step 3:** Implement. Then record the new entry size as the budget.
-- [ ] **Step 4:** `npm run build` → PASS. The e2e Home page loads.
-- [ ] **Step 5:** Commit `perf(atlas): keep validators and tables out of the main chunk`.
-
-### Task C3: Precache what the page chose; DuckDB on demand
-
-**Files:**
-- Modify: `atlas/web/public/sw.js` (`precacheShell` takes the list the page posts:
-  `{type:'precache', urls:[atlas-core-<isa>.wasm, ptmcurve-<variant>.wasm]}`).
-- Modify: `atlas/web/src/lib/platform/sw-register.ts:74` (post the chosen variants after `capabilities()`; remove the
-  dead call).
-- Modify: `atlas/web/src/lib/sql/duck.ts` (DuckDB bundles fetched only on the SQL page; none precached).
-- Test: e2e.
-
-- [ ] **Step 1:** e2e `first visit precaches one atlas-core and one ptmcurve module`. After Home is idle, the SW cache
-  holds exactly one `atlas-core-*.wasm`, exactly one `ptmcurve*.wasm`, and no `duckdb` file.
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS. The SQL page still runs a query, and its first query fetches DuckDB.
-- [ ] **Step 5:** Commit `perf(atlas): precache only the chosen wasm variants`.
-
-### Task C4: Parquet off the main thread
-
-**Files:**
-- Create: `atlas/web/src/lib/data/parquet.worker.ts` (hyparquet decode of verified bytes to columns; transfer
-  `ArrayBuffer`s).
-- Modify: `atlas/web/src/lib/data/parquet.ts` (`readParquet(bytes): Promise<Columns>` posts to one shared worker;
-  falls back to in-thread decoding when `Worker` is missing).
-- Modify: `atlas/web/src/lib/data/atlas.ts` (every decode goes through `Atlas.once`, keyed by path).
-- Test: `tests/unit/data.test.ts`, and e2e.
-
-- [ ] **Step 1:** Test `decoded columns equal the in-thread decode` for every parquet of the invented snapshot. Test
-  `a table is decoded once per page` (TfoptSection's old pattern can no longer happen: two reads, one decode).
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS. e2e: no long task above 200 ms on the Study page (Chromium `PerformanceObserver('longtask')`).
-- [ ] **Step 5:** Commit `perf(atlas): decode Parquet in a worker, once per table`.
-
-### Task C5: Remove repeated work
-
-**Files:**
-- Modify:
-  - `lib/data/companion.ts` (`Companion.open` caches the unzipped entries per file sha256);
-  - `lib/sections/SimilarSection.svelte` (read `similarity/topk.*` only, never `rows-*.f32`);
-  - `lib/platform/caps.ts` (the one SIMD detection; `wasm/atlas-core.ts`, `posterior/ptmcurve.ts` and
-    `similarity/*` import it);
-  - `pages/Network.svelte` (BFS on a `Map<string, string[]>` adjacency built once);
-  - `lib/search.ts` (tokens built once at load).
-- Merge `lib/plots/DerivedPlot.svelte` into `SourcePlot.svelte`: a `observations?: boolean` prop. Delete DerivedPlot.
-- Test: `tests/unit/{data,similarity}.test.ts`.
-
-- [ ] **Step 1:** Tests:
-  - `Companion.open opens a zip once` (spy on unzip);
-  - `SimilarSection never fetches rows files` (fetch spy, path list);
-  - `one SIMD probe per page` (spy on `WebAssembly.validate`: 2 calls, simd and relaxed);
-  - `BFS of the invented network equals the old result`;
-  - `search tokens are built once`.
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS.
-- [ ] **Step 5:** Commit `perf(atlas): no repeated unzip, fetch, probe or tokenising`.
-
-### Task C6: UX fixes from the audit
-
-**Files:**
-- Modify:
-  - `lib/ui/Table.svelte` (sort by header click, a filter box, virtual rows past 500);
-  - `pages/Run.svelte` (tab → `?tab=`);
-  - `lib/ui/AtlasPanel.svelte` (the menu closes on an outside click; the per-panel `Prov` footer replaced by a "Data
-    sources" button that opens the page's one provenance drawer);
-  - `pages/Sql.svelte` (5 example queries over the snapshot tables, from FORMAT.md);
-  - `pages/Home.svelte` (the search box opens `Palette`; no second search UI);
-  - `atlas.css` (`@media (max-width: 760px)`: the sidebar becomes a top menu; `.grid2` becomes one column).
-- Create:
-  - `lib/ui/DataSources.svelte` (the page-level provenance drawer; the content of `Prov.svelte`, once per page);
-  - `lib/ui/NoSimilarity.svelte` (the one "no similarity index" message; its 4 copies replaced).
-- Test: e2e.
-
-- [ ] **Step 1:** e2e tests, one per item:
-  - `table sorts and filters`;
-  - `run tab is in the URL`;
-  - `panel menu closes on outside click`;
-  - `one provenance drawer per page` (the old footer appeared 27 times; now 1 drawer, with the same sha256 list);
-  - `sql examples run`;
-  - `home search opens the palette`;
-  - `phone width has no horizontal scroll` (390 px viewport, Home, Study, Run).
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS, axe clean.
-- [ ] **Step 5:** Commit per item: `fix(atlas): …`.
-
----
-
+- **Part B** (vendor kinopt-vis and tfopt-vis, vis panels on entity pages) is dropped: the KinOpt and TFOpt bundles
+  and every panel showing them leave the atlas (G4), and the entity pages become the Explorer's curve cards.
+- **Part C** survives only where its target survives:
+  - C1 (hash once), C3 (precache the validated variants only), C4 (Parquet in a worker) and C5's repeats that still
+    exist (one SIMD detection, search tokens once) → G5;
+  - C2 (lean main chunk) → G5;
+  - C3's DuckDB part, C5's SimilarSection and Network BFS, and C6 (tables, Run tabs, SQL examples, mobile rules)
+    disappear with their pages.
 ## Part D — Model files in the snapshot (branch `feat/atlas-model-files`)
+
+**Done:** PR #37 (`feat/atlas-model-files`), commits b32c891..eb2bd7a.
+
 
 ### Task D1: Publish each run's model.xml and PEtab files
 
@@ -498,6 +267,9 @@ Ids come from the bundle tables only. A field the bundle lacks is null.
 
 ## Part E — Change points in atlas-core (branch `feat/atlas-changepoints`)
 
+**Done:** PR #38 (`feat/atlas-changepoints`), commits 2c419bd..c46facc.
+
+
 ### Task E1: Port cpdust (scalar) into atlas-core
 
 **Files:**
@@ -605,6 +377,9 @@ Ids come from the bundle tables only. A field the bundle lacks is null.
 
 ## Part F — Explore the model (branch `feat/atlas-explore`)
 
+F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace the earlier F3–F9 for the steer.
+
+
 ### Task F1: The engine in a worker
 
 **Files:**
@@ -668,159 +443,422 @@ Ids come from the bundle tables only. A field the bundle lacks is null.
 - [ ] **Step 4:** → PASS.
 - [ ] **Step 5:** Commit `feat(atlas): experiments and parameter changes as scenarios, in share links`.
 
-### Task F3: The network graph and its three layouts
+### Task F3: The network graph and its two layouts
 
 **Files:**
 - Create: `atlas/web/src/lib/explore/graph.ts`:
-  - `buildGraph(k: Knobs): Graph`, where nodes are kinase, site, tf, mrna and protein, with edges from `knobs.edges`
-    and mRNA → protein;
-  - `cascadeLayout(g, width): Layout`: five lanes in the order Kinases, Phosphosites, TF activity, mRNA, Protein;
-    in-lane order by 4 barycentric sweeps; node box 112 × 70;
-  - `sbgnLayout(g, mode: 'portrait'|'landscape'): Layout`: kinases in one column or row, protein glyphs with their
-    site ellipses, mRNA under each protein, TFs to the side;
-  - `livingLayout(g, mode)`: the SBGN positions with capsule sizes.
-  - `Layout { nodes: Map<string, Box>; edges: Path[]; width; height }`.
+  - `buildGraph(k: Knobs): Graph`: nodes are the species of `k.species` (kinds kinase, site, tf, mrna, protein), keyed
+    `kinase:<id>`, `site:<id>`, `tf:<gene>`, `mrna:<gene>`, `protein:<gene>`; edges from `k.edges` (`kinase-site`,
+    `tf-gene`) with `sign = Math.sign(value)` (0 when value is 0 or null), plus `mrna → protein` per gene;
+  - `cascadeLayout(g: Graph, box: {width: number; height: number}): Layout`: five lanes left to right (Kinases, Sites,
+    TF activity, mRNA, Protein), equal lane widths; in-lane order by 4 barycentric sweeps; tile 104 × 56 px with 8 px
+    gaps; a lane taller than `box.height` keeps its order and reports `overflow` (the renderer scrolls it);
+  - `sbgnLayout(g: Graph, box): Layout`: kinases in one row, protein glyphs with their site ellipses, mRNA under each
+    protein, TFs at the side;
+  - `Layout { nodes: Map<string, Box>; edges: Path[]; width: number; height: number; overflow: Map<lane, number> }`.
 - Test: `atlas/web/tests/unit/graph.test.ts`.
 
-- [ ] **Step 1:** Tests, for the reference fixture and an invented 200-species graph:
+**Interfaces:**
+- Consumes: `Knobs` (`lib/engine/types.ts`).
+- Produces: `Graph`, `Layout`, `buildGraph`, `cascadeLayout`, `sbgnLayout` for F4, F10 and H2 (H2 uses `buildGraph`
+  only).
+
+- [ ] **Step 1:** Tests, for the reference fixture (`run-open-1`) and an invented 200-species graph:
   - `layouts are deterministic`;
-  - `no two node boxes overlap`;
-  - `every label fits its box` (text width from the PKV Sans advance table at the size used);
-  - `layout of 200 species takes under 50 ms` (Review focus 5).
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS.
-- [ ] **Step 5:** Commit `feat(atlas): network graph and Cascade, SBGN and Living layouts`.
+  - `no two node boxes overlap` (per lane, scrolled lanes included);
+  - `every label fits its tile` (`textWidth` from the vendored PKV Sans table, truncated with "…" otherwise);
+  - `a lane longer than the band reports overflow`;
+  - `layout of 200 species takes under 50 ms` (median of 5; Review focus 5);
+  - `an edge with value 0 or null has sign 0` and `a negative tf-gene edge has sign -1`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): network graph with Cascade and SBGN layouts for the band`.
 
 ### Task F4: The network renderers
 
 **Files:**
-- Create: `atlas/web/src/lib/explore/NetCascade.svelte`, `NetSbgn.svelte`, `NetLiving.svelte`, and `netFrame.ts`.
-  - Props: `layout`, `fitted: SimResult`, `changed: SimResult | null`, `t: number`, `changepoints?: Map<string, Change[]>`,
-    `onhover`.
-  - Static SVG is rendered once. `netFrame.ts: applyFrame(svg: SVGSVGElement, frame: FrameValues)` writes only
-    attributes per frame: level bars, rings, halos, ▲ or ▼ visibility, and the playhead.
-  - Look as in mockup v2 screens 01, 02 and 05. No captions; deltas as ▲ or ▼ only. Hover card: "as fitted",
-    "your change", and "measured, <t>" (nearest measured time).
-- Test: e2e, plus `tests/unit/netFrame.test.ts`.
+- Create: `atlas/web/src/lib/explore/NetCascade.svelte`, `NetSbgn.svelte`, `NetEdgeCard.svelte`, `netFrame.ts`.
+  - Props: `layout`, `fitted: SimResult`, `changed: SimResult | null`, `t: number`, `dim?: Set<string>`,
+    `changepoints?: Map<string, Change[]>`, `onhover`, `onpick(nodeKey)`.
+  - Static SVG rendered once; `netFrame.ts: applyFrame(svg, frame)` writes attributes only (level bars, sparkline
+    playhead, halos, ▲ or ▼ visibility, dimming).
+  - Colours from tokens only (`--net-bg`, `--glyph`, `--level-1`, `--level-2`, `--ring`, `--halo-up`, `--halo-down`),
+    so Slate and Midnight share one layout.
+  - Node hover card: "as fitted", "your change", "measured, <t>" (nearest measured time). No captions; deltas as ▲ or
+    ▼ only.
+  - `NetEdgeCard`: on edge hover, the model weight, and the evidence rows from the snapshot's `network/edges.parquet`
+    that join the edge's two entities (through `knobs.species[].entity_id`): evidence class, source database and
+    version, reference, licence. No row → "no evidence row in this snapshot".
+- Test: `tests/unit/netFrame.test.ts`, e2e.
 
 - [ ] **Step 1:** Tests:
-  - unit `applyFrame writes attributes only` (a MutationObserver sees no childList changes over 100 frames);
-  - e2e `cascade is the default and styles switch` (default `?style` absent → Cascade lanes visible; SBGN and Living
-    switch, and the URL updates);
-  - e2e `a changed node shows a halo and a triangle, and its number only on hover`.
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS.
-- [ ] **Step 5:** Commit `feat(atlas): Cascade, SBGN and Living network renderers`.
+  - unit `applyFrame writes attributes only` (a MutationObserver sees no childList change over 100 frames);
+  - e2e `cascade is the default and SBGN switches; the URL keeps style`;
+  - e2e `a changed node shows a halo and a triangle, and its number only on hover`;
+  - e2e `edge hover shows weight and evidence, or says there is none`;
+  - e2e `midnight keeps the same node positions as slate` (compare node boxes).
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): Cascade and SBGN renderers with edge evidence`.
 
-### Task F5: The page shell
+### Task F5: The Model page shell
 
 **Files:**
-- Create: `atlas/web/src/pages/Explore.svelte`, `lib/explore/ExploreHeader.svelte`, `lib/explore/Curves.svelte`, and
-  `lib/explore/Transport.svelte`.
-- Modify:
-  - `App.svelte` (a lazy route `explore`, as for `run`);
-  - `pages/Run.svelte` (the primary tonal button "Explore the model", shown when `runs.json` has `engine`);
-  - `lib/route.svelte.ts` (no change needed: the pattern already accepts `explore/<id>`; add the param parsing for
-    `style`, `net`, `knobs`, `t`, `cp`, `entity`, `x`).
-- Layout:
-  - columns: network 540 px (rail 48 px when `net=closed`), curves `1fr`, knobs 330 px (rail 48 px when
-    `knobs=closed`);
-  - rows: header, main, transport;
-  - phone below 760 px: network on top, one curve card, knobs in a bottom sheet, transport fixed (screen 16).
-- Unavailable states: `Unavailable.reason` becomes one sentence above the curves, and the knobs are disabled.
+- Create: `atlas/web/src/pages/Model.svelte`, `lib/explore/ExploreHeader.svelte`, `lib/explore/NetBand.svelte`,
+  `lib/explore/Curves.svelte`, `lib/explore/Transport.svelte` (shell; F7 fills it), `lib/explore/url.ts`.
+- Modify: `App.svelte` (lazy route `model`), `lib/route.svelte.ts` (`model/<run_id>`).
+- `url.ts`: `readState(params): ExploreState` and `writeState(s): string` for `style`, `net` (default `closed`),
+  `knobs`, `t`, `cp`, `entity`, `sim`, `zen`, `x`.
+- Layout (v4 screens 14–15):
+  - rows: header, band, curves, transport; columns: main `1fr`, knobs 330 px (rail 48 px when `knobs=closed`);
+  - **band**: closed → one bar `▸ Network · Cascade | SBGN` with the change count (about 36 px); open → about 320 px
+    with the F4 renderer, lanes scrolling inside;
+  - header: breadcrumb (Home › study › model), title, a slot for the Model switcher (F9), provenance line; buttons
+    Model card (F9), sbml4humans and petab.de (`run/viewers.ts`), Share (copy link), Export (the cards' curves as CSV,
+    one column per curve named in words: measured, as fitted, simulated by the atlas …); Zen mode is added in H2;
+  - curves: entity strip (name, kind, accession, picker searching this model's entities), chosen | changed | all,
+    2×2 cards: measured, as fitted, your change, each named in words in the card's legend, the derived (ptmcurve)
+    curve behind a chip, a distance chip per card (from F6).
+- Unavailable: `Unavailable.detail` as one sentence above the curves; knobs disabled; stored curves shown.
+- A held handle evicted by the engine is re-opened once (F1 minor: `simulate` on an evicted handle throws).
 - Test: e2e.
 
+**Interfaces:**
+- Consumes: `openModel`, `simulate`, `ENGINE_LABEL` (F1); `Scenario`, `encode`, `decode` (F2); F3, F4.
+- Produces: `ExploreState`, the `Model.svelte` slots used by F6–F10 and H2.
+
 - [ ] **Step 1:** e2e tests:
-  - `explore opens with the network open, cascade, and the knobs shown`;
-  - `both side panels fold to rails and the URL keeps it`;
-  - `a run that fails parity shows stored trajectories and no knobs` (fixture with a perturbed `parity.json`;
-    Review focus 1);
-  - `browser without wasm SIMD shows the reason` (simulate by stubbing `WebAssembly.validate`);
-  - `phone layout has a bottom sheet`.
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS.
-- [ ] **Step 5:** Commit `feat(atlas): Explore the model page`.
+  - `model opens with the band closed, cascade, and the knobs shown`;
+  - `the band opens and closes, and the knobs fold to a rail; the URL keeps both`;
+  - `a run that fails parity shows stored trajectories and no knobs` (perturbed `parity.json` fixture; Review focus 1);
+  - `a browser without wasm SIMD shows the reason` (stub `WebAssembly.validate`);
+  - `the entity picker changes the cards and writes entity to the URL`;
+  - `a solver stop keeps the last good curve and names the time` (Review focus 1).
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): the Model page, the Explorer of a run's fitted model`.
 
 ### Task F6: Knobs: Experiments, Parameters, Changes
 
 **Files:**
-- Create: `atlas/web/src/lib/explore/KnobsExperiments.svelte`, `KnobsParameters.svelte`, `KnobsChanges.svelte`, and
-  `distance.ts`.
-- `distance.ts`: `distance(measured, sim, times): { rss: number; n: number; left_out: number }`. It uses
-  `compute/residuals.ts`: measured minus simulated, at the measured times only, nulls left out and counted.
-- Parameters panel:
-  - search; chips for entity, Changed and Fitted;
-  - one slider per parameter, with bounds, fitted ◆, profile band, the status in words, and the value in a monospace
-    readout.
-- Dose response draws a fan of 5 dashed lines with the fractions labelled at the right end ("0 %", "100 %").
-- Test: unit `distance.test.ts`, and e2e.
+- Create: `atlas/web/src/lib/explore/KnobRows.svelte` (the shared layout), `KnobsExperiments.svelte`,
+  `KnobsParameters.svelte`, `KnobsChanges.svelte`, `distance.ts`.
+- `KnobRows.svelte`: filter box; foldable groups with a count (more than 8 rows → folded at first); a row = label,
+  slider or toggle, ◆ at the reference value, status in words, optional `⋯` menu. Parameters and Experiments both use
+  it (v4 screen 14).
+- Experiments groups and rows: Inhibit a kinase (row per kinase, 0–100 %, ◆ at 0 %, `⋯`: window t_on … t_off, Dose
+  response); Knock out a kinase (toggle per kinase); Knock down a gene (row per gene, 0–100 %); Remove an interaction
+  (toggle per `k.edges` row, "kept" or "removed"); Withdraw a stimulus (row per kinase with a pulse: at t_off, over τ);
+  Preset D5 (one row, Apply). Status words: "no change", "80 %", "removed", "kept", "applied".
+- Dose response: `doseScenarios` (F2) run one after another (a newer simulation aborts the older); the fan of 5 dashed
+  lines labelled at the right end "0 %" … "100 %".
+- Parameters: every row of `tables/parameters.parquet`, grouped by layer; bounds, fitted ◆, profile band, status in
+  words (at bound, not resolved, fixed); values clamped.
+- Changes: list with reset one, reset all, copy link; distance to measured per entity and in total.
+- `distance.ts`: `distance(measured, sim, times): { rss: number; n: number; left_out: number }`, using
+  `compute/residuals.ts` rules (measured minus simulated at the measured times; nulls left out and counted).
+- Test: unit `distance.test.ts`, `knobrows.test.ts`; e2e.
 
 - [ ] **Step 1:** Tests:
-  - unit `distance leaves nulls out and counts them`;
+  - unit `distance leaves nulls out and counts them` (Review focus 3);
   - unit `distance of the fitted scenario equals the atlas's residual RSS of the stored run`;
-  - e2e `inhibit KINB 80 % changes the curves and the network`. Use the reference fixture's kinase id; the "your
-    change" curve differs from "as fitted", and Changes lists "Inhibit K10001 · 80 %";
+  - unit `groups with more than 8 rows start folded; the filter searches every group`;
+  - unit `D5 applies to every kinase and gene, and a repeated parameter set keeps the last value with a notice`
+    (F2 minors);
+  - e2e `inhibit KINB 80 % changes the curves and the band; Changes lists it` (reference fixture kinase id);
   - e2e `a parameter drag re-simulates within 100 ms of the last input`;
-  - e2e `reset all restores the fitted curves`.
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS.
-- [ ] **Step 5:** Commit `feat(atlas): experiment, parameter and change knobs`.
+  - e2e `an in-flight simulation is aborted by a newer one` (let the older reach the pool first; F1 minor);
+  - e2e `reset all restores the fitted curves`;
+  - e2e `dose response draws five labelled lines`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): experiments, parameters and changes in one knob layout`.
 
 ### Task F7: Transport
 
 **Files:**
 - Modify: `atlas/web/src/lib/explore/Transport.svelte`.
   - Play and pause, loop, speeds `[0.5, 1, 2, 4]`, 8 s per time course at 1×, at most 30 fps.
-  - Measured-time ticks on the scrubber, with no tick labels.
-  - Time axis linear or log.
-  - Engine status: last simulation time in ms.
-  - `t` is written to the URL on pause.
-- Test: e2e and unit.
+  - Measured-time ticks on the scrubber, no tick labels; linear or log time; engine status (last simulation in ms);
+    the Data sources button (F9).
+  - `t` written to the URL on pause.
+- Test: unit and e2e.
 
-- [ ] **Step 1:** Tests:
-  - unit `frame times at 1x span the course in 8 s`;
-  - unit `frame rate is capped at 30`;
-  - e2e `space toggles play; arrow keys step to the next measured time`.
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS.
+- [ ] **Step 1:** Tests: unit `frame times at 1x span the course in 8 s`; unit `frame rate is capped at 30`; e2e
+  `space toggles play; arrow keys step to the next measured time`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
 - [ ] **Step 5:** Commit `feat(atlas): play the time course fast or slow`.
 
-### Task F8: "Show where the dynamics change"
+### Task F8: Change points on every curve
 
 **Files:**
-- Modify: `lib/explore/Curves.svelte`, `NetCascade.svelte` and `Transport.svelte`.
-  - A tickbox "Show where the dynamics change" (`cp=1` in the URL).
-  - When it is on:
-    - as fitted: change points from `engine/changepoints.json` (E4);
-    - your change: `detectBatch` (E3), recomputed after each simulation.
-  - Marks: a dashed rule on each curve card with the legend entry "change point (computed by the atlas, cpdust)"; a
-    tick on each Cascade sparkline; marks on the scrubber.
-  - Hover on a mark: "changes between t = from and to".
-- Test: e2e and unit.
+- Create: `atlas/web/src/lib/explore/changes.ts`:
+  `changePoints(cards: CardCurves[], unavailable: boolean): Promise<Map<string, Change[]>>`, keyed
+  `<entity>:<curve>` with curve `fitted | changed | measured`.
+  - as fitted and your change: `detectBatch` (E3) on the simulated grid;
+  - measured: `detectBatch` on the stored measured values at the measured times, each finite run on its own (index
+    mapped back), a run of fewer than 3 points gets none; nothing is imputed;
+  - engine Unavailable: the model marks come from `engine/changepoints.json` (E4).
+- Modify: `Curves.svelte`, `NetCascade.svelte`, `Transport.svelte`: tickbox "Show where the dynamics change" (`cp=1`)
+  in the curves header and on the band bar; each mark in its curve's line style; hover "<curve>: changes between t =
+  <from> and <to>"; legend "<curve> — change point (computed by the atlas, cpdust)"; ticks on Cascade sparklines;
+  marks on the scrubber.
+- Test: unit `changes.test.ts`, e2e.
 
 - [ ] **Step 1:** Tests:
-  - unit `fitted change points come from the snapshot, changed ones from detectBatch`;
-  - e2e `tickbox shows change points and the legend names them`;
-  - e2e `a series with a null gap gets no change points across the gap` (detect runs on each finite run separately;
-    Review focus 4).
-- [ ] **Step 2:** → FAIL.
-- [ ] **Step 3:** Implement.
-- [ ] **Step 4:** → PASS.
-- [ ] **Step 5:** Commit `feat(atlas): show where the dynamics change`.
+  - unit `measured runs are split at nulls and short runs get no marks` (Review focus 3);
+  - unit `unavailable falls back to the snapshot's change points`;
+  - e2e `the tickbox marks all three curves and the legend names each`;
+  - e2e `the hover names the curve`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): change points on every curve of a card`.
 
-### Task F9: Docs, screenshots, PR
+### Task F9: Model switcher, Model card, Data sources
 
 **Files:**
-- Modify: `docs/atlas/index.md` (a section "Explore the model": what is simulated, by what, and how to read it) and
-  `docs/atlas/GAPS.md` (what the engine cannot do: no refit; experiments limited to PhosKinTime's).
-- Modify: `atlas/web/tests/e2e/atlas.spec.ts` (screenshots of Explore in Slate and Midnight, Cascade, SBGN and
-  Living, phone).
+- Create: `atlas/web/src/lib/explore/ModelSwitcher.svelte`, `ModelCard.svelte`, `lib/ui/DataSources.svelte`.
+  - Switcher: "Model <i> of <n> ▾", the study's models with their distance to measured (stored trajectories, F6
+    rules); choosing one keeps `entity` and drops `x` with a notice.
+  - Model card drawer (what the Run page showed): fit (status, objective as stored), provenance, files with downloads
+    and sha256 (bundle, `model.xml`, PEtab, engine files), how the model was checked (parity: compared points,
+    tolerance, result).
+  - `DataSources.svelte`: one drawer per page, from the snapshot's source and licence records; used here, in G2 and
+    G3.
+- Test: e2e.
 
-- [ ] **Step 1:** `npm run test:e2e` → all green. `uv run --only-group docs zensical build --strict` → no warnings.
+- [ ] **Step 1:** Tests: e2e `the switcher lists the study's models with distances`; e2e `the model card lists every
+  file with its sha256`; e2e `data sources open once per page`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): model switcher, model card and data sources`.
+
+### Task F10: Similar: top k
+
+**Files:**
+- Create: `atlas/web/src/lib/explore/topk.ts`:
+  `topK(query: QueryCurve, k: number, pool: 'measured'|'model'|'both'): Promise<Match[]>`.
+  - stored query → the precomputed `similarity/` index (20 per curve; `topk.i32`, `topk.f32`), filtered by pool;
+  - "your change" query → resampled by the index's rules (`similarity/index.json` `method`, `resolution`,
+    `min_overlap`) and searched with atlas-core's kernels (the existing similarity worker), live;
+  - `Match { entity; study; run_id | null; kind; distance: number; scaled: boolean; range: [number, number] }`;
+  - k clamped to 1–20 (Review focus 2).
+- Modify: `Curves.svelte` (`Similar: off | top k`, `k ◀ 5 ▶`, `pool: measured | model | both`, `sim=k[:pool]` in the
+  URL; grey match lines; hover "similar: <entity> · <study> · distance <d> (noise units | unscaled) · compared <a>–<b>
+  min"; click opens that model's Explorer at that entity, or the study for a measured match), `NetBand.svelte` (matches of this model bright, the rest
+  dimmed via `dim`).
+- Never rendered in Zen mode.
+- Test: unit `topk.test.ts`, e2e.
+
+- [ ] **Step 1:** Tests:
+  - unit `index answers equal the precomputed rows`;
+  - unit `a live query equals the index answer for a stored curve` (same rules, same result);
+  - unit `k is clamped and the pool filters`;
+  - e2e `top 5 draws five grey lines per card and dims the rest of the band`;
+  - e2e `sim=99 in the URL shows top 20 and says it was clamped`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): top-k similar curves in the Explorer`.
+- [ ] **Step 6:** Push `feat/atlas-explore` and open its PR (base `feat/atlas-changepoints`). Do not merge.
+
+---
+
+## Part G — Three pages and the removals (branch `feat/atlas-pages`, from F)
+
+### Task G1: Routes and old links
+
+**Files:**
+- Modify: `atlas/web/src/lib/route.svelte.ts`, `App.svelte`, `lib/ui/TopBar.svelte`; delete `lib/ui/Nav.svelte`.
+- Routes: `#/`, `#/study/<key>`, `#/model/<run_id>`. Old routes: `run/<id>` → `model/<id>`; `protein/<acc>`,
+  `site/<id>`, `tf/<id>` → `model/<best>?entity=<id>` (`bestModelFor(entity)` in `lib/search.ts`: the study's best by
+  distance to measured, the first study in study order); every other old route → Home with "That page moved into the
+  Explorer." (`about` → "…into Home's Data sources.").
+- Top bar: atlas name, search, theme toggle; no sidebar. Below 1024 px: horizontal scroll and the line "Made for
+  screens 1024 px and wider."
+- Test: unit `route.test.ts`, e2e.
+
+- [ ] **Step 1:** Tests: unit `every old route maps as specified`; e2e `an archived #/protein link opens the Explorer at
+  that entity` (Review focus 2); e2e `a narrow window scrolls and says so`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): three routes, and old links that still land`.
+
+### Task G2: Home
+
+**Files:**
+- Modify: `atlas/web/src/pages/Home.svelte`, `lib/search.ts`.
+- Search over studies, models and entities (tokens built once); an entity result opens `bestModelFor(entity)`;
+  counts of what the snapshot holds; the studies; "Cite this snapshot" (from `docs/atlas/citing.md` facts in the
+  snapshot); footer with data sources and licences; Data sources drawer with sources, licences and "left out, and why"
+  (what About showed). v3 screens 02–03.
+- Test: e2e.
+
+- [ ] **Step 1:** Tests: e2e `search finds a study, a model and an entity; the entity opens the Explorer`; e2e `left
+  out, and why is in Data sources`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): Home with search, studies, citation and data sources`.
+
+### Task G3: Study
+
+**Files:**
+- Modify: `atlas/web/src/pages/Study.svelte`.
+- Citation, licence and design; its models, each with "Explore the model" (primary tonal button, only when
+  `runs.json` has `engine`, otherwise "stored curves only"); entities measured; files; Data sources drawer with
+  provenance and the ChronosForge record. v3 screen 04.
+- Test: e2e.
+
+- [ ] **Step 1:** Tests: e2e `each model has Explore the model and opens #/model/<id>`; e2e `provenance and the
+  ChronosForge record are in Data sources`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): Study page with its models`.
+
+### Task G4: Remove what goes
+
+**Files:**
+- Delete pages: `About`, `Files`, `Network`, `Protein`, `Regulator`, `Run`, `Similar`, `Site`, `Source`, `Sql`.
+- Delete: `lib/sql/`, `lib/run/RunPanels.svelte`, `lib/data/companion.ts`, `lib/compute/additivity.ts`,
+  `lib/compute/params.ts`, the KinOpt, TFOpt, Rivals, Misses, Model and Similar sections and plots, and any other
+  file no route reaches.
+- DuckDB: remove `@duckdb/duckdb-wasm` from `package.json`, its group in `scripts/copy-assets.mjs`, the `wasm/duckdb`
+  rules in `vite.config.ts` and `public/sw.js`, `licenses/duckdb*.LICENSE`, its entries in `scripts/licenses.ts` and
+  `COPIED.md` (already archived for the user).
+- KinOpt and TFOpt in the build: `atlas/build/gather.py` stops writing `runs/kinopt_contributions.parquet`,
+  `runs/tfopt_weights.parquet`, `runs/tfopt_contributions.parquet` and the `companions` field; `atlas/FORMAT.md`,
+  `seal.py`, the schemas and the invented snapshot follow.
+- Phone rules (`@media` for small screens, bottom sheets) and the Living style go.
+- Create: `atlas/web/tests/unit/reachable.test.ts`: every `.ts`/`.svelte` under `src/` (vendor excluded) is reachable
+  from `main.ts` through static or dynamic imports.
+- Test: pytest, unit, e2e.
+
+- [ ] **Step 1:** Tests: unit `every source file is reachable`; pytest `gather writes no companion tables`; e2e `the
+  licence page lists no DuckDB`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Delete and rewire. **Step 4:** → PASS (the whole web suite, pytest, the snapshot
+  rebuild and verify).
+- [ ] **Step 5:** Commit in small steps, e.g. `refactor(atlas)!: remove the pages the Explorer replaces`,
+  `refactor(atlas-build)!: stop gathering KinOpt and TFOpt companions`, `build(atlas)!: drop DuckDB-WASM and the SQL
+  page`.
+
+### Task G5: Speed
+
+**Files:** `lib/data/snapshot.ts`, `lib/data/opfs.ts`, `public/sw.js`, `lib/platform/caps.ts`,
+`lib/data/parquet.ts` (+ a worker), `vite.config.ts`, `main.ts`.
+- Hash each file once, on the page; the service worker caches bytes without re-hashing; OPFS content-addressed by
+  sha256, not re-hashed on read; Cache Storage not a second copy.
+- The main chunk does not import AJV validators or `tables.ts` (the Explorer chunk does).
+- Precache only the atlas-core and ptmcurve variants the page validated.
+- Parquet decodes in a worker.
+- One SIMD detection.
+- Test: unit and e2e.
+
+- [ ] **Step 1:** Tests: unit `a verified file is hashed once across page, worker and OPFS` (spy); unit `the main chunk
+  imports no validator` (build manifest); e2e `the explorer's parquet decodes off the main thread`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `perf(atlas): hash once, a lean main chunk, parquet in a worker`.
+- [ ] **Step 6:** Push `feat/atlas-pages` and open its PR (base `feat/atlas-explore`). Do not merge.
+
+---
+
+## Part H — Zen mode (branch `feat/atlas-zen`, from G)
+
+### Task H1: Vendor livegraph
+
+**Files:**
+- Create: `atlas/web/src/vendor/livegraph/viewer.js`, `viewer.css` (copied unchanged from the zip's
+  `livegraph/viewer/`), `LICENSE` (MIT, "Copyright (c) 2026 Aditya Mishra"), `CHANGES.md` (every later patch, one
+  line each), `livegraph.d.ts` (types for `mount` and its returned API as `docs/SCHEMA.md` states).
+- Create: `atlas/web/src/lib/zen/load.ts`: `loadLiveGraph(): Promise<LiveGraphApi>`, a dynamic import, so the viewer
+  is its own chunk.
+- Modify: `scripts/copied.mjs` (origin line, Global constraints), `COPIED.md`, `scripts/licenses.ts`.
+- The zip is at `/home/abhinav/.claude/uploads/51298092-b040-4845-a306-ecc9223f0ad4/9bed3d80-livegraph.zip`
+  (sha256 in Global constraints); unzip it into an empty scratch folder; copy only the two viewer files.
+- Test: unit, build check.
+
+- [ ] **Step 1:** Tests: unit `the vendored files equal the zip's bytes` (first commit only; later patches are listed
+  in CHANGES.md and the test checks the list); build `livegraph is not in the main chunk`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Vendor. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `build(atlas): vendor livegraph's viewer (MIT, Aditya Mishra)`.
+
+### Task H2: Zen mode and the three-layer node
+
+**Files:**
+- Create: `atlas/web/src/lib/zen/graph.ts`: `zenGraph(g: Graph, fitted: SimResult, changed: SimResult | null,
+  measured: MeasuredSeries): LiveGraphDoc` (`livegraph/1`): groups Kinases, Sites, TF activity, mRNA, Protein; links
+  from `buildGraph` (F3) with their sign; `series` = your change (fitted when nothing is changed); a new `fitted`
+  series per node; `data` = measured (t, y, sd); `meta.value.norm = "fitted"` (below).
+- Patch the vendored viewer (each patch listed in `CHANGES.md`):
+  - node drawing: thin solid ring at the as-fitted value, fill at your change, dashed ring at the measured value
+    (livegraph's existing `dataAt`: a straight line between samples, only inside the measured range);
+  - scale `fitted`: every value of a node divided by that node's as-fitted peak; fill capped at 1.5× the ring scale;
+    a null draws no fill and the card says "no value";
+  - legend: the exact Zen legend line (Global constraints), the groups, the link signs;
+  - the theme fixed to `midnight`.
+- Create: `atlas/web/src/lib/zen/Zen.svelte`: slim header (title, Exit Zen), the livegraph canvas (its own slim time
+  bar, Orbit | Flow switch), and the knobs panel (F6) in the site's theme. The transport, the band and the curves are
+  not rendered.
+- Modify: `ExploreHeader.svelte` (button "Zen mode" immediately left of "Model card"), `Model.svelte` (`zen=1` in the
+  URL; Exit Zen restores the view as it was). Space pauses.
+- Test: unit `zen.test.ts`, e2e.
+
+- [ ] **Step 1:** Tests:
+  - unit `ring and fill share the node's as-fitted peak; the fill is capped at 1.5x`;
+  - unit `a null value draws no fill`;
+  - unit `groups and link signs follow the model`;
+  - e2e `zen hides the band, the curves and the transport, keeps the knobs, and is dark in slate`;
+  - e2e `inhibiting the fixture's kinase (K10001) shrinks its sites' fill inside their ring`;
+  - e2e `zen=1 on an unavailable model shows stored as-fitted values and no knobs` (Review focus 1, 2);
+  - e2e `a 200-species model animates while a slider moves` (frame time p95 under 50 ms; Review focus 5);
+  - e2e `similar and change points are absent in zen`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): Zen mode with livegraph's orbital network`.
+
+### Task H3: Flow shows σ
+
+**Files:**
+- Modify: `atlas/build/` (the D2 step that writes `engine/knobs.json`): add `reaction_pairs: [{node, forward,
+  reverse}]` and `unpaired: [reaction_id]`, found from the SBML's reactions: two reactions pair when one's net
+  stoichiometry (products minus reactants, modifiers ignored) is the exact negative of the other's; `node` is the
+  species the forward reaction produces; with the reference models this pairs transcription ⇌ mRNA decay, translation
+  ⇌ protein decay, phosphorylation ⇌ dephosphorylation, and leaves phospho-decay unpaired. `types.ts` `Knobs`
+  follows; the invented snapshot is rebuilt.
+- Modify: `lib/engine/engine.ts`: the request's selections add every `rx_*` id in `model.json`; `SimResult` gains
+  `fluxes: Map<string, Float64Array>`.
+- Create: `atlas/web/src/lib/zen/sigma.ts`:
+  - `sigmaTerm(jf: number, jr: number, atol: number): { value: number | null; bound: boolean }`:
+    - either flux non-finite → `{value: null}`;
+    - both > atol → `(jf − jr)·ln(jf/jr)`, `bound: false`;
+    - exactly one ≤ atol (that side counted as 0) → `2·(jf − jr)²/(jf + jr)`, `bound: true`;
+    - both ≤ atol → `0`;
+  - `sigma(result: SimResult, k: Knobs, atol: number): { t: Float64Array; total: Float64Array; perNode:
+    Map<string, Float64Array>; bound: Uint8Array; missing: Uint16Array; unit: string }`;
+  - `unit`: "k_B/<time unit>" when every species amount is dimensionless in `model.json` units; otherwise
+    "k_B · <amount unit>/<time unit>" from the declared units; none declared → "in the model's units".
+- Patch the viewer (Flow mode only, listed in `CHANGES.md`): dots around each node follow its σ term; the heartbeat
+  tempo follows total σ; a σ(t) line with the readout ("σ = … k_B/min", "σ ≥ … k_B/min" when any term is a bound,
+  "over <n> of <m> pairs" when terms are missing) in a corner; the legend adds "σ, opposite reactions paired (computed
+  by the atlas)" and "phospho-decay left out"; a node card shows its σ term ("σ ≥ … (one-way, lower bound)" for a
+  bound).
+- Modify: `docs/atlas/GAPS.md` (true dissipation needs ATP hydrolysis free energies the models do not have);
+  `docs/atlas/index.md` gets the σ definition and the references, each checked against its DOI.
+- Test: pytest, unit `sigma.test.ts`, e2e.
+
+- [ ] **Step 1:** Tests:
+  - pytest `pairs found by opposite net stoichiometry; phospho-decay unpaired`;
+  - unit `exact term`, `one side at atol gives the bound and flags it`, `both at atol give 0`, `a hair above atol is
+    exact and finite`, `a non-finite flux makes the term missing, not 0` (Review focus 3, 4);
+  - unit `the bound never exceeds the exact term` (random pairs; ln x ≥ 2(x−1)/(x+1));
+  - unit `unit is k_B/min for dimensionless amounts and derived otherwise`;
+  - e2e `flow shows the sigma readout with ≥ after a kinase knockout`;
+  - e2e `a node card shows its sigma term`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): Flow shows the entropy production rate, opposite reactions paired`.
+- [ ] **Step 6:** Push `feat/atlas-zen` and open its PR (base `feat/atlas-pages`). Do not merge.
+
+---
+
+## Part I — Docs, screenshots, PRs (on `feat/atlas-zen`)
+
+### Task I1: Docs and screenshots
+
+**Files:**
+- Modify: `docs/atlas/index.md` (three pages; the Explorer: what is simulated, by what, how to read it; change points;
+  top k; Zen mode and σ), `docs/atlas/GAPS.md` (no refit; experiments limited to PhosKinTime's; σ's limits),
+  `docs/running_without_docker.md` (no SQL), `README.md` atlas lines.
+- Modify: `atlas/web/tests/e2e/atlas.spec.ts`: screenshots of Home, Study and the Explorer in Slate and Midnight,
+  Cascade and SBGN, the band closed and open, top k, Zen Orbit and Zen Flow.
+- Copy the v4 mockup to `docs/superpowers/mockups/2026-12-25-explore-the-model-v4.html`.
+
+- [ ] **Step 1:** `npm run test:e2e` → all green; `uv run --only-group docs zensical build --strict` → no warnings.
 - [ ] **Step 2:** Zip the screenshots and send them to the user with the summary.
-- [ ] **Step 3:** Push the branch and open the PR. Do not merge.
+- [ ] **Step 3:** Push and update the PRs. Do not merge.
