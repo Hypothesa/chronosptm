@@ -53,27 +53,65 @@ struct Found<'a> {
     changes: Vec<[f64; 3]>,
     #[serde(skip_serializing_if = "Option::is_none")]
     skipped: Option<&'static str>,
+    /// Stretches of missing or non-finite values, which no change spans.
+    #[serde(skip_serializing_if = "is_zero")]
+    gaps: usize,
 }
 
-/// The values of a series that can be searched, or why it cannot.
-fn searchable(s: &Series) -> std::result::Result<Vec<f64>, &'static str> {
-    if s.values.len() < 3 {
-        return Err("fewer than 3 points");
-    }
-    if !s.times.windows(2).all(|w| w[0] < w[1]) {
-        return Err("the times do not strictly increase");
-    }
-    (s.values.iter())
-        .map(|v| v.filter(|x| x.is_finite()))
-        .collect::<Option<Vec<_>>>()
-        .ok_or("a value is missing or not finite")
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
-/// The change points of every series of a run, in the input's order. Series of equal length are one batch.
+/// A run of consecutive finite values: the index of its first point and the values.
+type FiniteRun = (usize, Vec<f64>);
+
+/// Runs of one length: the (series, first index) of each, and their values one after another.
+type Batch = (Vec<(usize, usize)>, Vec<f64>);
+
+/// The runs of consecutive finite values of a series, each with the index of its first point, and the number of
+/// stretches of missing or non-finite values between and around them.
+fn finite_runs(values: &[Option<f64>]) -> (Vec<FiniteRun>, usize) {
+    let mut runs: Vec<FiniteRun> = Vec::new();
+    let (mut gaps, mut in_gap) = (0, false);
+    for (i, v) in values.iter().enumerate() {
+        match v.filter(|x| x.is_finite()) {
+            Some(x) => {
+                match runs.last_mut() {
+                    Some((_, run)) if !in_gap => run.push(x),
+                    _ => runs.push((i, vec![x])),
+                }
+                in_gap = false;
+            }
+            None => {
+                gaps += usize::from(!in_gap);
+                in_gap = true;
+            }
+        }
+    }
+    (runs, gaps)
+}
+
+/// The finite runs of a series long enough to search and its number of gaps, or why nothing of it can be searched.
+fn searchable(s: &Series) -> (std::result::Result<Vec<FiniteRun>, &'static str>, usize) {
+    let (mut runs, gaps) = finite_runs(&s.values);
+    runs.retain(|(_, run)| run.len() >= 3);
+    let found = if s.values.len() < 3 {
+        Err("fewer than 3 points")
+    } else if !s.times.windows(2).all(|w| w[0] < w[1]) {
+        Err("the times do not strictly increase")
+    } else if runs.is_empty() {
+        Err("no run of 3 or more finite points")
+    } else {
+        Ok(runs)
+    };
+    (found, gaps)
+}
+
+/// The change points of every series of a run, in the input's order. Each finite run of a series is searched on
+/// its own; runs of equal length are one batch.
 fn search<'a>(run: &'a Run, o: &Options) -> Result<Vec<Found<'a>>> {
     let mut found = Vec::with_capacity(run.series.len());
-    // length -> (the series of that length, their values one after another)
-    let mut batches: BTreeMap<usize, (Vec<usize>, Vec<f64>)> = BTreeMap::new();
+    let mut batches: BTreeMap<usize, Batch> = BTreeMap::new(); // by length
     for (i, s) in run.series.iter().enumerate() {
         if s.times.len() != s.values.len() {
             return Err(BuildError::Changepoints(format!(
@@ -84,11 +122,14 @@ fn search<'a>(run: &'a Run, o: &Options) -> Result<Vec<Found<'a>>> {
                 s.values.len()
             )));
         }
-        let skipped = match searchable(s) {
-            Ok(values) => {
-                let (members, ys) = batches.entry(values.len()).or_default();
-                members.push(i);
-                ys.extend(values);
+        let (searched, gaps) = searchable(s);
+        let skipped = match searched {
+            Ok(runs) => {
+                for (first, values) in runs {
+                    let (members, ys) = batches.entry(values.len()).or_default();
+                    members.push((i, first));
+                    ys.extend(values);
+                }
                 None
             }
             Err(why) => Some(why),
@@ -98,18 +139,23 @@ fn search<'a>(run: &'a Run, o: &Options) -> Result<Vec<Found<'a>>> {
             scenario: &s.scenario,
             changes: Vec::new(),
             skipped,
+            gaps,
         });
     }
     let (mut out, mut counts) = (Vec::<Change>::new(), Vec::new());
     for (n, (members, ys)) in batches {
         detect_batch_isa(&ys, n, Penalty::Mbic, FLOOR, o.isa, &mut out, &mut counts)?;
         let mut rest = out.as_slice();
-        for (&i, &count) in members.iter().zip(&counts) {
+        for (&(i, first), &count) in members.iter().zip(&counts) {
             let (own, later) = rest.split_at(count as usize);
             rest = later;
-            let t = &run.series[i].times;
-            found[i].changes = own.iter().map(|c| [t[c.at], t[c.from], t[c.to]]).collect();
+            let t = &run.series[i].times[first..];
+            (found[i].changes).extend(own.iter().map(|c| [t[c.at], t[c.from], t[c.to]]));
         }
+    }
+    // a series' runs can be in several batches: put its changes back in time order
+    for f in &mut found {
+        f.changes.sort_by(|a, b| a[0].total_cmp(&b[0]));
     }
     Ok(found)
 }

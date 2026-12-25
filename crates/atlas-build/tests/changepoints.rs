@@ -24,12 +24,18 @@ fn series(sbml_id: &str, scenario: &str, times: Vec<f64>, values: Value) -> Valu
     json!({"sbml_id": sbml_id, "entity_id": null, "scenario": scenario, "times": times, "values": values})
 }
 
-/// Two series of 16 points (one batch), one of 24, and four that cannot be searched.
+/// Two series of 16 points (one batch), one of 24, one with gaps and three that cannot be searched.
 fn invented() -> Value {
     let up = steps(&[1.0, 4.0]);
     let pulse = steps(&[1.0, 5.0, 2.0]);
-    let mut gap: Vec<Option<f64>> = up.iter().copied().map(Some).collect();
-    gap[3] = None;
+    // steps on both sides of the gaps, and two points between them that no detector runs on
+    let finite = |v: Vec<f64>| v.into_iter().map(Some);
+    let gappy: Vec<Option<f64>> = finite(up.clone())
+        .chain([None])
+        .chain(finite(vec![9.0, 20.0]))
+        .chain([None, None])
+        .chain(finite(steps(&[3.0, 0.5])))
+        .collect();
     let mut repeated = times(16);
     repeated[5] = repeated[4];
     json!({"format": "chronosptm-atlas-changepoints-input/1", "runs": [
@@ -37,8 +43,9 @@ fn invented() -> Value {
             series("X_up", "fit", times(16), json!(up)),
             series("X_pulse", "fit", times(24), json!(pulse)),
             series("X_down", "other", times(16), json!(steps(&[3.0, 0.5]))),
-            series("X_gap", "fit", times(16), json!(gap)),
+            series("X_gappy", "fit", times(37), json!(gappy)),
             series("X_short", "fit", times(2), json!([0.0, 9.0])),
+            series("X_holes", "fit", times(6), json!([1.0, null, 2.0, 9.0, null, null])),
             series("X_repeated", "fit", repeated, json!(up)),
         ]},
         {"run_id": "invented-run-b", "time_unit": null, "series": []},
@@ -165,20 +172,41 @@ fn isa_names_the_instruction_set_asked_for() {
 }
 
 #[test]
+fn each_finite_run_of_a_series_is_searched_on_its_own() {
+    let dir = fresh("gaps", Some(&invented()));
+    assert!(precompute(&dir, &[]).status.success());
+    let got = &written(&dir, "invented-run-a")["series"][3];
+    let t = times(37);
+    let before = detect(&t[..16], &steps(&[1.0, 4.0]));
+    let after = detect(&t[21..], &steps(&[3.0, 0.5]));
+    let (before, after) = (before.as_array().unwrap(), after.as_array().unwrap());
+    assert!(!before.is_empty() && !after.is_empty());
+    let want: Vec<&Value> = before.iter().chain(after).collect();
+    assert_eq!(
+        *got,
+        json!({"sbml_id": "X_gappy", "scenario": "fit", "changes": want, "gaps": 2})
+    );
+}
+
+#[test]
 fn a_series_that_cannot_be_searched_is_skipped_with_its_reason() {
     let dir = fresh("skipped", Some(&invented()));
     assert!(precompute(&dir, &[]).status.success());
     let got = written(&dir, "invented-run-a");
-    for (i, id, why) in [
-        (3, "X_gap", "a value is missing or not finite"),
-        (4, "X_short", "fewer than 3 points"),
-        (5, "X_repeated", "the times do not strictly increase"),
-    ] {
-        assert_eq!(
-            got["series"][i],
-            json!({"sbml_id": id, "scenario": "fit", "changes": [], "skipped": why})
-        );
-    }
+    assert_eq!(
+        got["series"][4],
+        json!({"sbml_id": "X_short", "scenario": "fit", "changes": [], "skipped": "fewer than 3 points"})
+    );
+    assert_eq!(
+        got["series"][5],
+        json!({"sbml_id": "X_holes", "scenario": "fit", "changes": [],
+               "skipped": "no run of 3 or more finite points", "gaps": 2})
+    );
+    assert_eq!(
+        got["series"][6],
+        json!({"sbml_id": "X_repeated", "scenario": "fit", "changes": [],
+               "skipped": "the times do not strictly increase"})
+    );
 }
 
 #[test]

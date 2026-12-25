@@ -242,15 +242,21 @@ same points in minutes), ascending; `values` are the stored `value_pred`, and a 
 ```json
 {"format": "chronosptm-atlas-changepoints/1", "isa": "avx2", "floor": 0.1, "penalty": "mbic", "time_unit": "min",
  "series": [{"sbml_id": "X_P1_S_5", "scenario": "fit", "changes": [[5.0, 1.0, 15.0]]},
-            {"sbml_id": "R_P1", "scenario": "fit", "changes": [], "skipped": "a value is missing or not finite"}]}
+            {"sbml_id": "R_P1", "scenario": "fit", "changes": [[60.0, 60.0, 60.0]], "gaps": 1},
+            {"sbml_id": "R_P2", "scenario": "fit", "changes": [], "skipped": "no run of 3 or more finite points",
+             "gaps": 2}]}
 ```
 
 Each change is `[at_time, from_time, to_time]`: the first stored time after the change, and the first and last times it
 spans (all three the same for a single step; a ramp spans several). The detector is atlas-core's port of PhosKinTime's
 cpdust (MBIC penalty, noise floor `floor` as a fraction of the series' range). `isa` names the instruction set that
-ran; every instruction set gives the same bytes otherwise. A series with a missing or non-finite value, fewer than 3
-points, or times that do not strictly increase has `changes: []` and `skipped` with the reason in words: nothing is
-imputed. The site labels these "change point (computed by the atlas, cpdust)".
+ran; every instruction set gives the same bytes otherwise.
+
+Nothing is imputed. A missing or non-finite value splits a series: each run of consecutive finite values with 3 or
+more points is searched on its own, and no change spans a gap. A shorter run gives no change. `gaps`, present when
+there is one, counts the stretches of missing or non-finite values. A series with nothing to search has `changes: []`
+and `skipped` with the reason in words: fewer than 3 points, times that do not strictly increase, or no run of 3 or
+more finite points. The site labels these "change point (computed by the atlas, cpdust)".
 
 ## forge/releases.json
 
