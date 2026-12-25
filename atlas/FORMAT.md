@@ -48,6 +48,8 @@ runs/                           registered public runs of phoskintime-models
   <run_id>/                     RUN_CARD.json, run_spec.toml, the mechanism file, DATA_LICENSE.md, and the bundle
                                 (<bundle>.pkt.zip) and its .kinopt.zip/.tfopt.zip companions when each is at most the
                                 embed limit; otherwise runs.json links the registry's released file
+    model.xml                   the fitted SBML: the bundle's provenance/model/model.xml, unchanged
+    petab/v1/, petab/v2/        the bundle's PEtab problems, every file unchanged, if it has them
 forge/releases.json             ChronosForge release records (below)
 search.json                     the search index (below)
 similarity/                     written by atlas-build precompute (below)
@@ -108,7 +110,8 @@ recompute the curve for another length scale. It is present only for sources tha
 
 `{"runs": [{"run_id", "study_key", "kind": "fitted|unfitted", "card": {<RUN_CARD.json>}, "bundle": {"file", "bytes",
 "sha256", "bundle_schema", "bundle_id", "embedded": true|false, "path": "runs/<run_id>/<file> or null", "url": "… or
-null"}, "mechanism": {"file", "sha256", "path"}, "sbml": [{"inside_bundle": "<path>"}], "companions": ["<file>"],
+null"}, "model": "runs/<run_id>/model.xml or null", "petab_v1": "runs/<run_id>/petab/v1/problem.yaml or null",
+"petab_v2": "runs/<run_id>/petab/v2/problem.yaml or null", "mechanism": {"file", "sha256", "path"}, "sbml": [{"inside_bundle": "<path>"}], "companions": ["<file>"],
 "licence": {…}, "entities": ["<entity_id>"], "layers": [<bundle manifest layers>], "producer": {…}, "rivals":
 ["<run_id>"], "data_ref": {"records_sha256", "api_version", "n_records", …}}], "note": "…"}`
 
@@ -116,6 +119,10 @@ A run is in the snapshot only if all hold: its card is under `models/` with `vis
 reads its study's licence record (and its measured drive's) and `pktmodels.licence.may_publish_bundle` allows each;
 its study (and drive) is in ChronosPTM's public export; `pktmodels.register.verify` reports nothing for its folder and
 the registry index is current.
+
+`model`, `petab_v1` and `petab_v2` are copied out of the bundle whether or not the bundle itself is embedded, under
+the run's licence gate; each is null when the bundle does not hold that file. A bundle with a member name that has
+`..` or an absolute path is refused: the run is left out and listed in `joins`.
 
 `rivals` are the other public runs on the same study key with a different mechanism (a join, not a comparison).
 

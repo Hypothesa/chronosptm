@@ -298,6 +298,9 @@ export interface RunEntry {
   mechanism: { file: string; sha256: string; path: string }
   sbml?: { inside_bundle: string }[]
   companions?: string[]
+  model?: string | null
+  petab_v1?: string | null
+  petab_v2?: string | null
   licence?: Record<string, unknown>
   entities?: string[]
   layers?: unknown

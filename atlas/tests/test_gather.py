@@ -1,8 +1,10 @@
 """The gather (python -m atlas.build gather) and the seal, on invented inputs only (invented.py)."""
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
+import zipfile
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -302,3 +304,76 @@ def test_a_model_curve_has_one_prediction_per_time(snapshot):
     for c in curves:
         assert all(a < b for a, b in zip(c["times_min"], c["times_min"][1:], strict=False)), c["id"]
     assert sum(c["kind"] == "model" for c in curves) == 14
+
+
+def pkt_member(name: str) -> bytes:
+    with zipfile.ZipFile(invented.PKT_BUNDLE) as z:
+        return z.read(f"by_reference.pkt/{name}")
+
+
+def problem_files(problem: dict) -> set[str]:
+    """Every file a PEtab problem.yaml (format 1 or 2) names."""
+    if str(problem["format_version"]).startswith("2"):
+        return {*problem["parameter_files"], *problem["measurement_files"], *problem["observable_files"],
+                *(m["location"] for m in problem["model_files"].values())}
+    return {problem["parameter_file"], *(f for p in problem["problems"] for key, files in p.items() for f in files)}
+
+
+def test_run_model_files(snapshot):
+    import yaml
+
+    runs = {r["run_id"]: r for r in json.loads((snapshot / "runs" / "runs.json").read_text())["runs"]}
+    for run_id, run in runs.items():
+        assert run["model"] == f"runs/{run_id}/model.xml"
+        model = (snapshot / run["model"]).read_bytes()
+        assert model == pkt_member("provenance/model/model.xml")
+        assert hashlib.sha256(model).hexdigest().startswith("026f73c8a0a2")
+        for version in ("v1", "v2"):
+            path = run[f"petab_{version}"]
+            assert path == f"runs/{run_id}/petab/{version}/problem.yaml"
+            folder = (snapshot / path).parent
+            named = problem_files(yaml.safe_load((snapshot / path).read_text()))
+            assert "model.xml" in named
+            for name in named | {"problem.yaml"}:
+                assert (folder / name).read_bytes() == pkt_member(f"petab/{version}/{name}"), name
+    listed = {f["path"]: f for f in atlas(seal_copy(snapshot))["files"]}
+    model = listed["runs/run-open-1/model.xml"]
+    assert model["kind"] == "model (fitted SBML)" and model["sha256"].startswith("026f73c8a0a2")
+    assert listed["runs/run-open-1/petab/v1/problem.yaml"]["kind"] == "PEtab problem"
+    assert listed["runs/run-open-1/petab/v2/measurements.tsv"]["kind"] == "PEtab problem"
+    assert verify(seal_copy(snapshot)) == []
+
+
+def test_run_model_files_licence(snapshot):
+    # run-closed-1 holds the same bundle, but its licence record does not allow publishing it
+    assert sorted(p.name for p in (snapshot / "runs").iterdir() if p.is_dir()) == ["run-open-1", "run-open-2"]
+
+
+def registry_with(inputs: Path, tmp: Path, run_id: str, member: str) -> Path:
+    """A copy of the invented registry whose run run_id has one more member in its bundle."""
+    from pktmodels import register as R
+
+    root = Path(next(line.split('"')[1] for line in inputs.read_text().splitlines() if line.startswith("root")))
+    copy = tmp / "registry"
+    shutil.copytree(root, copy)
+    folder = copy / "models" / invented.OPEN / run_id
+    with zipfile.ZipFile(folder / invented.PKT_BUNDLE.name, "a") as z:
+        z.writestr(member, "x")
+    card = json.loads((folder / "RUN_CARD.json").read_text())
+    card["bundle"]["sha256"] = invented.sha256(folder / invented.PKT_BUNDLE.name)
+    (folder / "RUN_CARD.json").write_text(json.dumps(card, indent=2, sort_keys=True) + "\n")
+    R.update_index(copy)
+    return copy
+
+
+@pytest.mark.parametrize("member", ["by_reference.pkt/petab/v1/../../x", "/petab/v1/x",
+                                    "by_reference.pkt/petab/v1//etc/x"])
+def test_run_model_files_zip_slip(inputs, tmp_path, member):
+    root = Path(next(line.split('"')[1] for line in inputs.read_text().splitlines() if line.startswith("root")))
+    copy = registry_with(inputs, tmp_path, "run-open-2", member)
+    out = gather(config_with(inputs, tmp_path, "slip", **{f'root = "{root}"': f'root = "{copy}"'}))
+    assert [r["run_id"] for r in json.loads((out / "runs" / "runs.json").read_text())["runs"]] == ["run-open-1"]
+    assert not (out / "runs" / "run-open-2").exists()
+    assert not [p for p in tmp_path.rglob("x") if p.is_file()]
+    reasons = [j["reason"] for j in atlas(out)["joins"] if j["item"] == "run-open-2"]
+    assert len(reasons) == 1 and "'..' or an absolute path" in reasons[0]

@@ -11,7 +11,7 @@ from atlas.build.common import HOME, GatherError, files_of, sha256_file, write_j
 WARN_BYTES = 500 * 1024 * 1024
 MAX_BYTES = 900 * 1024 * 1024
 EMBED_BYTES = 50 * 1024 * 1024
-TEXT = (".json", ".html", ".toml", ".md", ".cff", ".txt", ".csv", ".tsv", ".yaml", ".svg")
+TEXT = (".json", ".html", ".toml", ".md", ".cff", ".txt", ".csv", ".tsv", ".yaml", ".svg", ".xml")
 KIND = {"export/measurements.parquet": "measured", "derived/curves.parquet": "derived",
         "derived/observations.parquet": "measured (as ptmcurve read it)", "runs/trajectories.parquet": "model",
         "runs/kinopt_contributions.parquet": "model", "runs/tfopt_weights.parquet": "model",
@@ -27,6 +27,11 @@ def kind_of(path: str) -> str:
         return "similarity (resampled for comparison)"
     if path.startswith("runs/") and path.endswith((".pkt.zip", ".kinopt.zip", ".tfopt.zip")):
         return "model bundle"
+    parts = path.split("/")
+    if parts[0] == "runs" and parts[2:] == ["model.xml"]:
+        return "model (fitted SBML)"
+    if parts[0] == "runs" and parts[2:3] == ["petab"]:
+        return "PEtab problem"
     if path.startswith("derived/figures/"):
         return "derived (ptmcurve figure)"
     return "metadata"

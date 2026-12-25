@@ -297,6 +297,18 @@ def gather_network(entries: list[dict], out: Path, rec: Record) -> dict:
 
 
 # ------------------------------------------------------------------ runs (phoskintime-models)
+def _model_file(name: str) -> bool:
+    """Is this bundle member one of the fitted model's files the atlas publishes on its own?"""
+    return name == "provenance/model/model.xml" or (name.startswith(("petab/v1/", "petab/v2/"))
+                                                    and not name.endswith("/"))
+
+
+def _unsafe(member: str) -> bool:
+    """A member name that could be written outside the run's folder."""
+    parts = member.removesuffix("/").split("/")
+    return "\\" in member or ".." in parts or "" in parts
+
+
 def _bundle_tables(zip_path: Path) -> tuple[dict, dict[str, bytes], list[str]]:
     with zipfile.ZipFile(zip_path) as z:
         names = z.namelist()
@@ -305,8 +317,8 @@ def _bundle_tables(zip_path: Path) -> tuple[dict, dict[str, bytes], list[str]]:
             raise GatherError(f"{zip_path.name}: no manifest.json at the top or one folder deep")
         base = roots[0][: -len("manifest.json")]
         manifest = json.loads(z.read(roots[0]))
-        want = {"tables/trajectories.parquet"}
-        tables = {n[len(base):]: z.read(n) for n in names if n[len(base):] in want}
+        tables = {n[len(base):]: z.read(n) for n in names if n.startswith(base)
+                  and (n[len(base):] == "tables/trajectories.parquet" or _model_file(n[len(base):]))}
         return manifest, tables, [n[len(base):] for n in names]
 
 
@@ -363,6 +375,12 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
             continue
         bundle_path = folder / card["bundle"]["file"]
         check_sha256(bundle_path, card["bundle"]["sha256"], f"bundle of run {run_id}")
+        with zipfile.ZipFile(bundle_path) as z:
+            unsafe = sorted(n for n in z.namelist() if _unsafe(n))
+        if unsafe:
+            rec.join_failed("runs", run_id, f"the bundle has a member whose name has '..' or an absolute path: "
+                                            f"{', '.join(unsafe)}")
+            continue
         dst = out / "runs" / run_id
         dst.mkdir(parents=True)
         for name in ("RUN_CARD.json", "run_spec.toml", card["mechanism"]["file"], R.DATA_LICENCE):
@@ -374,6 +392,16 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
         if embedded:
             shutil.copyfile(bundle_path, dst / bundle_path.name)
         manifest, tables, names = _bundle_tables(bundle_path)
+        published = {}
+        for name, data in tables.items():
+            if _model_file(name):
+                published[name] = "model.xml" if name == "provenance/model/model.xml" else name
+                (dst / published[name]).parent.mkdir(parents=True, exist_ok=True)
+                (dst / published[name]).write_bytes(data)
+        model_paths = {field: f"runs/{run_id}/{published[name]}" if name in published else None
+                       for field, name in (("model", "provenance/model/model.xml"),
+                                           ("petab_v1", "petab/v1/problem.yaml"),
+                                           ("petab_v2", "petab/v2/problem.yaml"))}
         sbml = sorted(n for n in names if n.endswith(".xml") and (n.startswith("petab/") or "model" in n))
         companions = sorted(p.name for p in folder.iterdir() if p.name.endswith((".kinopt.zip", ".tfopt.zip")))
         for name in companions:
@@ -428,7 +456,7 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
                        "url": None if embedded else sources["phoskintime_models"]["download"].format(path=relative)},
             "mechanism": {"file": card["mechanism"]["file"], "sha256": card["mechanism"]["sha256"],
                           "path": f"runs/{run_id}/{card['mechanism']['file']}"},
-            "sbml": [{"inside_bundle": n} for n in sbml], "companions": companions,
+            "sbml": [{"inside_bundle": n} for n in sbml], "companions": companions, **model_paths,
             "licence": {k: lic.get(k) for k in ("license", "doi", "attribution", "redistribute_data")},
             "entities": sorted(entities), "layers": manifest.get("layers"), "producer": manifest.get("producer"),
             "data_ref": {k: (card.get("data_ref") or {}).get(k) for k in (
