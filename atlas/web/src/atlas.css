@@ -1,4 +1,50 @@
 /* The atlas's own layout, on phoskintime-vis's tokens (src/vendor/pkv/app.css): the same family as the three viewers. */
+/* Slate (light) and Midnight (dark); the values are src/lib/ui/tokens.ts, checked by tests/unit/theme.test.ts.
+   Midnight is for screens only, so print keeps Slate. The vendored --pkv-* tokens follow, on the same element as
+   data-theme (<html>); .pkv-light (exports) keeps the vendored light values. */
+:root {
+  --atlas-bg: #eef1f5; --atlas-surface: #ffffff; --atlas-surface-2: #f3f5f8; --atlas-border: #dfe4ea;
+  --atlas-border-strong: #c3cbd5; --atlas-ink: #0f172a; --atlas-ink-2: #3d4a5c; --atlas-ink-3: #606f86;
+  --atlas-accent: #0f766e; --atlas-accent-ink: #ffffff; --atlas-accent-soft: #dcf2ef; --atlas-change: #be185d;
+  --atlas-change-soft: #fbe2ee; --atlas-up: #b45309; --atlas-down: #1d4ed8; --atlas-net-bg: #ffffff;
+  --atlas-glyph: #1e293b; --atlas-level-1: #14b8a6; --atlas-level-2: #99e6dc; --atlas-ring: #0d9488;
+  --atlas-halo-up: #f2a541; --atlas-halo-down: #6ea8fe; --atlas-grid: #edf1f5;
+  --pkv-bg: var(--atlas-bg); --pkv-surface: var(--atlas-surface); --pkv-surface-2: var(--atlas-surface-2);
+  --pkv-border: var(--atlas-border); --pkv-border-strong: var(--atlas-border-strong);
+  --pkv-ink: var(--atlas-ink); --pkv-ink-2: var(--atlas-ink-2); --pkv-ink-3: var(--atlas-ink-3);
+  --pkv-accent: var(--atlas-accent); --pkv-accent-ink: var(--atlas-accent-ink); --pkv-accent-soft: var(--atlas-accent-soft);
+  --pkv-focus: var(--atlas-accent);
+}
+@media screen {
+  [data-theme='dark'] {
+    --atlas-bg: #0b0f1a; --atlas-surface: #121829; --atlas-surface-2: #182036; --atlas-border: #232c45;
+    --atlas-border-strong: #33405f; --atlas-ink: #e7eaf6; --atlas-ink-2: #b4bcd3; --atlas-ink-3: #8e97b2;
+    --atlas-accent: #9d99ff; --atlas-accent-ink: #12113a; --atlas-accent-soft: #25264d; --atlas-change: #ff9e57;
+    --atlas-change-soft: #3d2a1c; --atlas-up: #ffb45c; --atlas-down: #6cc4ff; --atlas-net-bg: #080b14;
+    --atlas-glyph: #c9d1e8; --atlas-level-1: #7f7bff; --atlas-level-2: #5ad1ff; --atlas-ring: #5ad1ff;
+    --atlas-halo-up: #ff9a3c; --atlas-halo-down: #3cb4ff; --atlas-grid: #1a2236;
+  }
+}
+
+/* Tonal buttons: no visible border (a transparent one keeps the size), soft accent fill, accent text. The order
+   matters: each variant follows the rule it overrides, at the same specificity. */
+button { border-color: transparent; background: var(--atlas-accent-soft); color: var(--atlas-accent); font-weight: 700; border-radius: 10px; }
+button:hover { background: var(--atlas-accent-soft); box-shadow: inset 0 0 0 1px var(--atlas-accent); }
+button.primary { background: var(--atlas-accent); color: var(--atlas-accent-ink); }
+button.ghost { background: transparent; color: var(--atlas-ink-2); font-weight: 400; }
+button[aria-pressed='true'] { background: var(--atlas-accent); color: var(--atlas-accent-ink); }
+button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
+/* menu entries are a list, not a row of buttons */
+[role='menuitem'] { color: var(--atlas-ink); font-weight: 400; }
+[role='menuitem']:hover, button.link:hover { box-shadow: none; }
+/* segmented control: a sunken track with a raised selected chip */
+.seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--atlas-surface-2); }
+.seg > *, .seg > button:hover { border: 0; border-radius: 8px; background: transparent; color: var(--atlas-ink-2); }
+.seg > .on, .seg > [aria-pressed='true'] { background: var(--atlas-surface); color: var(--atlas-accent); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+/* tabs: a soft pill */
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 var(--pkv-space-3); }
+.tabs > button { background: transparent; color: var(--atlas-ink-2); font-weight: 400; border-radius: 9px; padding: 6px 11px; }
+.tabs > button.on { background: var(--atlas-accent-soft); color: var(--atlas-accent); font-weight: 700; }
 .page-head { display: flex; align-items: baseline; gap: var(--pkv-space-3); flex-wrap: wrap; margin: 0 0 var(--pkv-space-3); }
 .page-head h1 { font-size: 1.4rem; margin: 0; letter-spacing: -0.01em; }
 .page-head .sub { color: var(--pkv-ink-2); font-size: var(--pkv-text-sm); }
@@ -26,7 +72,7 @@ table.data td.null { color: var(--pkv-bad-ink); font-style: italic; }
 .scroll { position: relative; overflow-x: auto; border: 1px solid var(--pkv-border); border-radius: var(--pkv-radius-sm); }
 .sha { font-family: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace; font-size: 0.75rem; word-break: break-all; }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.chip { display: inline-block; font-size: var(--pkv-text-xs); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--pkv-border); background: var(--pkv-surface-2); color: var(--pkv-ink-2); }
+.chip { display: inline-block; font-size: var(--pkv-text-xs); padding: 1px 8px; border-radius: 999px; border: 1px solid transparent; background: var(--atlas-accent-soft); color: var(--atlas-accent); font-weight: 700; }
 .muted { color: var(--pkv-ink-3); }
 pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border); border-radius: var(--pkv-radius-sm); padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
 .side-by-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--pkv-space-3); }

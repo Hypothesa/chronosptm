@@ -59,8 +59,5 @@
 </div>
 
 <style>
-  .tabs { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--pkv-border); margin: 0 0 var(--pkv-space-3); }
-  .tabs button { border: 1px solid transparent; border-bottom: none; background: transparent; border-radius: 6px 6px 0 0; padding: 6px 12px; }
-  .tabs button.on { background: var(--pkv-surface); border-color: var(--pkv-border); font-weight: 600; }
   .note { background: var(--pkv-warn-bg); border: 1px solid var(--pkv-warn-border); color: var(--pkv-warn-ink); border-radius: 8px; padding: 6px 10px; margin: 0 0 var(--pkv-space-3); font-size: var(--pkv-text-sm); }
 </style>

@@ -101,7 +101,7 @@ stay as the build. The vis packages are Svelte 5 components built with Vite, and
 
 - **Tokens:**
   - Slate (light): bg `#eef1f5`, surface `#ffffff`, surface-2 `#f3f5f8`, border `#dfe4ea`, border-strong `#c3cbd5`,
-    ink `#0f172a`, ink-2 `#3d4a5c`, ink-3 `#64748b`, accent `#0f766e`, accent-ink `#ffffff`,
+    ink `#0f172a`, ink-2 `#3d4a5c`, ink-3 `#606f86`, accent `#0f766e`, accent-ink `#ffffff`,
     accent-soft `#dcf2ef`, change `#be185d`, change-soft `#fbe2ee`, up `#b45309`, down `#1d4ed8`,
     net-bg `#ffffff`, glyph `#1e293b`, level-1 `#14b8a6`, level-2 `#99e6dc`, ring `#0d9488`,
     halo-up `#f2a541`, halo-down `#6ea8fe`, grid `#edf1f5`.

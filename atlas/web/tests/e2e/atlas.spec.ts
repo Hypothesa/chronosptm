@@ -171,15 +171,31 @@ test('works offline after the first load', async ({ page, go, context }, info) =
 // exits on SIGSEGV during axe's evaluate ("process N exited on signal 11", "Page crashed"; 5 of 16 pages here). With
 // locator.waitFor and waitForFunction instead, 48 of 48 passed. So these tests open their page without `expect`.
 test.describe('accessibility (axe)', () => {
-  for (const [name, route] of Object.entries(ROUTES)) {
-    test(`${name}`, async ({ page }, info) => {
-      await page.goto(`/${String(info.project.metadata.query ?? '')}#${route}`)
-      await settledWithoutExpect(page)
-      if (name === 'run') await page.getByText('Run overview').waitFor()
-      const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
-      expect(r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length}) e.g. ${v.nodes[0]?.target.join(' ')}`)).toEqual([])
-    })
-  }
+  for (const scheme of ['light', 'dark'] as const)
+    for (const [name, route] of Object.entries(ROUTES)) {
+      test(`${name} (${scheme})`, async ({ page }, info) => {
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.goto(`/${String(info.project.metadata.query ?? '')}#${route}`)
+        await settledWithoutExpect(page)
+        if (name === 'run') await page.getByText('Run overview').waitFor()
+        await page.locator(`html[data-theme=${scheme}]`).waitFor()
+        const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
+        expect(r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length}) e.g. ${v.nodes[0]?.target.join(' ')}`)).toEqual([])
+      })
+    }
+})
+
+test('the first visit follows the system colour scheme; the toggle’s choice is kept', async ({ page, go }) => {
+  const theme = page.locator('html')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await go('/about')
+  await expect(theme).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(11, 15, 26)')   // Midnight bg
+  await page.getByRole('button', { name: 'Switch to light theme' }).click()
+  await page.reload()
+  await settled(page)
+  await expect(theme).toHaveAttribute('data-theme', 'light')
+  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(238, 241, 245)')   // Slate bg
 })
 
 test('the length-scale slider recomputes ptmcurve’s posterior in the browser', async ({ page, go }) => {
