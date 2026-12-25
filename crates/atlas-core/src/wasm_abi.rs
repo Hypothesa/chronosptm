@@ -1,21 +1,27 @@
-//! The C-ABI exports of the browser module (wasm32 only), documented in `WASM_ABI.md`.
+//! The C-ABI exports of the browser module (wasm32, and the native tests), documented in `WASM_ABI.md`.
 //!
-//! Plain functions over float32 and u32 buffers in linear memory, so the page needs no generated glue and the
-//! module has no imports: allocate with `atlas_alloc_f32`/`atlas_alloc_u32`, fill the buffers from JavaScript,
-//! call a kernel, read the output, free. Kernels return 0 on success or the positive code of [`crate::Error`];
-//! `atlas_top_k` returns the number of neighbours found, or minus the code.
+//! Plain functions over float32, float64 and u32 buffers in linear memory, so the page needs no generated glue and
+//! the module has no imports: allocate with `atlas_alloc_f32`/`atlas_alloc_f64`/`atlas_alloc_u32`, fill the buffers
+//! from JavaScript, call a kernel, read the output, free. Kernels return 0 on success or the positive code of
+//! [`crate::Error`]; `atlas_top_k` returns the number of neighbours found, and `atlas_cp_detect_batch` the number of
+//! changes, or minus the code.
 //!
 //! The alloc/free exports are adapted from ptmcurve (https://github.com/bibymaths/ptmcurve), commit
 //! fbd3979c074ffd6564ba7d063a6e5496ba0c0e5e, ptmcurve-wasm/src/lib.rs. BSD-3-Clause, Copyright (c) 2025, Abhinav
 //! Mishra: atlas/LICENSES/ptmcurve.txt.
 
+use crate::changepoint::{detect_batch_isa, Penalty};
 use crate::{Curve, CurveSet, Error, Isa, Params};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Version of this ABI.
-const ABI: u32 = 1;
-/// A pointer that is null or not 4-byte aligned for a non-empty buffer.
+const ABI: u32 = 2;
+/// A pointer that is null or not aligned for its element type, for a non-empty buffer.
 const BAD_POINTER: i32 = 9;
+/// A `pen` that is neither 0 (MBIC) nor 1 (BIC).
+const BAD_PENALTY: i32 = 10;
+/// A `floor` that is not a finite number of at least 0.
+const BAD_FLOOR: i32 = 11;
 /// No ISA chosen yet: [`Isa::detect_best`].
 const UNSET: u32 = u32::MAX;
 
@@ -76,7 +82,7 @@ fn code(r: Result<(), Error>) -> i32 {
     }
 }
 
-/// Version of this ABI (1).
+/// Version of this ABI (2).
 #[unsafe(no_mangle)]
 pub extern "C" fn atlas_abi_version() -> u32 {
     ABI
@@ -110,6 +116,22 @@ pub extern "C" fn atlas_alloc_u32(n: usize) -> *mut u32 {
 /// `p` and `n` must come from one earlier `atlas_alloc_u32(n)`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn atlas_free_u32(p: *mut u32, n: usize) {
+    // SAFETY: by the caller.
+    unsafe { free(p, n) }
+}
+
+/// `n` zeroed float64; free with [`atlas_free_f64`] and the same `n`.
+#[unsafe(no_mangle)]
+pub extern "C" fn atlas_alloc_f64(n: usize) -> *mut f64 {
+    alloc::<f64>(n)
+}
+
+/// Frees a buffer of [`atlas_alloc_f64`].
+///
+/// # Safety
+/// `p` and `n` must come from one earlier `atlas_alloc_f64(n)`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn atlas_free_f64(p: *mut f64, n: usize) {
     // SAFETY: by the caller.
     unsafe { free(p, n) }
 }
@@ -306,4 +328,181 @@ pub unsafe extern "C" fn atlas_top_k(
         Ok(best.len() as i32)
     };
     run().unwrap_or_else(|e| -e)
+}
+
+/// Change points (`changepoint::detect_batch`) of `n_series` series of `n` values each (`ys`, row-major). `pen` is
+/// 0 for MBIC, 1 for BIC; `floor` the noise floor as a fraction of the range. `counts` receives the number of
+/// changes of each series, `out` the changes as `(at, from, to)` triples in series order; the return value is their
+/// total, or minus an error code, and then nothing is written. With `n_series` = 0 or `n` = 0 there is no series.
+///
+/// # Safety
+/// `ys` points to `n_series × n` float64 from `atlas_alloc_f64`, `out` to `3 × n_series × n` u32 and `counts` to
+/// `n_series` u32 from `atlas_alloc_u32`; `out` and `counts` overlap nothing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn atlas_cp_detect_batch(
+    ys: *const f64,
+    n_series: usize,
+    n: usize,
+    pen: u32,
+    floor: f64,
+    out: *mut u32,
+    counts: *mut u32,
+) -> i32 {
+    let run = || -> Result<i32, i32> {
+        let pen = match pen {
+            0 => Penalty::Mbic,
+            1 => Penalty::Bic,
+            _ => return Err(BAD_PENALTY),
+        };
+        if !(floor.is_finite() && floor >= 0.0) {
+            return Err(BAD_FLOOR);
+        }
+        let too_many = Error::TooMany(n).code();
+        // `out` takes 12 bytes per value: no buffer may be larger than isize::MAX bytes
+        let cells = n_series
+            .checked_mul(n)
+            .filter(|&c| c <= isize::MAX as usize / 12)
+            .ok_or(too_many)?;
+        let n_counts = if n == 0 { 0 } else { n_series };
+        // SAFETY: by the caller.
+        let (ys, out, counts) = unsafe {
+            (
+                slice(ys, cells)?,
+                slice_mut(out, 3 * cells)?,
+                slice_mut(counts, n_counts)?,
+            )
+        };
+        let (mut changes, mut found) = (Vec::new(), Vec::new());
+        detect_batch_isa(ys, n, pen, floor, current(), &mut changes, &mut found)
+            .map_err(|e| e.code())?;
+        let total = i32::try_from(changes.len()).map_err(|_| too_many)?;
+        for (o, c) in out.chunks_exact_mut(3).zip(&changes) {
+            o.copy_from_slice(&[c.at as u32, c.from as u32, c.to as u32]);
+        }
+        counts.copy_from_slice(&found);
+        Ok(total)
+    };
+    run().unwrap_or_else(|e| -e)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::changepoint::detect_batch;
+    #[cfg(target_arch = "wasm32")]
+    use wasm_bindgen_test::wasm_bindgen_test as test;
+
+    const UNTOUCHED: u32 = 0xdead_beef;
+
+    /// Two INVENTED series of 12 values each, a step in both.
+    fn two_steps() -> Vec<f64> {
+        (0..24)
+            .map(|i| if i % 12 < 6 { 0.0 } else { 1.0 })
+            .collect()
+    }
+
+    /// Calls the export on buffers of the right size filled with [`UNTOUCHED`].
+    fn call(
+        ys: &[f64],
+        n_series: usize,
+        n: usize,
+        pen: u32,
+        floor: f64,
+    ) -> (i32, Vec<u32>, Vec<u32>) {
+        let mut out = vec![UNTOUCHED; 3 * ys.len()];
+        let mut counts = vec![UNTOUCHED; 2];
+        // SAFETY: the buffers have the lengths the arguments state, or the call refuses them before reading.
+        let rc = unsafe {
+            atlas_cp_detect_batch(
+                ys.as_ptr(),
+                n_series,
+                n,
+                pen,
+                floor,
+                out.as_mut_ptr(),
+                counts.as_mut_ptr(),
+            )
+        };
+        (rc, out, counts)
+    }
+
+    #[test]
+    fn changepoint_abi_version_is_2() {
+        assert_eq!(atlas_abi_version(), 2);
+    }
+
+    #[test]
+    fn changepoint_abi_writes_the_detector_s_triples() {
+        let ys = two_steps();
+        for (code, pen) in [(0, Penalty::Mbic), (1, Penalty::Bic)] {
+            let (mut changes, mut found) = (Vec::new(), Vec::new());
+            detect_batch(&ys, 12, pen, 0.1, &mut changes, &mut found);
+            let (rc, out, counts) = call(&ys, 2, 12, code, 0.1);
+            assert_eq!(rc, 2);
+            assert_eq!(counts, found);
+            let want: Vec<u32> = changes
+                .iter()
+                .flat_map(|c| [c.at as u32, c.from as u32, c.to as u32])
+                .collect();
+            assert_eq!(&out[..want.len()], &want[..]);
+            assert!(out[want.len()..].iter().all(|&v| v == UNTOUCHED));
+        }
+    }
+
+    #[test]
+    fn changepoint_abi_errors_write_nothing() {
+        let ys = two_steps();
+        let cases = [
+            (2, 12, 2, 0.1, -10),
+            (2, 12, u32::MAX, 0.1, -10),
+            (2, 12, 0, f64::NAN, -11),
+            (2, 12, 0, f64::INFINITY, -11),
+            (2, 12, 0, -0.1, -11),
+            (usize::MAX, 2, 0, 0.1, -8),
+            (0, i32::MAX as usize + 1, 0, 0.1, -8),
+        ];
+        for (n_series, n, pen, floor, want) in cases {
+            let (rc, out, counts) = call(&ys, n_series, n, pen, floor);
+            assert_eq!(rc, want, "{n_series} x {n}, pen {pen}, floor {floor}");
+            assert!(out.iter().chain(&counts).all(|&v| v == UNTOUCHED));
+        }
+    }
+
+    #[test]
+    fn changepoint_abi_refuses_null_and_misaligned_pointers() {
+        let ys = two_steps();
+        let mut out = vec![UNTOUCHED; 3 * ys.len()];
+        let mut counts = vec![UNTOUCHED; 2];
+        let (y, o, c) = (ys.as_ptr(), out.as_mut_ptr(), counts.as_mut_ptr());
+        let odd = y.wrapping_byte_add(4);
+        for (y, o, c) in [
+            (std::ptr::null(), o, c),
+            (odd, o, c),
+            (y, std::ptr::null_mut(), c),
+            (y, o, std::ptr::null_mut()),
+        ] {
+            // SAFETY: a refused pointer is not read; the others have the stated lengths.
+            assert_eq!(unsafe { atlas_cp_detect_batch(y, 2, 12, 0, 0.1, o, c) }, -9);
+        }
+        assert!(out.iter().chain(&counts).all(|&v| v == UNTOUCHED));
+    }
+
+    #[test]
+    fn changepoint_abi_takes_an_empty_batch() {
+        for (n_series, n) in [(0, 12), (2, 0), (0, 0)] {
+            // SAFETY: no buffer of length 0 is read or written.
+            let rc = unsafe {
+                atlas_cp_detect_batch(
+                    std::ptr::null(),
+                    n_series,
+                    n,
+                    0,
+                    0.1,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                )
+            };
+            assert_eq!(rc, 0, "{n_series} x {n}");
+        }
+    }
 }

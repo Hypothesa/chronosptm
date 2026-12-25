@@ -47,7 +47,7 @@ mod isa;
 )]
 mod lanes;
 mod scalar;
-#[cfg(target_arch = "wasm32")]
+#[cfg(any(target_arch = "wasm32", test))]
 mod wasm_abi;
 
 pub use isa::Isa;

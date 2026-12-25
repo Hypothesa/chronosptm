@@ -6,7 +6,8 @@
 // - the same seeded random inputs (SplitMix64) give bit-identical outputs in every module, and in the SIMD
 //   modules also with atlas_set_isa(0) (forced scalar): resample, distances, Frechet, top-k, on valid curves and
 //   on invalid values (NaN, infinities, huge values, reversed ranges);
-// - the error codes of invalid arguments.
+// - the same 200 series give identical change points (out and counts) in all of these, with both penalties;
+// - the error codes of invalid arguments, and that a refused change-point call writes nothing.
 //
 // usage: node scripts/check-atlas-wasm.mjs DIR [--bench]
 // Exit status 1 on any difference.
@@ -21,6 +22,7 @@ const VARIANTS = { scalar: 0, simd128: 3, relaxed: 4 };
 const EXPORTS = [
   "memory", "atlas_abi_version", "atlas_alloc_f32", "atlas_free_f32", "atlas_alloc_u32", "atlas_free_u32",
   "atlas_isa", "atlas_set_isa", "atlas_resample", "atlas_distances", "atlas_frechet", "atlas_top_k",
+  "atlas_alloc_f64", "atlas_free_f64", "atlas_cp_detect_batch",
 ];
 
 let failures = 0;
@@ -69,7 +71,7 @@ for (const [name, code] of Object.entries(VARIANTS)) {
   const names = WebAssembly.Module.exports(mod).map((e) => e.name).sort();
   if (JSON.stringify(names) !== JSON.stringify([...EXPORTS].sort())) fail(`${name}: exports ${names}`);
   const x = new WebAssembly.Instance(mod, {}).exports;
-  if (x.atlas_abi_version() !== 1) fail(`${name}: abi ${x.atlas_abi_version()}`);
+  if (x.atlas_abi_version() !== 2) fail(`${name}: abi ${x.atlas_abi_version()}`);
   if (x.atlas_isa() !== code) fail(`${name}: atlas_isa() = ${x.atlas_isa()}, expected ${code}`);
   for (const other of [1, 2, 3, 4, 5, 99]) {
     const has = other === code || (other === 3 && code === 4);
@@ -290,6 +292,69 @@ const errs = same("error codes", runs((x) => {
   ];
 }));
 if (JSON.stringify(errs) !== JSON.stringify([1, 2, 4, 5, 6])) fail(`error codes ${errs}`);
+
+// ---------------------------------------------------------------- change points
+const UNTOUCHED = 0xdeadbeef;
+
+// ys: nSeries x n values; out and counts start filled with UNTOUCHED, so that what a call did not write shows
+function detect(x, ys, nSeries, n, pen, floor) {
+  const cells = nSeries * n;
+  const py = x.atlas_alloc_f64(cells);
+  const [po, pc] = [putU32(x, new Array(3 * cells).fill(UNTOUCHED)), putU32(x, new Array(nSeries).fill(UNTOUCHED))];
+  new Float64Array(x.memory.buffer, py, cells).set(ys);
+  const rc = x.atlas_cp_detect_batch(py, nSeries, n, pen, floor, po, pc);
+  const out = bits(x, po, 3 * cells);
+  const counts = bits(x, pc, nSeries);
+  x.atlas_free_f64(py, cells);
+  x.atlas_free_u32(po, 3 * cells);
+  x.atlas_free_u32(pc, nSeries);
+  return { rc, out, counts };
+}
+
+// series i of length n: steps with noise, a ramp, a plateau, quantised noise (ties), a constant; a few hold a NaN or
+// an infinity
+function series(rng, i, n) {
+  const levels = 1 + rng.below(5);
+  const sd = rng.pick([0, 0.05, 0.5, 2]);
+  const scale = rng.pick([1e-6, 1, 1, 1e6]);
+  const [a, b] = [rng.below(n), rng.below(n)].sort((p, q) => p - q);
+  const step = Array.from({ length: levels }, () => rng.unit() * 8 - 4);
+  const y = Array.from({ length: n }, (_, j) => {
+    const base = [step[Math.floor((j * levels) / n)], (Math.min(Math.max(j, a), b) - a) / Math.max(b - a, 1) * 4,
+      j >= a && j < b ? 3 : 0, Math.round(rng.unit() * 2 - 1), 2.5][i % 5];
+    return scale * (i % 5 >= 3 ? base : base + sd * (rng.unit() - 0.5));
+  });
+  if (i % 23 === 7) y[rng.below(n)] = rng.pick([NaN, Infinity, -Infinity]);
+  return y;
+}
+
+const cpRng = new Rng(0xc4a_9e5);
+let changes = 0;
+for (const n of [3, 7, 60, 241]) {
+  const nSeries = 50;
+  const ys = Array.from({ length: nSeries }, (_, i) => series(cpRng, i, n)).flat();
+  for (const pen of [0, 1]) {
+    const got = same(`change points n ${n} pen ${pen}`, runs((x) => detect(x, ys, nSeries, n, pen, 0.1)));
+    const total = got.counts.reduce((s, c) => s + c, 0);
+    if (got.rc !== total) fail(`change points n ${n} pen ${pen}: rc ${got.rc}, ${total} changes counted`);
+    if (got.out.slice(3 * total).some((v) => v !== UNTOUCHED)) fail(`change points n ${n} pen ${pen}: wrote past rc`);
+    changes += total;
+  }
+}
+if (!(changes > 100)) fail(`${changes} change points: the comparison says too little`);
+
+const cpErrs = same("change point error codes", runs((x) => {
+  const ys = [0, 0, 0, 1, 1, 1];
+  const refused = [detect(x, ys, 1, 6, 2, 0.1), detect(x, ys, 1, 6, 0, -1), detect(x, ys, 1, 6, 0, NaN),
+    detect(x, ys, 1, 6, 0, Infinity)];
+  for (const r of refused) {
+    if ([...r.out, ...r.counts].some((v) => v !== UNTOUCHED)) fail(`change points: a refused call (${r.rc}) wrote`);
+  }
+  // 2^16 series of 2^16 values do not fit the address space; a null pointer for a batch that is not empty
+  return [...refused.map((r) => r.rc), x.atlas_cp_detect_batch(0, 65536, 65536, 0, 0.1, 0, 0),
+    x.atlas_cp_detect_batch(0, 1, 6, 0, 0.1, 0, 0)];
+}));
+if (JSON.stringify(cpErrs) !== JSON.stringify([-10, -11, -11, -11, -8, -9])) fail(`change point error codes ${cpErrs}`);
 
 // ---------------------------------------------------------------- optional timing
 if (bench) {

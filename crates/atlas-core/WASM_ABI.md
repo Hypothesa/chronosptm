@@ -1,4 +1,4 @@
-# atlas-core WebAssembly ABI (version 1)
+# atlas-core WebAssembly ABI (version 2)
 
 `scripts/build-atlas-wasm.sh [OUT_DIR]` (default `target/atlas-wasm/dist`) builds three modules from `crates/atlas-core`
 (`src/wasm_abi.rs`):
@@ -9,7 +9,8 @@
 | `atlas-core-simd128.wasm` | `-C target-feature=+simd128` | 3 |
 | `atlas-core-relaxed.wasm` | `-C target-feature=+simd128,+relaxed-simd` | 4 |
 
-All three give the same bits for the same inputs (`scripts/check-atlas-wasm.mjs` checks it), so a page may load the
+All three give the same bits for the same inputs, and the same change points (`scripts/check-atlas-wasm.mjs` checks
+both), so a page may load the
 first one that `WebAssembly.validate` accepts, in the order relaxed, simd128, scalar, and show the same numbers on
 every engine. A module has **no imports**: instantiate it with `new WebAssembly.Instance(module, {})`. It exports its
 `memory` and the functions below; there is no generated JavaScript glue.
@@ -18,12 +19,14 @@ every engine. A module has **no imports**: instantiate it with `new WebAssembly.
 
 - Pointers and lengths are `usize`, a wasm `i32` (pass JavaScript numbers). Lengths count elements, not bytes.
 - Every buffer is allocated by the module: `atlas_alloc_f32(n)` / `atlas_alloc_u32(n)` return a pointer to `n`
-  zeroed 4-byte elements, freed with `atlas_free_f32(p, n)` / `atlas_free_u32(p, n)` and the same `n`. Fill and read
-  them through `new Float32Array(memory.buffer, p, n)` (or `Uint32Array`, `Int32Array`). An allocation can grow the
+  zeroed 4-byte elements, `atlas_alloc_f64(n)` to `n` zeroed 8-byte elements, freed with `atlas_free_f32(p, n)` /
+  `atlas_free_u32(p, n)` / `atlas_free_f64(p, n)` and the same `n`. Fill and read them through
+  `new Float32Array(memory.buffer, p, n)` (or `Float64Array`, `Uint32Array`, `Int32Array`). An allocation can grow the
   memory, which detaches earlier views: make views after the last allocation.
 - A length of 0 needs no buffer (any pointer, 0 included). A null or misaligned pointer for a non-empty buffer
   returns code 9.
-- Times are minutes, float32. A NaN noise means unknown. Every NaN an output holds is `0x7fc00000`.
+- For the similarity kernels times are minutes, float32. A NaN noise means unknown. Every NaN an output holds is
+  `0x7fc00000`.
 - The kernels and their exact arithmetic are `atlas/FORMAT.md`, "The kernels (atlas-core), exactly", and the
   module documentation of `src/lib.rs` (the definition of min, max and clamp).
 
@@ -39,19 +42,24 @@ every engine. A module has **no imports**: instantiate it with `new WebAssembly.
 | 5 | the knot times are not finite and strictly increasing |
 | 6 | `time_scale` is not a finite number above 0 |
 | 7 | the instruction set is unknown or not in this module |
-| 8 | too many candidates (more than `u32` rows or `i32::MAX` row values) |
+| 8 | too large: more than `u32` candidate rows or `i32::MAX` row values; for change points, a series of more than `i32::MAX` points, a batch whose buffers would not fit in the address space, or more changes than an `i32` counts |
 | 9 | a null or misaligned pointer for a non-empty buffer |
+| 10 | unknown penalty (`pen` is neither 0 nor 1) |
+| 11 | `floor` is not a finite number of at least 0 |
 
-`atlas_top_k` returns the number of neighbours found (0..=k), or minus one of these codes.
+`atlas_top_k` returns the number of neighbours found (0..=k), and `atlas_cp_detect_batch` the number of changes, or
+minus one of these codes.
 
 ## Functions
 
 ```text
-atlas_abi_version() -> u32                       1
+atlas_abi_version() -> u32                       2
 atlas_alloc_f32(n) -> *mut f32                   n zeroed float32
 atlas_free_f32(p, n)
 atlas_alloc_u32(n) -> *mut u32                   n zeroed u32 (also for i32 outputs)
 atlas_free_u32(p, n)
+atlas_alloc_f64(n) -> *mut f64                   n zeroed float64
+atlas_free_f64(p, n)
 atlas_isa() -> u32                               the instruction set in use: 0 scalar, 3 simd128, 4 relaxed
 atlas_set_isa(code: u32) -> i32                  0, or 7 if `code` is not in this module
 ```
@@ -96,6 +104,23 @@ The `k` smallest of `n` distances, ties broken by the lower row; NaN distances a
 `excluded` (any order, duplicates allowed) are left out. `out_rows` (allocate with `atlas_alloc_u32`, read as
 `Int32Array`) and `out_dist` receive `k` values each in ascending order, padded with -1 and NaN; the return value is
 how many were found.
+
+```text
+atlas_cp_detect_batch(ys: *const f64, n_series, n, pen: u32, floor: f64,
+                      out: *mut u32, counts: *mut u32) -> i32
+```
+
+Change points in the mean of `n_series` series of `n` values each (`ys`, `n_series × n` row-major), by the cpdust
+detector (`src/changepoint/mod.rs`). `pen` is 0 for MBIC, 1 for BIC; `floor` (at least 0; the page uses 0.1) is the
+least noise SD assumed, as a fraction of each series' range. `counts` (`n_series` u32) receives the number of changes
+of each series; `out` (room for `3 × n_series × n` u32) the changes as `(at, from, to)` triples, in series order:
+`at` is the first index after the change, `from..to` the indices it spans. The return value is the total number of
+changes; only that many triples are written. On an error nothing is written. A series of fewer than 3 values or with
+a value that is not finite has no change. With `n_series` = 0 or `n` = 0 there is no series: nothing is written and 0
+is returned.
+
+The three modules give the same `out` and `counts`. A native build gives the same change points on the tested series,
+but its costs need not have the same bits: `ln` comes from the platform's mathematics library.
 
 ## Example
 

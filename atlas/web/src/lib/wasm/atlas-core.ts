@@ -1,6 +1,10 @@
-// atlas-core's WebAssembly kernels (crates/atlas-core/WASM_ABI.md, ABI version 1): resample, distances, Fréchet with
-// time, top-k. A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed after each call.
+// atlas-core's WebAssembly kernels (crates/atlas-core/WASM_ABI.md, ABI version 2): resample, distances, Fréchet with
+// time, top-k, change points. A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed
+// after each call. atlasCore() is the page's one instance: the best module this engine validates (relaxed, simd128,
+// scalar), checked against wasm/manifest.json; relaxed SIMD is kept only if its results equal the scalar kernels'
+// bit for bit on a self-check (seeded INVENTED rows).
 import { SIMD_PROBE, RELAXED_SIMD_PROBE } from '../platform/caps'
+import { wasmBytes, WasmRefused } from './load'
 
 export type Isa = 'relaxed' | 'simd128' | 'scalar'
 export const ISA_CODE: Record<Isa, number> = { scalar: 0, simd128: 3, relaxed: 4 }
@@ -12,12 +16,15 @@ interface Exports {
   atlas_free_f32(p: number, n: number): void
   atlas_alloc_u32(n: number): number
   atlas_free_u32(p: number, n: number): void
+  atlas_alloc_f64(n: number): number
+  atlas_free_f64(p: number, n: number): void
   atlas_isa(): number
   atlas_set_isa(c: number): number
   atlas_resample(n: number, t: number, v: number, r: number, out: number): number
   atlas_distances(r: number, q: number, q0: number, q1: number, qn: number, n: number, rows: number, t0: number, t1: number, noise: number, s: number, mo: number, scaled: number, out: number): number
   atlas_frechet(r: number, q: number, q0: number, q1: number, qn: number, n: number, rows: number, t0: number, t1: number, noise: number, s: number, mo: number, scaled: number, ts: number, out: number): number
   atlas_top_k(n: number, d: number, k: number, ex: number, nex: number, outRows: number, outDist: number): number
+  atlas_cp_detect_batch(ys: number, nSeries: number, n: number, pen: number, floor: number, out: number, counts: number): number
 }
 
 const CODES: Record<number, string> = {
@@ -28,9 +35,12 @@ const CODES: Record<number, string> = {
   5: 'the knot times are not finite and strictly increasing',
   6: 'time_scale is not a finite number above 0',
   7: 'the instruction set is unknown or not in this module',
-  8: 'too many candidates',
+  8: 'too many candidates, or a change-point batch too large',
   9: 'a null or misaligned pointer',
+  10: 'the penalty is neither MBIC nor BIC',
+  11: 'the noise floor is not a finite number of at least 0',
 }
+const ABI = 2
 export class KernelError extends Error {}
 const check = (rc: number, what: string) => {
   if (rc !== 0) throw new KernelError(`${what}: atlas-core returned ${rc} (${CODES[rc] ?? 'unknown code'})`)
@@ -75,7 +85,7 @@ export class AtlasCore {
   static fromModule(mod: WebAssembly.Module, isa: Isa): AtlasCore {
     if (!(mod instanceof WebAssembly.Module)) throw new Error('atlas-core: not a compiled WebAssembly module')
     const x = new WebAssembly.Instance(mod, {}).exports as unknown as Exports
-    if (x.atlas_abi_version() !== 1) throw new Error(`atlas-core ABI ${x.atlas_abi_version()}, expected 1`)
+    if (x.atlas_abi_version() !== ABI) throw new WasmRefused(`The atlas-core module was refused: atlas-core ABI ${x.atlas_abi_version()}, expected ${ABI}.`)
     return new AtlasCore(x, isa, mod)
   }
 
@@ -160,4 +170,109 @@ export class AtlasCore {
     if (found < 0) check(-found, 'atlas_top_k')
     return { rows, dist, found }
   }
+
+  /** change points of nSeries series of n values each (ys, row-major); pen 0 = MBIC, 1 = BIC. counts is the number of
+   *  changes of each series, out their (at, from, to) triples in series order. */
+  detectChanges(ys: Float64Array, nSeries: number, n: number, pen: number, floor: number): { counts: Uint32Array; out: Uint32Array } {
+    const cells = nSeries * n
+    if (ys.length !== cells) throw new Error(`atlas-core: ${ys.length} values are not ${nSeries} series of ${n}`)
+    let py = 0
+    let po = 0
+    let pc = 0
+    try {
+      if (cells) {
+        py = this.x.atlas_alloc_f64(cells)
+        po = this.x.atlas_alloc_u32(3 * cells)
+      }
+      if (nSeries) pc = this.x.atlas_alloc_u32(nSeries)
+      new Float64Array(this.x.memory.buffer, py, cells).set(ys)
+      const total = this.x.atlas_cp_detect_batch(py, nSeries, n, pen, floor, po, pc)
+      if (total < 0) check(-total, 'atlas_cp_detect_batch')
+      const m = this.x.memory.buffer
+      return { counts: new Uint32Array(m, pc, nSeries).slice(), out: new Uint32Array(m, po, 3 * total).slice() }
+    } finally {
+      // a pointer of 0 (no buffer) is left alone by the free exports
+      this.x.atlas_free_f64(py, cells)
+      this.x.atlas_free_u32(po, 3 * cells)
+      this.x.atlas_free_u32(pc, nSeries)
+    }
+  }
+}
+
+function rng(seed: number) {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+/** true when the module's current kernels give the same bits as its scalar kernels on seeded invented rows, and the
+ *  same change points on seeded invented series */
+export function selfCheck(core: AtlasCore, code: number): boolean {
+  const r = rng(7)
+  const R = 64
+  const n = 97
+  const rows = Float32Array.from({ length: n * R }, () => r() * 4 - 2)
+  const t0 = Float32Array.from({ length: n }, () => r() * 10)
+  const t1 = Float32Array.from(t0, (x) => x + 5 + r() * 100)
+  const noise = Float32Array.from({ length: n }, () => (r() < 0.2 ? NaN : 0.05 + r()))
+  const c = { r: R, n, rows, t0, t1, noise }
+  const q = { row: rows.subarray(0, R), t0: t0[0], t1: t1[0], noise: noise[0] }
+  // change points: 12 series of 80 values, each with three steps and noise
+  const nSeries = 12
+  const len = 80
+  const ys = Float64Array.from({ length: nSeries * len }, (_, i) => Math.floor((i % len) / 20) * (1 + Math.floor(i / len) / 4) + r() - 0.5)
+  const run = () => {
+    const d = [core.distances(q, c, 32, 0.5, true), core.distances(q, c, 32, 0.5, false), core.distances(q, c, 32, 0.5, true, 7.5)]
+    const cp = [0, 1].map((pen) => core.detectChanges(ys, nSeries, len, pen, 0.1))
+    return [...d.map((x) => new Uint32Array(x.buffer)), ...cp.flatMap((x) => [x.counts, x.out])]
+  }
+  core.setIsa(code)
+  const a = run()
+  core.setIsa(0)
+  const b = run()
+  core.setIsa(code)
+  return a.every((x, i) => x.length === b[i].length && x.every((v, j) => v === b[i][j]))
+}
+
+export interface Loaded {
+  core: AtlasCore
+  isa: Isa
+  /** the instruction set the kernels run on (the self-check may have lowered it) */
+  isaCode: number
+  notes: string[]
+}
+
+async function load(): Promise<Loaded> {
+  const notes: string[] = []
+  let isa = bestIsa()
+  const bytes = await wasmBytes(`atlas/atlas-core-${isa}.wasm`)
+  const core = await AtlasCore.create(bytes, isa)
+  let code = core.isaCode
+  if (isa === 'relaxed' && !selfCheck(core, 4)) {
+    core.setIsa(3)
+    code = 3
+    notes.push('Relaxed SIMD validates here but its results differed from the scalar kernels on the self-check, so the simd128 kernels run instead.')
+  } else if (isa === 'relaxed') notes.push('Relaxed SIMD validated and gave the same bits as the scalar kernels on the self-check.')
+  if (isa === 'simd128' && !selfCheck(core, 3)) {
+    core.setIsa(0)
+    code = 0
+    isa = 'scalar'
+    notes.push('SIMD results differed from the scalar kernels on the self-check, so the scalar kernels run instead.')
+  }
+  return { core, isa, isaCode: code, notes }
+}
+
+let loaded: Promise<Loaded> | null = null
+
+/** The page's one atlas-core instance, loaded on first use and shared by everything that calls the kernels; a failed
+ *  load is tried again on the next call. */
+export function atlasCore(): Promise<Loaded> {
+  if (!loaded) {
+    loaded = load()
+    loaded.catch(() => (loaded = null))
+  }
+  return loaded
 }
