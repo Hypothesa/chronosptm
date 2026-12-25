@@ -1,57 +1,73 @@
 # Explore the model, and a leaner atlas: design
 
-Date: 2026-12-25. Status: for review. Plan: `docs/superpowers/plans/2026-12-25-explore-the-model.md`.
-Mockups the user approved: v2 zip (`explorer.html`, screens 01–16), with the choices below.
+Date: 2026-12-25. Status: amended by the user's steer (v3 and v4 mockups), for final review.
+Plan: `docs/superpowers/plans/2026-12-25-explore-the-model.md`.
+Mockups the user approved:
+- v2 (`docs/superpowers/mockups/2026-12-25-explore-the-model-v2.html`): look, tonal buttons, curve cards, transport.
+- v3 (`2026-12-25-explore-the-model-v3.html`, screens 01–13): three pages, the map of what moves and what goes.
+- v4 (`2026-12-25-explore-the-model-v4.html`, screens 14–18): network band, Experiments, top k, Zen mode.
+Where v2 and v3 disagree with this text or with v4, this text and v4 win.
 
 ## Why
 
 The atlas shows what the PhosKinTime ecosystem computed, but a visitor cannot move the fitted model. The user wants
 the fitted model of a run to become something to play with: every parameter and every PhosKinTime experiment as a
-knob, the network reacting visibly, and the time course played fast or slow. The atlas must also be faster, and
-anything the ecosystem's viewers (phoskintime-vis, kinopt-vis, tfopt-vis) already do must not be done a second time
-by the atlas's own code.
+knob, the network reacting visibly, the time course played fast or slow. The atlas must also be lean: three pages,
+and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 
 ## What the user decided
 
-- Light mode: the **Slate** scheme. Dark mode: the **Midnight** scheme. **Tonal** buttons, in each scheme's palette.
-- Network style by default: **Cascade**. The visitor can switch to SBGN or Living.
-- The network panel (left) is **open by default** and folds to a rail. The knobs panel (right: Experiments,
-  Parameters, Changes) **can be hidden** too.
-- Knobs: all parameters, plus the experiments PhosKinTime already defines. Moving one shows a real change in the
-  network, and the time course plays fast or slow.
+- **Three pages: Home, Study and Model.** "Model" is what the code calls a run. Opening a model opens the Explorer.
+  Everything else on today's site moves into the Explorer (or Home and Study), or goes. The v3 map (screen 01) is
+  the plan, including its "confirm" and "proposed" rows.
+- **KinOpt and TFOpt companion bundles go**, with every panel that shows them: the vis tools already do.
+- Light mode **Slate**, dark mode **Midnight**, **tonal** buttons. Home (Slate) with search, and the Study page, as in
+  v3.
+- **No phone support.**
+- **Network styles: Cascade (default) and SBGN.** Living is removed. Dark mode keeps both layouts and changes only
+  their colours.
+- **The network is a full-width band on top**, above the curves, **closed by default** to one thin bar.
+- The Experiments tab uses **the same layout as the Parameters tab**.
+- The connection from an entity to its edges (edge hover card with evidence) stays as in v3.
+- **Zen mode**: a button left of Model card. It removes the time bar, the network band and the curves panel, keeps
+  the right panel (Experiments, Parameters, Changes), and shows the user's orbital network viewer (livegraph). It must
+  be easy to read what it shows.
+- **Similar curves stay as a "top k" option in the Explorer** (k chosen by the visitor), never in Zen mode.
+- **The SQL page and DuckDB-WASM go.** They are archived for the user in
+  `~/Documents/chronosptm-archives/atlas-sql-duckdb-2026-12-25.zip` (done).
+- **Change points**: when ticked, every curve on a plot gets marks: as fitted, your change and measured.
 - The model engine is sbmlsim-core (wasm, SIMD) until phoskintime-core has these functions.
-- A tickbox shows **where the dynamics change**, computed by PhosKinTime's Rust `cpdust`, optimised further for wasm,
-  wasm SIMD and AVX2.
-- The PEtab problem and the fitted SBML are not drawn by the atlas: buttons open them in **sbml4humans.de** and
-  **petab.de**.
-- The atlas components whose job phoskintime-vis, kinopt-vis or tfopt-vis already do go away.
-- All of the audit's speed and repeat findings get fixed.
+- The PEtab problem and the fitted SBML are not drawn by the atlas: buttons open them in sbml4humans.de and petab.de.
 
 ## Goals
 
-1. An "Explore the model" page for each public PhosKinTime run, matching mockup v2 with the choices above.
-2. The atlas draws the ecosystem viewers' own panels instead of its own copies of them.
-3. A faster first visit and faster pages: hash once, smaller main chunk, no main-thread Parquet, no repeated work.
-4. Each run's fitted SBML and PEtab problem are published as separate snapshot files, linked to sbml4humans and petab.de.
+1. Home, Study and Model (the Explorer) for each public PhosKinTime run, matching v3 and v4.
+2. Zen mode: the orbital network, with σ in Flow.
+3. Nothing the vis tools already show, no SQL, no phone layouts; every file no route reaches is deleted.
+4. Each run's fitted SBML and PEtab problem are published as snapshot files, linked to sbml4humans and petab.de
+   (done, part D).
 
 ## Non-goals
 
 - No refitting, no new model, no parameter estimation in the browser.
 - No change to any other repository. phoskintime-core is not used: it has no release and no wasm harness yet.
 - No AVX2 in the browser. Browsers have 128-bit wasm SIMD only. AVX2 runs natively, in atlas-build.
+- No phone or tablet layout.
 
 ## Anti-goals (failure even if it works)
 
 - A simulated curve that can be read as a measured or stored model value. Every simulated value is named
   "simulated by the atlas" in words; colour and dash only repeat the words.
-- A knob that silently does nothing. If the engine cannot reproduce the run's own stored trajectories (parity check
-  below), the page says so and offers no knobs for that run.
+- A knob that silently does nothing. If the engine cannot reproduce the run's stored trajectories, the page says so and
+  offers no knobs for that run.
 - Clutter coming back: no caption under the network, no number on every node, no paragraph in a knob panel.
+- A σ that looks like a measured heat or a true dissipation. It is always "σ, opposite reactions paired (computed by
+  the atlas)".
 
 ## Constraints (the atlas's ground rules, unchanged)
 
-- Everything happens in chronosptm. Copied code keeps its notice and is listed with origin, tag and commit
-  (`atlas/web/COPIED.md`, written by `npm run copied`; Rust files in `THIRD_PARTY.md`).
+- Everything happens in chronosptm. Copied code keeps its notice and is listed with origin, version and commit or
+  hash (`atlas/web/COPIED.md`, written by `npm run copied`; Rust files in `THIRD_PARTY.md`).
 - Measured, derived (ptmcurve), model and computed-by-the-atlas values are never mixed, and each is named in words.
   Null is missing, never zero. Nothing is imputed.
 - Never invent an accession, citation, licence, unit, version or number. Every value traces to a snapshot file with a
@@ -64,197 +80,259 @@ by the atlas's own code.
 ### Engine
 
 - **(a) The atlas drives sbmlsim-core directly** from its own Svelte page: models compiled at build time, simulated
-  in sbmlsim-core's worker pool, the network and curves drawn by the atlas. **Picked (my call).** Only this way can
-  every parameter be a knob (sbmlsim-web grids one knob per request). The Cascade, SBGN and Living drawings can
-  react frame by frame, and the page wears Slate and Midnight.
-- (b) Embed sbmlsim-web panels or apps from a panel bundle exported per run by PhosKinTime's Python
-  (`phoskintime export webapp`). Rejected:
-  - only the knobs that export declares;
-  - its own look inside a shadow DOM;
-  - a Python export step per run that the atlas does not run.
-- (c) A hybrid: sbmlsim-web for knobs, the atlas's own network. Rejected: two state models for one page, and the
-  same limit on knobs as (b).
+  in sbmlsim-core's worker pool, the network and curves drawn by the atlas. **Picked (my call), built (F1).** Only
+  this way can every parameter be a knob, and only this way does the engine give every reaction's rate, which σ needs.
+- (b) Embed sbmlsim-web panels from a per-run export by PhosKinTime's Python. Rejected: only the knobs that export
+  declares, its own look in a shadow DOM, and a Python step per run that the atlas does not run.
+- (c) A hybrid. Rejected: two state models for one page, and the same knob limit as (b).
 
 ### Change points
 
 - **Port `cpdust` into atlas-core** (BSD-3-Clause, PhosKinTime v0.8.0, `rust/cpdust/src/lib.rs`, commit
-  `f3d3b703861f46f7957bc25707e2e04d6d12c621`). Add SIMD lanes for the candidate loops, in the same scalar, AVX2,
-  NEON, simd128 and relaxed builds atlas-core already ships, bit for bit. **Picked.**
-- Load PhosKinTime's prebuilt `cpdust.wasm` unchanged. Rejected: it is scalar only, so it gives no SIMD and no AVX2.
+  `64c8f8664c6968a1486483a719035a92fdac0126`; the tag object is `f3d3b703…`). SIMD lanes in the scalar, AVX2, NEON,
+  simd128 and relaxed builds, bit for bit. **Picked, built (part E).**
 
 ### Network layout
 
-- **Layered layout in TypeScript.** Runs have tens of species: a barycentric layered layout takes well under a
-  millisecond, so wasm would add a module and gain nothing. Animation writes SVG attributes in place, at most
-  30 frames a second. **Picked (my call).**
-- PhosKinTime's SBGN-ML writer. Rejected: it is Python, it is not run at gather time, and the run bundle stores the
-  network by reference only.
+- **Layered layout in TypeScript**, SVG, attributes written in place, at most 30 frames a second. **Picked.**
+  Cascade lanes run left to right, which suits the full-width band.
 
-### "All Svelte, Vite stuff" (my reading, to confirm)
+### Zen mode's orbital network
 
-What goes: the atlas's own Svelte components whose job a vis package already does (list below). Svelte 5 and Vite
-stay as the build. The vis packages are Svelte 5 components built with Vite, and the atlas draws their panels.
+- **(a) Vendor the user's livegraph viewer** (1.0.0, MIT, © 2026 Aditya Mishra), patched for the three-layer node and
+  σ. **Picked (the user's code, the user's choice).** It has no dependencies and draws on a 2D canvas.
+- (b) Write an orbital view from scratch. Rejected: the user asked for their code.
+
+### σ when a pair is one-way (user's choice among six)
+
+- **(C) Exact σ where finite, a guaranteed lower bound where a side is zero. Picked by the user.**
+- Rejected: leave the term out; a floor under every flux (an invented number); draw flux and force apart; cap the
+  drawing only; a structural rule by experiment.
 
 ## The design
 
 ### Look
 
-- **Tokens:**
-  - Slate (light): bg `#eef1f5`, surface `#ffffff`, surface-2 `#f3f5f8`, border `#dfe4ea`, border-strong `#c3cbd5`,
-    ink `#0f172a`, ink-2 `#3d4a5c`, ink-3 `#606f86`, accent `#0f766e`, accent-ink `#ffffff`,
-    accent-soft `#dcf2ef`, change `#be185d`, change-soft `#fbe2ee`, up `#b45309`, down `#1d4ed8`,
-    net-bg `#ffffff`, glyph `#1e293b`, level-1 `#14b8a6`, level-2 `#99e6dc`, ring `#0d9488`,
-    halo-up `#f2a541`, halo-down `#6ea8fe`, grid `#edf1f5`.
-  - Midnight (dark): bg `#0b0f1a`, surface `#121829`, surface-2 `#182036`, border `#232c45`,
-    border-strong `#33405f`, ink `#e7eaf6`, ink-2 `#b4bcd3`, ink-3 `#8e97b2`, accent `#9d99ff`,
-    accent-ink `#12113a`, accent-soft `#25264d`, change `#ff9e57`, change-soft `#3d2a1c`, up `#ffb45c`,
-    down `#6cc4ff`, net-bg `#080b14`, glyph `#c9d1e8`, level-1 `#7f7bff`, level-2 `#5ad1ff`, ring `#5ad1ff`,
-    halo-up `#ff9a3c`, halo-down `#3cb4ff`, grid `#1a2236`.
-- **Where they live:** the tokens override the vendored `--pkv-*` tokens in `atlas/web/src/atlas.css`, so the
-  vendored panels follow. The vendored `app.css` stays an unchanged copy. Text pairs meet WCAG AA (4.5:1), checked
-  by a test.
-- **Theme choice:** the first visit follows `prefers-color-scheme`; the toggle that exists today persists the choice.
-- **Tonal buttons** (mockup v2, family "tonal"):
-  - buttons: no border, accent-soft fill, accent text, radius 10 px;
-  - the primary button is filled with the accent;
-  - segmented controls: a sunken track with a raised selected chip;
-  - tabs: a soft pill.
+- **Tokens:** as built in part A (Slate and Midnight, see `atlas/web/src/atlas.css`): accent, change, up, down, net-bg,
+  glyph, level-1, level-2, ring, halo-up, halo-down and grid, in both schemes.
+- The tokens override the vendored `--pkv-*` tokens, so the vendored plot helpers follow. Text pairs meet WCAG AA,
+  checked by a test.
+- **Theme choice:** the first visit follows `prefers-color-scheme`; the toggle persists the choice.
+- **Tonal buttons:** no border, accent-soft fill, accent text, radius 10 px; the primary button filled with the accent;
+  segmented controls as a sunken track with a raised chip; tabs as a soft pill.
+- **Desktop only.** The layout is built for 1024 px and wider. Narrower windows scroll sideways and show one line:
+  "Made for screens 1024 px and wider." No `@media` rules for small screens, no bottom sheet.
 
-### Explore the model page (`#/explore/<run_id>`)
+### Pages and routes
 
-- **Layout** (screens 01, 03, 06 of v2), five areas:
-  - header: breadcrumb, title, one provenance line, buttons sbml4humans, petab.de, Share, Export;
-  - network panel on the left: 540 px, open by default, folds to a 48 px rail that shows the count of changes;
-  - curves in the centre: 2×2 cards for the chosen entity, chosen | changed | all;
-  - knobs panel on the right: 330 px, tabs Experiments | Parameters | Changes; a button hides it to a rail;
-  - transport at the bottom: play, loop, time readout, scrubber with measured-time ticks, speed, linear or log time,
-    engine status.
-- **Phone:** the network on top, one curve card, the knobs in a bottom sheet, the transport fixed at the bottom
-  (screen 16).
-- **Network styles:**
-  - Cascade (default): lanes Kinases | Phosphosites | TF activity | mRNA | Protein, each node a sparkline of
-    "as fitted" (solid) and "your change" (dashed), with the playhead;
-  - SBGN: Activity Flow glyphs;
-  - Living: the dark map.
-- **What a node shows:**
-  - a changed node gets a halo and a ▲ or ▼, never a number;
-  - numbers appear only in the hover card (as fitted, your change, measured nearest in time) and in the curve cards.
-- **URL state:** `style`, `net=open|closed`, `knobs=open|closed`, `t`, `cp=1`, `entity`, and the changes encoded as
-  `x=<list>`. Copy link and Share reproduce the view exactly.
+| route | page |
+|---|---|
+| `#/` | Home |
+| `#/study/<key>` | Study |
+| `#/model/<run_id>` | Model, which is the Explorer |
 
-### Engine and model files
+- A top bar on every page: the atlas name, search, theme toggle. No sidebar of pages.
+- **Old links keep working** (the Zenodo release and the docs carry them):
+  - `#/run/<id>` → `#/model/<id>`;
+  - `#/protein/<acc>`, `#/site/<id>`, `#/tf/<id>` → the Explorer of a model that fits that entity, with it chosen
+    (the same rule as Home search);
+  - every other old route (`network`, `files`, `sql`, `source`, `similar`, `about`, unknown) → Home with one line:
+    "That page moved into the Explorer." (or "…into Home's Data sources." for `about`).
 
-- **Published per run:** the gather step copies the run's `provenance/model/model.xml` and its `petab/v1` and
-  `petab/v2` folders out of the `.pkt.zip` into `runs/<run_id>/`, under the same licence gate as the run.
-- **The engine model:** the gather step writes `runs/<run_id>/engine/`:
-  - `lifted.xml`: the fitted SBML with the experiment parameters added. Each default leaves the model unchanged.
-  - `model.wasm` and `model.json`: compiled with sbmlsim-core's compiler in Node at build time, so the browser never
-    downloads the 10 MB compiler.
-  - `knobs.json`: what the page offers.
-  - `parity.json`: the engine's fitted trajectories against the bundle's `tables/trajectories.parquet`.
-- **Parity rule:** a run reproduces when every compared point has `|sim − stored| ≤ 100 · (atol + rtol · |stored|)`,
-  with atol and rtol from the run's `config_resolved.yaml`. A run that does not reproduce gets no knobs, and the
-  page says why.
-- **In the browser:** sbmlsim-core 0.106.0 (MIT; engine.wasm and mathlib.wasm need wasm fixed-width SIMD). Its pool
-  runs in Web Workers; each knob change is one `simulatePrepared` call over 0 … t_end. The probe on the reference
-  fixture: compile 66 ms, first simulation 21 ms, then 1.6 ms each.
-- **Playback:** reads frames from the stored result and never simulates per frame.
+### Home
+
+- Search: studies, models and entities. Choosing an entity opens the Explorer of a model that fits it, at that entity.
+  The model is the study's best by distance to measured; if several studies fit, the first in the study order.
+- What the snapshot holds (counts), the studies, "Cite this snapshot" (from `citing.md`), and a footer with data
+  sources and licences.
+- **Data sources drawer:** sources, licences, and "left out, and why" (what About showed).
+
+### Study
+
+- Citation, licence and design; its models, each with "Explore the model"; the entities measured; the files.
+- **Data sources drawer:** provenance and the ChronosForge record.
+
+### Model (the Explorer, `#/model/<run_id>`)
+
+- **Header:** breadcrumb (Home › study › model), title, **Model switcher** ("Model 1 of 3 ▾": the study's other
+  models with their distance to measured), one provenance line. Buttons, right, in this order: **Zen mode**,
+  **Model card**, sbml4humans, petab.de, Share, Export.
+- **Network band**, top, full width of the area left of the knobs panel:
+  - closed (default): one thin bar `▸ Network · Cascade | SBGN`, with the count of changes;
+  - open: about 320 px tall. Cascade lanes Kinases | Sites | TF activity | mRNA | Protein, left to right, compact node
+    tiles (sparkline of "as fitted" solid and "your change" dashed, with the playhead); a lane with many nodes scrolls
+    inside the band. SBGN: Activity Flow glyphs.
+  - a changed node gets a halo and a ▲ or ▼, never a number. Numbers appear only in the hover card (as fitted, your
+    change, measured nearest in time) and in the curve cards.
+  - an edge hover card: weight, and evidence with source, licence and reference.
+- **Curves**, below the band: the entity strip (name, kind, accession, picker), chosen | changed | all, 2×2 cards
+  (measured, as fitted, your change; the derived (ptmcurve) curve behind a chip), a distance chip per card, the
+  "Show where the dynamics change" tickbox, and **Similar: off | top k**.
+- **Knobs panel**, right, 330 px, hideable to a rail: Experiments | Parameters | Changes.
+- **Transport**, bottom: play, loop, time readout, scrubber with measured-time ticks, speed, linear or log time, engine
+  status, Data sources.
+- **Model card drawer** (what the Run page was): fit, provenance, files with downloads and sha256, and how the model
+  was checked (parity).
+- **Data sources drawer** for this model.
+- **Unavailable:** a model the engine could not reproduce shows its stored curves, the reason in one sentence, and no
+  knobs.
+- **URL state:** `style`, `net=open|closed` (default closed), `knobs=open|closed`, `t`, `cp=1`, `entity`,
+  `sim=k[:pool]`, `zen=1`, and the changes as `x=<list>`. Copy link and Share reproduce the view exactly.
 
 ### Knobs
 
-- **Experiments**, as PhosKinTime defines them (`docs/Documentation/experiments.md` at v0.8.0):
-  - inhibit a kinase (fraction, optional window t_on … t_off);
-  - knock out a kinase;
-  - knock down a gene (fraction);
-  - remove a TF → gene or kinase → site interaction;
-  - withdraw a stimulus (pulse: t_off, tau);
-  - dose response (0, 25, 50, 75, 100 % of one experiment, drawn as a fan);
-  - preset D5 (every kinase inhibited to 50 %, every gene's transcription halved).
-- **How an experiment becomes a model change:** each maps to values of the lifted parameters (plan, task F2). Edge
-  weights and time windows are baked into the fitted SBML's assignment rules, so the build lifts them into
-  parameters whose defaults reproduce the fit.
+- **Experiments**, as PhosKinTime defines them (`docs/Documentation/experiments.md` at v0.8.0), in the Parameters
+  layout:
+  - a filter box on top; foldable groups with a count; groups with more than 8 rows start folded;
+  - every target is its own row, with its own slider or toggle, ◆ marking "no change" (the model as fitted), and a
+    status in words ("no change", "80 %", "removed", "kept");
+  - groups: Inhibit a kinase (fraction 0–100 %), Knock out a kinase (toggle), Knock down a gene (fraction), Remove an
+    interaction (toggle per TF → gene or kinase → site edge), Withdraw a stimulus (two sliders: at t_off, over τ),
+    Preset D5 (one row with Apply: every kinase inhibited to 50 %, every gene's transcription halved);
+  - a row's `⋯` opens its options: the time window t_on … t_off for an inhibition, and Dose response (that row at 0,
+    25, 50, 75 and 100 %, drawn as a fan; the five runs go one after another, because a newer simulation aborts an
+    older one);
+  - no "Add an experiment" menu.
+- **How an experiment becomes a model change:** each maps to values of the lifted parameters (built in F2).
 - **Parameters:** every row of the run's `tables/parameters.parquet`, grouped by layer. Each slider shows the bounds,
-  the fitted value ◆, the profile band, and the status in words (at bound, not resolved, fixed). Values are clamped
-  to the bounds.
-- **Changes:** the list of what was changed, with reset one, reset all, and copy link. "Distance to the measured
-  data" is the RSS at the measured times, as fitted and with your change, computed by the atlas with the existing
-  `compute/residuals.ts` rules.
+  the fitted value ◆, the profile band, and the status in words (at bound, not resolved, fixed). Values are clamped to
+  the bounds.
+- **Changes:** the list of what was changed, with reset one, reset all, and copy link. "Distance to the measured data"
+  is the RSS at the measured times, as fitted and with your change, per entity and in total, computed by the atlas
+  with the `compute/residuals.ts` rules.
 
 ### Change points
 
-- **The tickbox:** "Show where the dynamics change", in the curves header and the network toolbar.
-- **The detector:** PhosKinTime's own. Gaussian mean changes, MBIC penalty, DUST pruning, noise floor 0.10 of the
-  range, ramps merged.
-- **Where it runs:**
-  - in the browser, on the curves as drawn: as fitted and with your change;
-  - natively (AVX2 or NEON) in `atlas-build precompute`, for the stored trajectories.
-- **The marks:**
-  - a short dashed rule on each curve card, labelled in its legend "change point (computed by the atlas, cpdust)";
-  - a tick on each Cascade sparkline;
-  - marks on the scrubber.
-- **Optimisation:**
-  - the per-t candidate loops of `op`, `pelt` and `dust` become lane loops over a structure-of-arrays candidate buffer
-    (f64x2 on wasm, f64x4 on AVX2, f64x2 on NEON);
-  - the MBIC log-length term comes from a table;
-  - one batch call per page update.
-  - Results equal the scalar port bit for bit: no FMA, and ties go to the lowest index.
+- **The tickbox:** "Show where the dynamics change", in the curves header and on the network bar.
+- **The detector:** PhosKinTime's own (Gaussian mean changes, MBIC, DUST pruning, noise floor 0.10 of the range, ramps
+  merged).
+- **Every curve on a plot gets marks:**
+  - as fitted and your change: `detectBatch` in the browser on the simulated grid;
+  - measured: `detectBatch` on the stored measured values at the measured times, each finite run on its own; a run of
+    fewer than 3 points gets no marks; nothing is imputed;
+  - each mark takes its curve's line style; the hover names the curve ("measured: changes between t = 30 and 60");
+    the legend reads "<curve> — change point (computed by the atlas, cpdust)".
+- Ticks on each Cascade sparkline and marks on the scrubber.
+- **Fallback:** when the engine is Unavailable, the precomputed `engine/changepoints.json` (stored trajectories) is
+  used for the model marks.
+- Not in Zen mode.
 
-### What goes because a vis package already does it
+### Similar: top k
 
-| atlas component | replaced by |
-|---|---|
-| `sections/KinoptSection`, `plots/KinoptPlot`, `plots/RemovalPlot`, `compute/additivity.ts` | kinopt-vis v0.12.0 panels (`fit-site`, `ko-site`, `act-site-detail`, `w-alpha-site`) on site and kinase pages; the full registry and its What-if on the Run page |
-| `sections/TfoptSection` | tfopt-vis v0.3.0 panels (`fit/Target`, `weights/AlphaTarget`, `control/KoTarget`); the full registry and What-if on the Run page |
-| `sections/RivalsSection`, `compute/params.ts` | phoskintime-vis `ui/Compare` (vendored already, unused today) for any two runs of a study |
-| `sections/MissesSection`, `plots/ResidualPlot` | phoskintime-vis residual and goodness-of-fit panels on the Run page |
-| `sections/ModelSection`, `plots/ModelPlot` | `plots/OverlayPlot` (measured with every run), which already shows the same lines |
-| gather's `runs/kinopt_contributions.parquet`, `runs/tfopt_weights.parquet`, `runs/tfopt_contributions.parquet` | `runs/companions.parquet`, an index from atlas entity to the companion bundle and the vis selection |
-| vendored but unused: `model/provenance.ts`, `ui/CommandPalette.svelte`, `ui/RunHeader.svelte` | deleted |
+- In the curves header: `Similar: off | top k`, `k ◀ 5 ▶` (1 to 20, default 5), `pool: measured | model | both`.
+- **The query** is each curve card's curve: "your change" when there is one, searched live with atlas-core's kernels;
+  otherwise the stored curve, answered from `similarity/` (the precomputed index holds 20 per curve).
+- **The rules** are the existing ones (`docs/atlas/index.md` "Similar curves", `atlas/FORMAT.md`): same value type,
+  minutes, the range both cover, distance in noise units where both noises are known and "unscaled" otherwise; flat
+  curves left out and counted; "similar" means this readout cannot tell them apart.
+- **In the cards:** the k matches as thin grey lines; a hover names entity, study, distance and range compared;
+  clicking a match opens that model's Explorer at that entity.
+- **In the network band:** nodes of matches that belong to this model stay bright, the rest dim.
+- Never in Zen mode.
 
-These stay, because no vis package does their job:
-- `NetworkGraph`: the ptmweave neighbourhood;
-- `MeasuredPlot`;
-- `SourcePlot`, which absorbs `DerivedPlot`;
-- `SimilarOverlay`, `OverlayPlot`, `RegulatorsTable`, `Table`, `AtlasPanel`.
+### Zen mode
 
-### Speed and repeats (from the audit)
+- **Entering:** the Zen mode button (left of Model card), or `zen=1` in the URL. **Exit Zen** returns to the view as it
+  was.
+- **What stays:** a slim header (title, Exit Zen) and the knobs panel (Experiments | Parameters | Changes), in the
+  site's theme.
+- **What goes:** the transport, the network band and the curves panel, completely.
+- **The orbital network** fills the rest, **always dark** (also in Slate). It is livegraph's viewer, vendored in
+  `atlas/web/src/vendor/livegraph/` and loaded as its own chunk only when Zen opens.
+- **Groups:** Kinases, Sites, TF activity, mRNA, Protein (species kinds kinase, site, tf, mrna, protein from
+  `engine/knobs.json`). **Links:** the model's edges (`kinase-site`, `tf-gene`, and mRNA → protein), signed by the
+  edge value's sign (1 activates, −1 inhibits).
+- **A node has three layers:**
+  - thin solid ring: **as fitted**;
+  - fill: **your change** (simulated by the atlas); equal to the ring when nothing is changed;
+  - dashed ring: **measured**, a straight line between samples, only between the first and last measurement.
+  - Scale: each node against its own as-fitted peak; ring and fill on the same scale; a fill above the fit grows past
+    its ring, capped at 1.5×. A null value draws no fill and the card says "no value".
+- **Legend, short:** `ring: as fitted · fill: your change · dashed: measured`, the groups, and the link signs.
+- **Time:** livegraph's own slim time bar inside the canvas; it plays by itself, Space pauses.
+- **Orbit | Flow**, livegraph's own switch. Orbit as livegraph draws it. Flow is below.
+- Similar, change points and the curve cards are not part of Zen mode.
 
-- **Hashing:**
-  - each file is hashed once, on the page;
-  - the service worker caches bytes without re-hashing;
-  - OPFS is content-addressed by sha256 and not re-hashed on read;
-  - Cache Storage is dropped as a second copy.
-- **Main chunk:** it no longer pulls the AJV validators or `tables.ts`; they load with the Run page.
-- **Precache:** only the atlas-core and ptmcurve variants the page validated. DuckDB loads on the SQL page only. The
-  dead page-side `precacheShell` is removed.
-- **Workers:** Parquet decodes in a worker.
-- **Repeated work:**
-  - `Companion.open` caches per file;
-  - SimilarSection reads only `topk`;
-  - one SIMD detection (`platform/caps.ts`);
-  - Network BFS uses an adjacency map;
-  - search tokens are built once.
-- **UX:**
-  - Table sorts, filters and virtualises past 500 rows;
-  - Run tabs write the URL;
-  - the panel menu closes on an outside click;
-  - mobile `@media` rules;
-  - SQL example queries;
-  - one search UI;
-  - the provenance footer appears once per page;
-  - one "no similarity index" component.
+### Flow: the entropy production rate σ
+
+- **Definition** (Qian and Beard 2005; every citation is checked against its DOI before it reaches the site):
+  σ = Σ over pairs of (J⁺ − J⁻) · ln(J⁺ / J⁻).
+- **Pairs.** Every reaction in the models is one-way (`reversible="false"`), so opposite reactions are paired as each
+  other's reverse:
+  - mRNA: transcription (J⁺) ⇌ mRNA decay (J⁻);
+  - protein: translation (J⁺) ⇌ protein decay (J⁻);
+  - site: phosphorylation (J⁺) ⇌ dephosphorylation (J⁻);
+  - phospho-decay has no opposite: left out, and the legend says "phospho-decay left out".
+- **Fluxes:** the engine's reaction rates (the `rx_*` selections of `model.json`), from the "your change" simulation
+  (equal to as fitted when nothing is changed), on the simulated grid.
+- **Per pair, at each time:**
+  - both sides above the run's solver atol: the exact term;
+  - exactly one side at or below atol (counted as zero): the lower bound 2 (J⁺ − J⁻)² / (J⁺ + J⁻), which follows from
+    ln x ≥ 2(x − 1)/(x + 1); the term is marked "≥";
+  - both sides at or below atol: 0.
+- **Total:** the sum of the terms; shown as "σ ≥ … k_B/min" when any term is a bound, "σ = … k_B/min" otherwise.
+- **Unit:** k_B per the model's time unit, because the model's amounts are dimensionless (`model.json` units). If a
+  model declares other amount units, the unit shown is derived from them; with none declared, "in the model's units".
+- **Label:** "σ, opposite reactions paired (computed by the atlas)". It is a model-based estimate, not the true heat
+  output (that would need ATP hydrolysis free energies the models do not have; listed in `docs/atlas/GAPS.md`).
+- **Drawing:** the dots around each node follow that node's σ term; the heartbeat tempo follows total σ; a small σ(t)
+  line with the readout sits in a corner. A node's card shows as fitted, your change, measured and its σ term ("σ ≥ …
+  (one-way, lower bound)" where it is a bound).
+
+### Engine and model files (built, parts D and F1)
+
+- **Published per run:** `runs/<run_id>/model.xml` and the `petab/v1`, `petab/v2` folders, under the run's licence
+  gate.
+- **The engine model:** `runs/<run_id>/engine/`: `lifted.xml`, `model.wasm`, `model.json`, `knobs.json`,
+  `parity.json`, `changepoints.json`.
+- **Parity rule:** a run reproduces when every compared point has `|sim − stored| ≤ 100 · (atol + rtol · |stored|)`,
+  with atol and rtol from the run's `config_resolved.yaml`.
+- **In the browser:** sbmlsim-core 0.106.0 in Web Workers; each knob change is one `simulatePrepared` call over 0 …
+  t_end; the output grid is 241 points plus every measured time. Playback reads frames from the stored result.
+
+### What goes
+
+| goes | because | what replaces it |
+|---|---|---|
+| Run page | it becomes the Explorer | Model card drawer, Explorer |
+| Protein, Site, Regulator pages | the Explorer shows an entity | curve cards with the entity picker; regulators in the band; edge hover card |
+| Network page | — | the band |
+| Source, Files, About pages | — | Data sources drawers, Model card files, Study files, Home footer |
+| Similar page | — | Similar: top k in the Explorer |
+| SQL page, DuckDB-WASM | the user's choice | archived (done) |
+| KinOpt and TFOpt: `KinoptSection`, `TfoptSection`, `KinoptPlot`, `RemovalPlot`, `compute/additivity.ts`, `data/companion.ts`, gather's `runs/kinopt_contributions.parquet`, `runs/tfopt_weights.parquet`, `runs/tfopt_contributions.parquet`, the `companions` field of `runs.json` | the vis tools show them | nothing |
+| Rivals (`RivalsSection`, `compute/params.ts`) | — | Model switcher |
+| Misses (`MissesSection`, `ResidualPlot`) | — | distance to measured in Changes and on each card |
+| Run page's phoskintime-vis panels (`run/RunPanels.svelte`) | — | curve cards |
+| "Joins that did not hold" list | — | nothing |
+| Living style, phone layouts | the user's choice | nothing |
+
+- **Rule:** every file no route reaches after the change is deleted; a test fails on an unreachable source file. The
+  vendored phoskintime-vis files the remaining code still imports stay (plot helpers, tokens, text metrics).
+- **Stays:** atlas-core (change points and the similarity kernels), atlas-build precompute (similarity index and change
+  points), `compute/residuals.ts`, `run/viewers.ts`.
+
+### Speed (what remains of the audit)
+
+- Each file is hashed once, on the page; the service worker caches bytes without re-hashing; OPFS is content-addressed
+  by sha256; Cache Storage is not a second copy.
+- The main chunk does not pull the AJV validators or `tables.ts`; the Explorer chunk loads them. livegraph loads only
+  with Zen mode.
+- Precache only the atlas-core and ptmcurve variants the page validated.
+- Parquet decodes in a worker.
+- One SIMD detection (`platform/caps.ts`); search tokens built once; one search UI; one Data sources drawer per page;
+  menus close on an outside click.
 
 ### External viewers
 
 - sbml4humans: `https://sbml4humans.de/#/report?url=<encodeURIComponent(absolute model.xml URL)>`.
-- petab.de: `https://petab.de/?url=<encodeURIComponent(absolute problem.yaml URL)>`, using v2 when the run has it,
-  else v1.
-- Both are enabled only when the page is served over https from a host that sends
-  `access-control-allow-origin: *` (GitHub Pages does). Locally they are disabled, with the reason in the tooltip.
+- petab.de: `https://petab.de/?url=<encodeURIComponent(absolute problem.yaml URL)>`, v2 when the run has it, else v1.
+- Enabled only over https from a host that sends `access-control-allow-origin: *` (GitHub Pages does). Locally they
+  are disabled, with the reason in the tooltip.
 
 ## Left to the builder
 
 - Component splits inside each new file.
-- Exact pixel spacing beyond mockup v2.
+- Exact pixel spacing beyond mockups v3 and v4.
 - The order of tasks inside a part, where the interfaces allow it.
 - Wording of empty states, within the rules above.
