@@ -42,32 +42,13 @@ fn isa_of(v: &str) -> Result<Option<Isa>, String> {
     }
 }
 
-/// `[(flag, value)]` from `--flag value --flag=value ...`.
-fn options(args: &[String], flags: &[&str]) -> Result<Vec<(String, String)>, String> {
-    let mut out = Vec::new();
-    let mut it = args.iter();
-    while let Some(a) = it.next() {
-        let flag = a
-            .strip_prefix("--")
-            .ok_or_else(|| format!("unexpected argument {a:?}"))?;
-        let (name, value) = match flag.split_once('=') {
-            Some((n, v)) => (n.to_string(), v.to_string()),
-            None => {
-                let v = it.next().ok_or_else(|| format!("--{flag} needs a value"))?;
-                (flag.to_string(), v.clone())
-            }
-        };
-        if !flags.contains(&name.as_str()) {
-            return Err(format!("unknown option --{name}"));
-        }
-        out.push((name, value));
-    }
-    Ok(out)
-}
+/// `(flag, value)` pairs, in the order given.
+type Flags = Vec<(String, String)>;
 
-/// `(snapshot, [(flag, value)])` from `SNAPSHOT --flag value --flag=value ...`.
-fn split(args: &[String], flags: &[&str]) -> Result<(PathBuf, Vec<(String, String)>), String> {
-    let mut snapshot = None;
+/// `([argument], [(flag, value)])` from `ARGUMENT... --flag value --flag=value ...`, with at most `most` arguments
+/// that are not flags.
+fn arguments(args: &[String], flags: &[&str], most: usize) -> Result<(Vec<String>, Flags), String> {
+    let mut plain = Vec::new();
     let mut out = Vec::new();
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -83,13 +64,20 @@ fn split(args: &[String], flags: &[&str]) -> Result<(PathBuf, Vec<(String, Strin
                 return Err(format!("unknown option --{name}"));
             }
             out.push((name, value));
-        } else if snapshot.is_none() {
-            snapshot = Some(PathBuf::from(a));
+        } else if plain.len() < most {
+            plain.push(a.clone());
         } else {
             return Err(format!("unexpected argument {a:?}"));
         }
     }
-    Ok((snapshot.ok_or("missing SNAPSHOT")?, out))
+    Ok((plain, out))
+}
+
+/// `(snapshot, [(flag, value)])` from `SNAPSHOT --flag value --flag=value ...`.
+fn split(args: &[String], flags: &[&str]) -> Result<(PathBuf, Flags), String> {
+    let (plain, out) = arguments(args, flags, 1)?;
+    let snapshot = plain.into_iter().next().ok_or("missing SNAPSHOT")?;
+    Ok((PathBuf::from(snapshot), out))
 }
 
 fn run(args: &[String]) -> Result<(), String> {
@@ -125,7 +113,7 @@ fn run(args: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("bench") if args.get(1).map(String::as_str) == Some("changepoints") => {
-            let kv = options(&args[2..], &["isa", "series", "lengths", "penalty"])?;
+            let (_, kv) = arguments(&args[2..], &["isa", "series", "lengths", "penalty"], 0)?;
             let mut o = ChangepointOptions::default();
             for (k, v) in kv {
                 match k.as_str() {
