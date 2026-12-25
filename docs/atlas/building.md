@@ -124,6 +124,9 @@ The browser tests run six Playwright projects, `<browser>-isolated` (the server 
 
 - Firefox 159's content process can crash (SIGSEGV) during the accessibility check once a Playwright `expect` has run
   on the page; the accessibility tests therefore open their page with `locator.waitFor` and `waitForFunction`.
+- WebKit, isolated, on a GitHub runner: once (2026-12-25, the merge of 0.1.4), `page.goto` never saw the page's load
+  event and the test timed out; the rerun passed, and 270 repetitions here did not reproduce it. A failed job uploads
+  its traces (`playwright-<browser>`, from `test-results`) to diagnose the next one.
 - WebKit needs libmanette, libbacktrace and libhidapi-hidraw. `npx playwright install --with-deps webkit` installs
   them; without root, `PW_WEBKIT_EXECUTABLE` may name a launcher script that loads them from another folder.
 
