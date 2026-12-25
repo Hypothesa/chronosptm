@@ -367,7 +367,7 @@ def registry_with(inputs: Path, tmp: Path, run_id: str, member: str) -> Path:
 
 
 @pytest.mark.parametrize("member", ["by_reference.pkt/petab/v1/../../x", "/petab/v1/x",
-                                    "by_reference.pkt/petab/v1//etc/x"])
+                                    "by_reference.pkt/petab/v1//etc/x", "/home/someone/x", "C:\\Users\\someone\\x"])
 def test_run_model_files_zip_slip(inputs, tmp_path, member):
     root = Path(next(line.split('"')[1] for line in inputs.read_text().splitlines() if line.startswith("root")))
     copy = registry_with(inputs, tmp_path, "run-open-2", member)
@@ -377,3 +377,6 @@ def test_run_model_files_zip_slip(inputs, tmp_path, member):
     assert not [p for p in tmp_path.rglob("x") if p.is_file()]
     reasons = [j["reason"] for j in atlas(out)["joins"] if j["item"] == "run-open-2"]
     assert len(reasons) == 1 and "'..' or an absolute path" in reasons[0]
+    seal(out)                                   # the refusal stays a recorded reason: it does not block the release
+    assert verify(out) == []
+    assert member not in reasons[0] and "someone" not in (out / "atlas.json").read_text()

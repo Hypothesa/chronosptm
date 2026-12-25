@@ -376,10 +376,11 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
         bundle_path = folder / card["bundle"]["file"]
         check_sha256(bundle_path, card["bundle"]["sha256"], f"bundle of run {run_id}")
         with zipfile.ZipFile(bundle_path) as z:
-            unsafe = sorted(n for n in z.namelist() if _unsafe(n))
+            unsafe = sum(_unsafe(n) for n in z.namelist())
         if unsafe:
-            rec.join_failed("runs", run_id, f"the bundle has a member whose name has '..' or an absolute path: "
-                                            f"{', '.join(unsafe)}")
+            # counted, not quoted: a member name may hold a user name or a local path
+            rec.join_failed("runs", run_id, f"the bundle is refused: {unsafe} of its member names have '..' or an "
+                                            f"absolute path")
             continue
         dst = out / "runs" / run_id
         dst.mkdir(parents=True)
