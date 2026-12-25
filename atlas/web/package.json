@@ -29,6 +29,7 @@
     "fzstd": "0.1.1",
     "hyparquet": "1.33.2",
     "jspdf": "4.2.1",
+    "sbmlsim-core": "0.106.0",
     "svelte": "5.59.2",
     "svelteplot": "0.14.2",
     "svg2pdf.js": "2.9.0"

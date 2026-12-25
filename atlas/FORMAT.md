@@ -50,6 +50,11 @@ runs/                           registered public runs of phoskintime-models
                                 embed limit; otherwise runs.json links the registry's released file
     model.xml                   the fitted SBML: the bundle's provenance/model/model.xml, unchanged
     petab/v1/, petab/v2/        the bundle's PEtab problems, every file unchanged, if it has them
+    engine/                     the model the Explore page simulates (below), when the bundle has a fitted SBML
+      lifted.xml                the fitted SBML with the atlas's experiment parameters (atlas_*) added
+      model.wasm, model.json    lifted.xml compiled by sbmlsim-core 0.106.0, and its model description
+      knobs.json                what the page may set and draw (below)
+      parity.json               how the compiled model reproduces the run's stored trajectories (below)
 forge/releases.json             ChronosForge release records (below)
 search.json                     the search index (below)
 similarity/                     written by atlas-build precompute (below)
@@ -111,7 +116,8 @@ recompute the curve for another length scale. It is present only for sources tha
 `{"runs": [{"run_id", "study_key", "kind": "fitted|unfitted", "card": {<RUN_CARD.json>}, "bundle": {"file", "bytes",
 "sha256", "bundle_schema", "bundle_id", "embedded": true|false, "path": "runs/<run_id>/<file> or null", "url": "… or
 null"}, "model": "runs/<run_id>/model.xml or null", "petab_v1": "runs/<run_id>/petab/v1/problem.yaml or null",
-"petab_v2": "runs/<run_id>/petab/v2/problem.yaml or null", "mechanism": {"file", "sha256", "path"}, "sbml": [{"inside_bundle": "<path>"}], "companions": ["<file>"],
+"petab_v2": "runs/<run_id>/petab/v2/problem.yaml or null", "engine": "runs/<run_id>/engine or null", "mechanism":
+{"file", "sha256", "path"}, "sbml": [{"inside_bundle": "<path>"}], "companions": ["<file>"],
 "licence": {…}, "entities": ["<entity_id>"], "layers": [<bundle manifest layers>], "producer": {…}, "rivals":
 ["<run_id>"], "data_ref": {"records_sha256", "api_version", "n_records", …}}], "note": "…"}`
 
@@ -125,6 +131,83 @@ the run's licence gate; each is null when the bundle does not hold that file. A 
 `..` or an absolute path is refused: the run is left out and listed in `joins`.
 
 `rivals` are the other public runs on the same study key with a different mechanism (a join, not a comparison).
+
+### runs/<run_id>/engine/
+
+Written by `atlas/build/engine.py` for every run whose bundle holds `provenance/model/model.xml`, under the same licence
+gate as `model.xml` (`engine` is null otherwise). The gather compiles with Node.js 26 and the `sbmlsim-core` of
+`atlas/web` (`npm ci` there first; `atlas/web/scripts/compile-model.mjs`). A model that cannot be lifted, compiled or
+simulated, or a machine without Node.js, never fails the gather: `knobs.json` is still written, `model.wasm` and
+`model.json` are not, and `parity.json` has `reproduces: false` and its `reason`. Every file is the same, byte for
+byte, for the same inputs.
+
+`lifted.xml` is the fitted SBML, edited in its XML DOM, with these constant parameters added. At their defaults the
+model is the fitted one:
+
+| parameter | default | what it does |
+|---|---|---|
+| `atlas_inh_<K>` | 0 | every reference to `ck_<K>` becomes `ck_<K> * (1 - atlas_inh_<K> * piecewise(1, time >= atlas_ton_<K> && time < atlas_toff_<K>, 0))`: the fraction of kinase K's activity inhibited |
+| `atlas_ton_<K>`, `atlas_toff_<K>` | 0, 1e300 | the window of that inhibition, in the model's time unit |
+| `atlas_pulse_toff_<K>`, `atlas_pulse_tau_<K>` | 1e300, 0 | the stimulus withdrawn (PhosKinTime's `pulse`): the drive `K_<K>` is its fitted curve before `toff`, then `1 + (K_<K>(toff) - 1) * exp(-(time - toff) / tau)`, back to the unstimulated fold change 1; `tau` <= 0 drops it to 1 at `toff` |
+| `atlas_w_<K>__<S>` | the W entry | the weight of kinase K in the inflow `S_<S>` of site S, in place of the rule's number |
+| `atlas_w_<TF>__<G>` | the TF matrix entry | the weight of TF in the TF input `TFinput_<G>` of gene G, in place of the rule's number |
+
+`<K>`, `<S>`, `<TF>` and `<G>` are the ids of the bundle's `tables/matrix_labels.parquet` as PhosKinTime writes them in
+SBML (every character other than a letter, digit or `_` is `_`). Knockdown sets the fitted `A_<gene>` and knockout the
+fitted `ck_<K>`. Only what the model has is lifted: a kinase without `ck_<K>`, a drive that is not an assignment rule,
+or an edge whose rule has no single `(number) * driver` term equal to the matrix entry gets no parameter, and
+`knobs.json` lists it in `omitted` with the reason.
+
+`knobs.json`:
+
+```json
+{"parameters": [{"id": "c_k[K1]", "sbml_id": "ck_K1", "layer": "kinase|mrna|protein|phospho", "used": true,
+   "label": null, "group": "c_k", "unit": null, "value": 1.2, "lower": 0.001, "upper": 10, "status": "…",
+   "identifiability_label": "…", "profile_lower": null, "profile_upper": null}],
+ "kinases": [{"id": "K1", "label": null, "ck": "ck_K1", "inh": "atlas_inh_K1", "ton": "atlas_ton_K1",
+   "toff": "atlas_toff_K1", "pulse_toff": "atlas_pulse_toff_K1", "pulse_tau": "atlas_pulse_tau_K1"}],
+ "genes": [{"id": "P1", "label": null, "A": "A_P1"}],
+ "sites": [{"id": "P1_S_5", "gene": "P1", "label": "S_5"}],
+ "edges": [{"kind": "kinase-site|tf-gene", "from": "K1", "to": "P1_S_5", "param": "atlas_w_K1__P1_S_5", "value": 1.0}],
+ "species": [{"sbml_id": "X_P1_S_5", "kind": "kinase|site|tf|mrna|protein", "entity_id": "… or null"}],
+ "omitted": [{"what": "…", "why": "…"}],
+ "t_end": 240.0, "measured_times": [0.0, 0.5], "time_unit": "min",
+ "solver": {"atol": 1e-08, "rtol": 1e-08, "max_steps": 200000, "from": {"atol": "provenance/config_resolved.yaml: …"}}}
+```
+
+`parameters` are the rows of the bundle's `tables/parameters.parquet` of scenario `fit`, sample `best`, with their
+value, bounds, status and profile bounds as the bundle states them; `sbml_id` comes from the bundle's PEtab parameter
+table (null if it names none). `layer` is "kinase" for a kinase's parameter, "phospho" for a site's, else the layer of
+the first reaction whose rate law uses it (directly or through the assignment rules: its reactants' species, `R_`
+mRNA, `P_` protein, `X_` phospho); a parameter no reaction uses takes its group's layer and has `used: false` (setting
+it changes nothing). The fitted model's other parameters are the ones its assignment rules compute; no knob sets them.
+`species` are what the page draws: a kinase's activity `Kt_<K>`, a site's form `X_<S>`, a TF's input driver, each
+gene's mRNA `R_<G>` and total protein `Ptotal_<G>`; `entity_id` is the study's entity it joins to in the public export,
+as `runs/trajectories.parquet` joins. `t_end` is the last stored trajectory time and `measured_times` the times of the
+observed ones. `solver` is the run's own `ode_abs_tol`, `ode_rel_tol` and `ode_max_steps` from its
+`provenance/config_resolved.yaml` (at its top or in `raw_config`); a value it does not state is null, never invented.
+Any field the bundle lacks is null; `label`s are null because the bundle states none.
+
+`parity.json`:
+
+```json
+{"reproduces": true, "max_abs_diff": 2.7e-07, "n_compared": 69, "n_failed": 0, "n_missing": 0, "n_unmatched": 0,
+ "atol": 1e-08, "rtol": 1e-08, "factor": 100, "rule": "|sim - stored| <= factor * (atol + rtol * |stored|)",
+ "reason": null, "worst": {"layer", "protein", "psite", "role", "time", "sim", "stored", "diff", "bound"},
+ "series": [{"layer", "protein", "psite", "role", "sbml_id", "scale", "n", "n_failed", "max_abs_diff"}],
+ "unmatched": [{"layer", "protein", "psite", "role", "n", "why"}], "compiler": "sbmlsim-compiler 0.106.0",
+ "engine": "sbmlsim-core 0.106.0", "tolerances": "<where atol and rtol come from>", "settings": {<sbmlsim-core's>},
+ "compared": "<what was compared>"}
+```
+
+The compiled `lifted.xml`, at its defaults, is simulated from t = 0 at every stored time and compared with the bundle's
+`tables/trajectories.parquet` rows of scenario `fit`, sample `best` and no condition (each (state, time) once): a
+site's row with `X_<protein>_<site>`, a protein's with `Ptotal_<protein>`, an mRNA's with `R_<protein>`, and a
+prescribed mRNA (a TF's data drive) with `TFD_<protein>`. A layer the bundle manifest states in fold change over a
+baseline time is compared as sim(t) / sim(baseline). The run reproduces when every point is within
+`100 * (atol + rtol * |stored|)` and every stored point could be compared; the factor is never loosened. `atol` and
+`rtol` are the run's own; when its configuration states none they are sbmlsim-core's own defaults (`atol` 1e-12,
+`rtol` 1e-8, those it gives a PEtab problem) and `tolerances` says so.
 
 ## forge/releases.json
 

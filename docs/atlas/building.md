@@ -16,7 +16,8 @@ repository.
 - this repository, with its own environment: `uv sync --locked --extra dev` (Python 3.12+) or `pixi install`;
 - the atlas's environment, Python 3.14 (phoskintime-models 0.2.0 needs it): `uv sync --project atlas --locked`;
 - Rust 1.86 or newer for `atlas-build` (`rustup target add wasm32-unknown-unknown` only to build the site locally);
-- Node.js 26 only to build or test the site locally.
+- Node.js 26, and `npm ci` in `atlas/web`: the gather compiles each run's model with the site's sbmlsim-core
+  0.106.0 (step 2), and the site is built and tested with it.
 
 ## 1. Export the database
 
@@ -37,6 +38,7 @@ be new or empty.
 git clone --branch v0.2.0 https://github.com/bibymaths/phoskintime-models ~/atlas-work/phoskintime-models
 git clone --branch v0.6.0 https://github.com/bibymaths/ptmcurve ~/atlas-work/ptmcurve
 cp atlas/gather.example.toml ~/atlas-work/gather.toml            # then fill it in: snapshot name, paths
+(cd atlas/web && npm ci)                                         # sbmlsim-core, which compiles each run's model
 uv run --project atlas --locked python -m atlas.build gather ~/atlas-work/gather.toml
 ```
 
@@ -48,7 +50,11 @@ snapshot (`atlas/FORMAT.md`):
 - ptmcurve bundles of public studies, and gallery pages whose licence `atlas/sources.toml` names;
 - ptmweave networks whose licences allow redistribution;
 - public runs of phoskintime-models, through pktmodels' own `licence.load`, `licence.may_publish_bundle` and
-  `register.verify`, and only when the run's study is in the public export;
+  `register.verify`, and only when the run's study is in the public export. For each, the fitted SBML is lifted
+  (the parameters the Explore page sets are added, at defaults that leave it as fitted), compiled with sbmlsim-core
+  in Node.js (`atlas/web/scripts/compile-model.mjs`) and simulated once, and the result is compared with the run's own
+  stored trajectories (`runs/<run_id>/engine/parity.json`). Without Node.js or sbmlsim-core the gather still
+  finishes: it warns in one line, and each run's `parity.json` gives the reason;
 - ChronosForge release records linked to a public study.
 
 Whatever a licence keeps out is counted in `atlas.json` (`left_out`), without its name. Whatever does not join is
@@ -123,6 +129,7 @@ its data are invented:
 
 ```bash
 uv run --project atlas --locked python atlas/tests/invented.py ~/atlas-work/invented atlas-YYYY-MM-DD
+(cd atlas/web && npm ci)
 uv run --project atlas --locked python -m atlas.build gather ~/atlas-work/invented/gather.toml
 cargo run --release --locked -p atlas-build -- precompute ~/atlas-work/invented/snapshot
 uv run --project atlas --locked python -m atlas.build seal ~/atlas-work/invented/snapshot
@@ -134,7 +141,7 @@ uv run --project atlas --locked python -m atlas.build pack ~/atlas-work/invented
 | what | command |
 |---|---|
 | export | `uv run pytest tests/test_export_public.py` |
-| gather, seal, verify, pack | `cd atlas && uv run --locked pytest` |
+| gather, seal, verify, pack, and the engine model of a run | `cd atlas && uv run --locked pytest` (needs Node.js 26 and `npm ci` in `atlas/web`) |
 | kernels and precompute (every instruction set the machine has, against scalar) | `cargo test --locked --workspace` |
 | kernels on wasm32 (no SIMD, simd128, relaxed SIMD) and the browser modules' bit parity | `bash scripts/test-atlas-wasm.sh` (needs `cargo install wasm-bindgen-cli --version 0.2.130 --locked`) |
 | site | `cd atlas/web && npm test && npm run test:e2e` |

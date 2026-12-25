@@ -344,6 +344,47 @@ def test_run_model_files(snapshot):
     assert verify(seal_copy(snapshot)) == []
 
 
+ENGINE_FILES = ["knobs.json", "lifted.xml", "model.json", "model.wasm", "parity.json"]
+
+
+def test_run_engine_files(snapshot):
+    runs = {r["run_id"]: r for r in json.loads((snapshot / "runs" / "runs.json").read_text())["runs"]}
+    for run_id, run in runs.items():
+        assert run["engine"] == f"runs/{run_id}/engine"
+        assert sorted(p.name for p in (snapshot / run["engine"]).iterdir()) == ENGINE_FILES
+        parity = json.loads((snapshot / run["engine"] / "parity.json").read_text())
+        assert parity["reproduces"] is True and parity["engine"] == "sbmlsim-core 0.106.0"
+        knobs = json.loads((snapshot / run["engine"] / "knobs.json").read_text())
+        # the gather joins each state to the study's entities, as runs/trajectories.parquet does
+        joined = {s["sbml_id"]: s["entity_id"] for s in knobs["species"]}
+        assert joined["X_P10001_S_5"] == "P10001-S-5-phospho" and joined["Ptotal_P10001"] == "P10001"
+        assert joined["Ptotal_T10001"] is None and joined["Kt_K10001"] is None
+    listed = {f["path"]: f["kind"] for f in atlas(seal_copy(snapshot))["files"]}
+    assert listed["runs/run-open-1/engine/lifted.xml"] == "model (fitted SBML with the atlas's experiment parameters)"
+    assert listed["runs/run-open-1/engine/model.wasm"] == "model (compiled by the atlas, sbmlsim-core 0.106.0)"
+    assert listed["runs/run-open-1/engine/model.json"] == "model (compiled by the atlas, sbmlsim-core 0.106.0)"
+    assert listed["runs/run-open-1/engine/knobs.json"] == "metadata"
+    assert listed["runs/run-open-1/engine/parity.json"] == "computed by the atlas (parity of the engine)"
+    assert verify(seal_copy(snapshot)) == []
+
+
+def test_without_node_the_gather_still_finishes(inputs, tmp_path, monkeypatch, capsys):
+    from atlas.build import engine
+
+    real = shutil.which
+    monkeypatch.setattr(engine.shutil, "which", lambda name, *a, **k: None if name == "node" else real(name, *a, **k))
+    out = gather(config_with(inputs, tmp_path, "no-node"))
+    err = capsys.readouterr().err
+    assert [line for line in err.splitlines() if line.startswith("warning:")] == [
+        ("warning: no compiled model: Node.js was not found, and the gather compiles each run's model with "
+         "sbmlsim-core in Node (docs/atlas/building.md)")]   # once, for both runs
+    assert "Traceback" not in err
+    for run in json.loads((out / "runs" / "runs.json").read_text())["runs"]:
+        assert sorted(p.name for p in (out / run["engine"]).iterdir()) == ["knobs.json", "lifted.xml", "parity.json"]
+        parity = json.loads((out / run["engine"] / "parity.json").read_text())
+        assert parity["reproduces"] is False and parity["reason"].startswith("Node.js was not found")
+
+
 def test_run_model_files_licence(snapshot):
     # run-closed-1 holds the same bundle, but its licence record does not allow publishing it
     assert sorted(p.name for p in (snapshot / "runs").iterdir() if p.is_dir()) == ["run-open-1", "run-open-2"]

@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 
 from atlas.build.common import HOME, GatherError, files_of, sha256_file, write_json
+from atlas.build.engine import ENGINE
 
 WARN_BYTES = 500 * 1024 * 1024
 MAX_BYTES = 900 * 1024 * 1024
@@ -16,6 +17,13 @@ KIND = {"export/measurements.parquet": "measured", "derived/curves.parquet": "de
         "derived/observations.parquet": "measured (as ptmcurve read it)", "runs/trajectories.parquet": "model",
         "runs/kinopt_contributions.parquet": "model", "runs/tfopt_weights.parquet": "model",
         "runs/tfopt_contributions.parquet": "model"}
+
+
+#: the files of a run's engine/ (atlas/build/engine.py), by name
+ENGINE_KIND = {"lifted.xml": "model (fitted SBML with the atlas's experiment parameters)",
+               "model.wasm": f"model (compiled by the atlas, {ENGINE})",
+               "model.json": f"model (compiled by the atlas, {ENGINE})",
+               "parity.json": "computed by the atlas (parity of the engine)"}
 
 
 def kind_of(path: str) -> str:
@@ -32,6 +40,8 @@ def kind_of(path: str) -> str:
         return "model (fitted SBML)"
     if parts[0] == "runs" and parts[2:3] == ["petab"]:
         return "PEtab problem"
+    if parts[0] == "runs" and parts[2:3] == ["engine"] and len(parts) == 4:
+        return ENGINE_KIND.get(parts[3], "metadata")
     if path.startswith("derived/figures/"):
         return "derived (ptmcurve figure)"
     return "metadata"

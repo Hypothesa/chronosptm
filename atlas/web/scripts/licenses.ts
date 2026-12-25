@@ -7,6 +7,8 @@
 //   - every npm package rollup bundled into dist/ (main build and workers), with name, version, licence and the
 //     licence files of its package in node_modules;
 //   - the WebAssembly modules in dist/wasm/: atlas-core, ptmcurve (and the Rust crates it compiles in), DuckDB-WASM;
+//   - sbmlsim-core, which compiles each run's model (runs/<run_id>/engine/model.wasm) and simulates it, with its
+//     runtime's third-party notices (SUNDIALS, AMD and the rest of its runtime/THIRD_PARTY.md);
 //   - COPIED.md itself.
 // The build fails, naming the package, when a bundled package states no licence, one outside ALLOWED, or ships no
 // licence text and has none in licenses/ (NO_FILE below).
@@ -141,6 +143,23 @@ export function oflText(web: string): string {
   return clean(m[1])
 }
 
+/**
+ * sbmlsim-core, whose compiler made every runs/<run_id>/engine/model.wasm of the snapshot and whose runtime simulates
+ * them: its LICENSE and its runtime/THIRD_PARTY.md (SUNDIALS and AMD under BSD-3-Clause, and the rest it lists), as
+ * the npm package in node_modules carries them.
+ */
+export function sbmlsimCore(web: string): string {
+  const dir = join(web, 'node_modules/sbmlsim-core')
+  if (!existsSync(join(dir, 'package.json'))) throw new Error('node_modules/sbmlsim-core is not installed: run npm ci in atlas/web')
+  const pj = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  let out = `${sub}\nsbmlsim-core ${pj.version} (https://github.com/matthiaskoenig/sbmlsim-core), ${pj.license}\n${sub}\n`
+  out += 'The gather compiles each run\'s model with its compiler (runs/<run_id>/engine/model.wasm and model.json of the\n'
+  out += 'snapshot; the compiled model contains no third-party code), and its runtime simulates it (engine.wasm, which\n'
+  out += 'links SUNDIALS and a port of AMD, and mathlib.wasm). Its LICENSE and runtime/THIRD_PARTY.md:\n\n'
+  out += `[LICENSE]\n${read(join(dir, 'LICENSE'))}\n\n[runtime/THIRD_PARTY.md]\n${read(join(dir, 'runtime/THIRD_PARTY.md'))}\n`
+  return out
+}
+
 /** the text of dist/THIRD_PARTY-LICENSES.txt */
 export function render(packages: BundledPackage[], web: string, version: string): string {
   const repoRoot = resolve(web, '../..')
@@ -190,7 +209,8 @@ export function render(packages: BundledPackage[], web: string, version: string)
   part5 += 'workers keep their own banner, which names js-sha256 (MIT, Chen, Yi-Cyuan 2014-2025). The modules are DuckDB compiled\n'
   part5 += 'to WebAssembly; the LICENSE of the DuckDB repository (https://github.com/duckdb/duckdb, branch main, read 2026-12-25):\n\n'
   part5 += `${read(join(web, 'licenses/duckdb.LICENSE'))}\n`
-  out += section('5. WebAssembly modules (dist/wasm/)', part5)
+  part5 += `\n${sbmlsimCore(web)}`
+  out += section('5. WebAssembly modules (dist/wasm/, and the compiled models of the snapshot)', part5)
   out += section(
     '6. Notes',
     'DuckDB bundles third-party libraries of its own (its repository lists them under third_party/, each with its licence).\n' +

@@ -11,6 +11,7 @@ import io
 import json
 import re
 import shutil
+import sys
 import tomllib
 import zipfile
 from collections import defaultdict
@@ -309,6 +310,32 @@ def _unsafe(member: str) -> bool:
     return "\\" in member or ".." in parts or "" in parts
 
 
+def _engine(bundle: Path, dst: Path, run_id: str, joinable: dict[tuple, str], rec: Record,
+            warned: set[str]) -> str | None:
+    """The run's engine/ folder (atlas/build/engine.py): its path, or None when the bundle has no fitted SBML or the
+    atlas could not describe its model. Neither, nor a model sbmlsim-core cannot compile, fails the gather."""
+    from atlas.build import engine
+
+    def entity(kind: str, protein: str, psite: str | None) -> str | None:
+        site = PSITE.match(psite or "") if kind == "ptm_site" else None
+        if kind == "ptm_site" and site is None:
+            return None
+        return joinable.get((kind, protein, site[1] if site else None, int(site[2]) if site else None))
+
+    def warn(message: str) -> None:
+        if message not in warned:  # once per gather, not once per run
+            warned.add(message)
+            print(f"warning: {message}", file=sys.stderr)
+
+    try:
+        built = engine.build(bundle, dst / "engine", entity=entity, warn=warn)
+    except Exception as error:  # noqa: BLE001 -- the engine adds to a run; it never keeps one off the site
+        shutil.rmtree(dst / "engine", ignore_errors=True)
+        rec.join_failed("runs", f"{run_id}: engine", shorten_home(f"no engine model: {error}").splitlines()[0][:300])
+        return None
+    return None if built is None else f"runs/{run_id}/engine"
+
+
 def _bundle_tables(zip_path: Path) -> tuple[dict, dict[str, bytes], list[str]]:
     with zipfile.ZipFile(zip_path) as z:
         names = z.namelist()
@@ -345,6 +372,7 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
     public = {s["study_key"] for s in export["tables"]["studies"]}
     joinable = _study_entities(export)
     embed = int(cfg.get("embed_bytes", EMBED_BYTES))
+    warned: set[str] = set()
     accepted, trajectories, contributions, tfopt_weights, tfopt_contributions = [], [], [], [], []
     for card_path in sorted((root / R.PLACES["public"]).glob("*/*/RUN_CARD.json")):
         folder = card_path.parent
@@ -403,6 +431,7 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
                        for field, name in (("model", "provenance/model/model.xml"),
                                            ("petab_v1", "petab/v1/problem.yaml"),
                                            ("petab_v2", "petab/v2/problem.yaml"))}
+        model_paths["engine"] = _engine(bundle_path, dst, run_id, joinable.get(key, {}), rec, warned)
         sbml = sorted(n for n in names if n.endswith(".xml") and (n.startswith("petab/") or "model" in n))
         companions = sorted(p.name for p in folder.iterdir() if p.name.endswith((".kinopt.zip", ".tfopt.zip")))
         for name in companions:

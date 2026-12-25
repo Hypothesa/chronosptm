@@ -31,8 +31,20 @@ origin and the commit it was copied from.
 | `atlas/tests/fixtures/synthetic-study.tfopt.zip` | BioVisForge/tfopt-vis, `tests/fixtures/v1.1/synthetic-study.tfopt.zip` (written by TFOpt on invented data) | v0.3.0, ad20baaa6a244b830512a1838f59b5a20520c6af | BSD-3-Clause, © 2026 Abhinav Mishra ([text](atlas/LICENSES/tfopt-vis.txt)) |
 
 The atlas's Python environment ([atlas/pyproject.toml](atlas/pyproject.toml)) installs phoskintime-models 0.2.0
-(BSD-3-Clause), ptmcurve 0.6.0 (BSD-3-Clause), ptmweave 0.5.0 and PyYAML from their own distributions; nothing of
-them is copied.
+(BSD-3-Clause), ptmcurve 0.6.0 (BSD-3-Clause), ptmweave 0.5.0, PyYAML, lxml and NumPy from their own distributions;
+nothing of them is copied.
+
+The atlas's site ([atlas/web/package.json](atlas/web/package.json)) installs **sbmlsim-core 0.106.0** (MIT, © 2026
+Matthias König, <https://github.com/matthiaskoenig/sbmlsim-core>) from npm. The gather compiles each run's model with
+its compiler (`runs/<run_id>/engine/model.wasm` of a snapshot, which contains no third-party code), and its runtime
+simulates it. Its runtime, `engine.wasm`, links third-party code under its own licences, which sbmlsim-core's
+`runtime/THIRD_PARTY.md` lists with their texts: SUNDIALS 7.9.0 (CVODES, IDA; BSD-3-Clause, commit
+312fc0f3684f27209ca9dc9249d194436eb41a7a), a Rust port of AMD 3.3.4 from SuiteSparse v7.14.1 (BSD-3-Clause, commit
+e202a5bcef55f5a780c26830ebd6ff13af193baf), and, in `engine.wasm` and `mathlib.wasm`, the Rust standard library,
+serde, serde_json and other crates (MIT OR Apache-2.0), wasi-libc, `exp`, `log` and `pow` of ARM optimized-routines
+(MIT) and libm 0.2.16 (MIT, from musl and the fdlibm of Sun Microsystems). The site's
+`THIRD_PARTY-LICENSES.txt` reproduces sbmlsim-core's LICENSE and that file in full (`atlas/web/scripts/licenses.ts`).
+Nothing of sbmlsim-core is copied into this repository.
 
 ## Study data and papers
 

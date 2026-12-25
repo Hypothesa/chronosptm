@@ -55,6 +55,6 @@ describe('licences of the built site', () => {
     }
     for (const n of ['svelte', 'svelteplot', 'hyparquet', 'fzstd', 'fflate', 'jspdf', 'svg2pdf.js', 'apache-arrow', '@duckdb/duckdb-wasm']) expect([...names].some((x) => x.startsWith(`${n}@`)), `${n} is bundled`).toBe(true)
     for (const n of names) expect(text, n).toContain(`\n  ${n}  `)
-    for (const s of ['SIL OPEN FONT LICENSE Version 1.1', 'Copyright (c) 2021 Guido Zuidhof', 'Stichting DuckDB Foundation', '7. COPIED.md', '# Copied and adapted files', 'phoskintime-vis v0.6.0', 'alignwave v0.1.0', 'ptmcurve v0.6.0']) expect(text).toContain(s)
+    for (const s of ['SIL OPEN FONT LICENSE Version 1.1', 'Copyright (c) 2021 Guido Zuidhof', 'Stichting DuckDB Foundation', '7. COPIED.md', '# Copied and adapted files', 'phoskintime-vis v0.6.0', 'alignwave v0.1.0', 'ptmcurve v0.6.0', 'sbmlsim-core 0.106.0 (https://github.com/matthiaskoenig/sbmlsim-core), MIT', 'Copyright (c) 2026 Matthias König', 'Lawrence Livermore National Security', 'AMD (SuiteSparse)']) expect(text).toContain(s)
   })
 })

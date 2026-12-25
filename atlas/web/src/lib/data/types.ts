@@ -301,6 +301,8 @@ export interface RunEntry {
   model?: string | null
   petab_v1?: string | null
   petab_v2?: string | null
+  /** runs/<run_id>/engine: lifted.xml, model.wasm, model.json, knobs.json, parity.json (atlas/FORMAT.md); null without a fitted SBML */
+  engine?: string | null
   licence?: Record<string, unknown>
   entities?: string[]
   layers?: unknown
