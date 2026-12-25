@@ -32,9 +32,9 @@ rate. It loses everything phoskintime-vis, kinopt-vis and tfopt-vis already show
 - B and C: superseded by the steer (below);
 - D Model files in the snapshot (done, PR #37);
 - E Change points in atlas-core (done, PR #38);
-- F The Explorer (`feat/atlas-explore`; F1 and F2 done);
+- F The Explorer (`feat/atlas-explore`; F1 and F2 done; K1 runs before F6);
 - G Three pages and the removals (`feat/atlas-pages`, from F);
-- H Zen mode (`feat/atlas-zen`, from G);
+- H Zen mode (`feat/atlas-zen`, from G; K2 and K3 run between H1 and H2);
 - I Docs, screenshots, PRs (on H).
 
 ## Global constraints
@@ -62,6 +62,10 @@ rate. It loses everything phoskintime-vis, kinopt-vis and tfopt-vis already show
 - Never run `pixi run phoskintime run …` (no PhosKinTime workflows).
 - The existing API, frontend, docker-compose and the no-Docker setup keep working. Their CI jobs stay green.
 - Desktop only: built for 1024 px and wider; no `@media` rules for small screens.
+- Every real hot loop is an atlas-core kernel: scalar, simd128 and relaxed in the browser, AVX2 and NEON natively,
+  every variant equal to the scalar reference bit for bit (fixed summation order, no FMA), checked by cargo tests and
+  `scripts/check-atlas-wasm.mjs`: change points (E), similarity (existing), distance to measured (K1), Zen's force
+  layout (K2), σ (K3). Loops that take under a millisecond in TypeScript stay TypeScript.
 - Conventional Commits, in small steps, about every 10 minutes. Commit messages end with the session's
   Co-Authored-By and Claude-Session lines.
 - Push the branch and open a PR. Never merge, tag, release or deploy unless the user asks for it in so many words.
@@ -535,6 +539,35 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
 - [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
 - [ ] **Step 5:** Commit `feat(atlas): the Model page, the Explorer of a run's fitted model`.
 
+### Task K1: Distance kernel (atlas-core `rss_batch`), and the switcher's distances precomputed natively
+
+**Files:**
+- Create: `crates/atlas-core/src/rss.rs`: `rss_batch(measured: &[f64], simulated: &[f64], n_series: usize,
+  n_points: usize, isa: Isa, out_rss: &mut [f64], out_n: &mut [u32]) -> Result<()>`. NaN in either input is missing:
+  left out and not counted. **Canonical order** (the scalar reference is the definition): four accumulators by point
+  index mod 4, combined as `(a0 + a1) + (a2 + a3)`, then the tail in index order; no FMA.
+- Modify: `crates/atlas-core/src/lanes/{avx2,neon,wasm}.rs` (f64x4 on AVX2, f64x2 × 2 on NEON and simd128, relaxed
+  where it applies), `lib.rs`, `wasm_abi.rs` (`atlas_rss_batch`, ABI 3; `WASM_ABI.md`), `scripts/check-atlas-wasm.mjs`
+  (rss checks: every variant equals scalar bit for bit).
+- Modify: `crates/atlas-build/src/precompute.rs` (+ a module): writes `runs/distances.json`: for each run and entity,
+  `{rss, n, left_out}` of the stored trajectories against the measured values at the measured times, and the run's
+  total, computed natively (AVX2 when present, NEON, else scalar); `atlas/FORMAT.md`, `seal.py` kinds.
+- Create: `atlas/web/src/lib/wasm/rss.ts`: `rssBatch(measured: Float64Array, simulated: Float64Array, nSeries,
+  nPoints): Promise<{rss: Float64Array; n: Uint32Array}>` through the cached atlas-core loader (self-check extended).
+- Test: `crates/atlas-core/tests/rss.rs`, `atlas/web/tests/unit/rss.test.ts`, pytest for the seal kind.
+
+**Interfaces:**
+- Produces: `rssBatch` for F6 (`distance.ts` calls it) and F9 (switcher reads `runs/distances.json`).
+
+- [ ] **Step 1:** Tests:
+  - cargo `every_isa_equals_scalar_bit_for_bit` (random series with NaNs, lengths 0–1000);
+  - cargo `nan_is_left_out_and_not_counted`; `empty_series_gives_zero_and_zero_count`;
+  - unit `rssBatch equals the residuals.ts rules within 1e-12 relative` and `wasm variants agree bit for bit`;
+  - pytest `distances.json is sealed and listed`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS; `node scripts/check-atlas-wasm.mjs
+  target/atlas-wasm/dist` → all bit-identical.
+- [ ] **Step 5:** Commit `feat(atlas-core): rss kernel with SIMD lanes, distances precomputed natively`.
+
 ### Task F6: Knobs: Experiments, Parameters, Changes
 
 **Files:**
@@ -552,8 +585,9 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
 - Parameters: every row of `tables/parameters.parquet`, grouped by layer; bounds, fitted ◆, profile band, status in
   words (at bound, not resolved, fixed); values clamped.
 - Changes: list with reset one, reset all, copy link; distance to measured per entity and in total.
-- `distance.ts`: `distance(measured, sim, times): { rss: number; n: number; left_out: number }`, using
-  `compute/residuals.ts` rules (measured minus simulated at the measured times; nulls left out and counted).
+- `distance.ts`: `distance(measured, sim, times): { rss: number; n: number; left_out: number }`, with the
+  `compute/residuals.ts` rules (measured minus simulated at the measured times; nulls left out and counted), summed by
+  K1's `rssBatch` for every entity in one call.
 - Test: unit `distance.test.ts`, `knobrows.test.ts`; e2e.
 
 - [ ] **Step 1:** Tests:
@@ -613,8 +647,8 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
 
 **Files:**
 - Create: `atlas/web/src/lib/explore/ModelSwitcher.svelte`, `ModelCard.svelte`, `lib/ui/DataSources.svelte`.
-  - Switcher: "Model <i> of <n> ▾", the study's models with their distance to measured (stored trajectories, F6
-    rules); choosing one keeps `entity` and drops `x` with a notice.
+  - Switcher: "Model <i> of <n> ▾", the study's models with their distance to measured (from K1's
+    `runs/distances.json`); choosing one keeps `entity` and drops `x` with a notice.
   - Model card drawer (what the Run page showed): fit (status, objective as stored), provenance, files with downloads
     and sha256 (bundle, `model.xml`, PEtab, engine files), how the model was checked (parity: compared points,
     tolerance, result).
@@ -770,6 +804,68 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
 - [ ] **Step 2:** → FAIL. **Step 3:** Vendor. **Step 4:** → PASS.
 - [ ] **Step 5:** Commit `build(atlas): vendor livegraph's viewer (MIT, Aditya Mishra)`.
 
+### Task K2: Force-layout kernel for Zen mode (atlas-core `force_layout`)
+
+**Files:**
+- Create: `crates/atlas-core/src/force.rs`: `force_layout(state: &mut ForceState, links: &[ForceLink], params:
+  &ForceParams, iters: u32, isa: Isa) -> Result<()>`, the semantics of livegraph's `relayout` loop (read
+  `atlas/web/src/vendor/livegraph/viewer.js` after H1): pairwise repulsion with the `d2 > 90000` cut-off, mover/mover
+  strength, link springs (cross-group and hub rules), the pull toward the group anchor, damping 0.6, alpha falling
+  over the iterations. Positions and velocities are f64 structure-of-arrays.
+  - **Canonical order** (the scalar reference is the definition): for each node i, repulsion summed over j in index
+    order with four accumulators by j mod 4, combined `(a0 + a1) + (a2 + a3)`; the cut-off as a lane mask; springs
+    and anchor pulls after, in link and node order; positions updated at the end of each iteration; no FMA. It need
+    not equal livegraph's original JS loop bit for bit (that loop scatters in i < j order); it must equal itself on
+    every ISA.
+- Modify: `lanes/{avx2,neon,wasm}.rs`, `lib.rs`, `wasm_abi.rs` (`atlas_force_layout`), `WASM_ABI.md`,
+  `scripts/check-atlas-wasm.mjs`, `crates/atlas-build/src/bench.rs` (`bench force`).
+- Create: `atlas/web/src/lib/zen/force.ts`: `forceLayout(input): Promise<Positions>` through the atlas-core loader.
+- Patch the vendored viewer (listed in `CHANGES.md`): `relayout` takes an optional `opts.layoutKernel`; when given, it
+  replaces the iteration loop; the seeded initial positions stay in the viewer.
+- Test: `crates/atlas-core/tests/force.rs`, `atlas/web/tests/unit/force.test.ts`.
+
+**Interfaces:**
+- Produces: `forceLayout` for H2 (Zen passes it as `layoutKernel`).
+
+- [ ] **Step 1:** Tests:
+  - cargo `every_isa_equals_scalar_bit_for_bit` (random graphs of 1–1500 nodes, with and without movers);
+  - cargo `groups_end_near_their_anchors` (the semantics hold: mean distance to own anchor below mean distance to
+    others);
+  - unit `wasm variants agree bit for bit`; `deterministic for the same seed`;
+  - bench: 1500 nodes, simd128 against scalar, reported in the commit message (expected 3–4×; report what it is).
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS; the wasm check → all bit-identical.
+- [ ] **Step 5:** Commit `feat(atlas-core): force-layout kernel with SIMD lanes for Zen mode`.
+
+### Task K3: σ kernel (atlas-core `sigma_terms`, a portable ln), and as-fitted σ precomputed natively
+
+**Files:**
+- Create: `crates/atlas-core/src/ln.rs`: a portable natural log, a port of fdlibm's `__ieee754_log` (range reduction
+  to [√½, √2), `s = f/(2+f)`, its polynomial constants), evaluated in a fixed order without FMA, identical in scalar
+  and every lane width. Keep the Sun Microsystems notice; list the file in `THIRD_PARTY.md` (origin, licence notice).
+- Create: `crates/atlas-core/src/sigma.rs`: `sigma_terms(jf: &[f64], jr: &[f64], atol: f64, isa: Isa, out_value:
+  &mut [f64], out_bound: &mut [u8]) -> Result<()>` with H3's rule per element (non-finite → NaN = missing; both > atol
+  → exact; one ≤ atol → `2(jf − jr)²/(jf + jr)`, bound 1; both ≤ atol → 0), and `sigma_total` summing terms per time
+  in the canonical four-accumulator order, NaN left out and counted.
+- Modify: `lanes/{avx2,neon,wasm}.rs`, `lib.rs`, `wasm_abi.rs` (`atlas_sigma_terms`, `atlas_sigma_total`),
+  `WASM_ABI.md`, `scripts/check-atlas-wasm.mjs`.
+- Modify: the D2 compile step (`atlas/build`, `compile-model.mjs`): the parity simulation also selects every `rx_*`
+  id and writes `engine/fitted-fluxes.f64` (+ its column list in `engine/model.json`'s neighbour `fluxes.json`);
+  `crates/atlas-build` `precompute` writes `engine/sigma.json` (t, total, per node, bound flags, missing counts, unit)
+  natively (AVX2 when present); `atlas/FORMAT.md`, seal kinds.
+- Test: `crates/atlas-core/tests/{ln,sigma}.rs`, pytest.
+
+**Interfaces:**
+- Produces: `atlas_sigma_terms`, `atlas_sigma_total` for H3 (`sigma.ts` calls them); `engine/sigma.json` for Zen when
+  the browser cannot run the engine (`no-simd`) and while the engine warms up.
+
+- [ ] **Step 1:** Tests:
+  - cargo `ln_within_1_ulp_of_std` (10⁶ values over the f64 range, subnormals, 1, powers of 2) and `ln_bits_equal_on_every_isa`;
+  - cargo `sigma_every_isa_equals_scalar_bit_for_bit`; `bound_never_exceeds_exact` (random pairs);
+    `one_side_at_atol_is_a_bound`; `both_at_atol_is_zero`; `non_finite_is_missing`;
+  - pytest `sigma.json is sealed and listed; fitted fluxes come from the parity simulation`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS; the wasm check → all bit-identical.
+- [ ] **Step 5:** Commit `feat(atlas-core): sigma kernel with a portable ln, as-fitted sigma precomputed natively`.
+
 ### Task H2: Zen mode and the three-layer node
 
 **Files:**
@@ -784,6 +880,7 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
     a null draws no fill and the card says "no value";
   - legend: the exact Zen legend line (Global constraints), the groups, the link signs;
   - the theme fixed to `midnight`.
+- Zen passes K2's `forceLayout` to the viewer as `layoutKernel`.
 - Create: `atlas/web/src/lib/zen/Zen.svelte`: slim header (title, Exit Zen), the livegraph canvas (its own slim time
   bar, Orbit | Flow switch), and the knobs panel (F6) in the site's theme. The transport, the band and the curves are
   not rendered.
@@ -814,7 +911,8 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
   follows; the invented snapshot is rebuilt.
 - Modify: `lib/engine/engine.ts`: the request's selections add every `rx_*` id in `model.json`; `SimResult` gains
   `fluxes: Map<string, Float64Array>`.
-- Create: `atlas/web/src/lib/zen/sigma.ts`:
+- Create: `atlas/web/src/lib/zen/sigma.ts` (the terms and totals come from K3's kernels; `sigmaTerm` states the rule
+  and is the test oracle; with the engine unavailable for `no-simd`, Zen reads `engine/sigma.json`):
   - `sigmaTerm(jf: number, jr: number, atol: number): { value: number | null; bound: boolean }`:
     - either flux non-finite → `{value: null}`;
     - both > atol → `(jf − jr)·ln(jf/jr)`, `bound: false`;

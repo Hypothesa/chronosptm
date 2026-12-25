@@ -314,6 +314,13 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 
 ### Speed (what remains of the audit)
 
+- **SIMD wherever a loop is hot (the user's rule):** every real hot loop is an atlas-core kernel with scalar,
+  simd128 and relaxed variants in the browser and AVX2 and NEON natively, every variant equal to the scalar reference
+  bit for bit (fixed summation order, no FMA): change points, similarity, distance to measured (`rss_batch`; the
+  switcher's distances precomputed natively in `runs/distances.json`), Zen's force layout (`force_layout`), and σ
+  (`sigma_terms` with a portable ln; as-fitted σ precomputed natively in `engine/sigma.json`). Loops under a
+  millisecond in TypeScript (band layout, frame interpolation, resampling for drawing) stay TypeScript.
+
 - Each file is hashed once, on the page; the service worker caches bytes without re-hashing; OPFS is content-addressed
   by sha256; Cache Storage is not a second copy.
 - The main chunk does not pull the AJV validators or `tables.ts`; the Explorer chunk loads them. livegraph loads only
