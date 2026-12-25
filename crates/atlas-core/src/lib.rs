@@ -34,6 +34,7 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+pub mod changepoint;
 mod isa;
 // A build without any SIMD kernel (wasm32 without simd128, other targets) uses none of the generic kernels.
 #[cfg_attr(
