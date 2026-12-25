@@ -1,12 +1,15 @@
 //! The SIMD kernels, written once over 8 float32 lanes ([`Lanes8`]) that `avx2.rs`, `neon.rs` and `wasm.rs`
 //! implement. A [`Lanes8`] value is a zero-sized token that only its ISA module creates, after checking that the
-//! CPU or the build has the instructions, so its methods are safe and this file has no `unsafe`.
+//! CPU or the build has the instructions, so its methods are safe and this file has no `unsafe`. The change-point
+//! kernels (`changepoint/lanes.rs`) run on 4 float64 lanes ([`Lanes4d`]) of the same tokens, and have their entry
+//! points and dispatch here.
 //!
 //! Lane `l` of a block holds candidate `start + l` (the last block repeats its last candidate in the spare lanes,
 //! whose results are dropped). Every lane runs the scalar kernel's operations in the scalar kernel's order; the
 //! only per-lane scalar code is the gather of row values at a computed index and the knot search of `resample`.
 //! Lanes of candidates that are not comparable compute values that are replaced by NaN at the end.
 
+use crate::changepoint::lanes::{At, Cands, DustScratch};
 use crate::scalar;
 use crate::{Curve, CurveSet, Isa, Params};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -99,6 +102,38 @@ pub(crate) trait Lanes8: Copy {
     }
 }
 
+/// Operations on 4 float64 lanes, for the change-point kernels (`changepoint/lanes.rs`). Masks are as for
+/// [`Lanes8`]: every lane all ones (true) or all zeros (false), as the comparisons return them.
+pub(crate) trait Lanes4d: Copy {
+    /// 4 × f64.
+    type V: Copy;
+
+    fn splat(self, x: f64) -> Self::V;
+    fn load(self, a: &[f64; 4]) -> Self::V;
+    fn store(self, v: Self::V, out: &mut [f64; 4]);
+    /// The values as f64 (exact), for values below 2^31.
+    fn index(self, a: &[u32; 4]) -> Self::V;
+    fn add(self, a: Self::V, b: Self::V) -> Self::V;
+    fn sub(self, a: Self::V, b: Self::V) -> Self::V;
+    fn mul(self, a: Self::V, b: Self::V) -> Self::V;
+    fn div(self, a: Self::V, b: Self::V) -> Self::V;
+    fn sqrt(self, a: Self::V) -> Self::V;
+    /// The sign bit cleared, as `f64::abs`.
+    fn abs(self, a: Self::V) -> Self::V;
+    /// `a > b ? a : b` on every input.
+    fn max(self, a: Self::V, b: Self::V) -> Self::V;
+    /// Ordered `a < b` (false on NaN).
+    fn lt(self, a: Self::V, b: Self::V) -> Self::V;
+    /// Ordered `a > b` (false on NaN).
+    fn gt(self, a: Self::V, b: Self::V) -> Self::V;
+    /// Ordered `a <= b` (false on NaN).
+    fn le(self, a: Self::V, b: Self::V) -> Self::V;
+    /// `m ? a : b` per lane.
+    fn select(self, m: Self::V, a: Self::V, b: Self::V) -> Self::V;
+    /// Bit `l` set when lane `l` of `m` is true.
+    fn bitmask(self, m: Self::V) -> u32;
+}
+
 /// `rows[i..i + 2]` (panics if out of range).
 #[inline(always)]
 pub(crate) fn pair(rows: &[f32], i: usize) -> &[f32; 2] {
@@ -170,6 +205,33 @@ pub(crate) fn top_k<F: Fn(u32) -> bool>(
     excluded: &F,
 ) -> Vec<(u32, f32)> {
     dispatch!(isa, top_k(d, k, excluded))
+}
+
+pub(crate) fn cp_best(
+    isa: Isa,
+    c: &Cands,
+    m: usize,
+    at: &At,
+    beta: f64,
+    seg: &[f64],
+) -> (f64, u32) {
+    dispatch!(isa, cp_best(c, m, at, beta, seg))
+}
+
+pub(crate) fn cp_keep_pelt(
+    isa: Isa,
+    c: &mut Cands,
+    m: usize,
+    at: &At,
+    seg: &[f64],
+    k: f64,
+    ft: f64,
+) {
+    dispatch!(isa, cp_keep_pelt(c, m, at, seg, k, ft))
+}
+
+pub(crate) fn cp_dust_tests(isa: Isa, c: &Cands, at: &At, ft: f64, sc: &mut DustScratch) {
+    dispatch!(isa, cp_dust_tests(c, at, ft, sc))
 }
 
 /// The entry points of one instruction set: safe functions taking the token that call the generic kernels through
@@ -247,6 +309,75 @@ macro_rules! entry_points {
             }
             // SAFETY: `tok` exists only if the instructions are available.
             unsafe { inner(tok, d, k, excluded) }
+        }
+
+        pub(crate) fn cp_best(
+            tok: $tok,
+            c: &$crate::changepoint::lanes::Cands,
+            m: usize,
+            at: &$crate::changepoint::lanes::At,
+            beta: f64,
+            seg: &[f64],
+        ) -> (f64, u32) {
+            $(#[target_feature(enable = $feature)])?
+            unsafe fn inner(
+                tok: $tok,
+                c: &$crate::changepoint::lanes::Cands,
+                m: usize,
+                at: &$crate::changepoint::lanes::At,
+                beta: f64,
+                seg: &[f64],
+            ) -> (f64, u32) {
+                $crate::changepoint::lanes::simd::best(tok, c, m, at, beta, seg)
+            }
+            // SAFETY: `tok` exists only if the instructions are available.
+            unsafe { inner(tok, c, m, at, beta, seg) }
+        }
+
+        pub(crate) fn cp_keep_pelt(
+            tok: $tok,
+            c: &mut $crate::changepoint::lanes::Cands,
+            m: usize,
+            at: &$crate::changepoint::lanes::At,
+            seg: &[f64],
+            k: f64,
+            ft: f64,
+        ) {
+            $(#[target_feature(enable = $feature)])?
+            unsafe fn inner(
+                tok: $tok,
+                c: &mut $crate::changepoint::lanes::Cands,
+                m: usize,
+                at: &$crate::changepoint::lanes::At,
+                seg: &[f64],
+                k: f64,
+                ft: f64,
+            ) {
+                $crate::changepoint::lanes::simd::keep_pelt(tok, c, m, at, seg, k, ft)
+            }
+            // SAFETY: `tok` exists only if the instructions are available.
+            unsafe { inner(tok, c, m, at, seg, k, ft) }
+        }
+
+        pub(crate) fn cp_dust_tests(
+            tok: $tok,
+            c: &$crate::changepoint::lanes::Cands,
+            at: &$crate::changepoint::lanes::At,
+            ft: f64,
+            sc: &mut $crate::changepoint::lanes::DustScratch,
+        ) {
+            $(#[target_feature(enable = $feature)])?
+            unsafe fn inner(
+                tok: $tok,
+                c: &$crate::changepoint::lanes::Cands,
+                at: &$crate::changepoint::lanes::At,
+                ft: f64,
+                sc: &mut $crate::changepoint::lanes::DustScratch,
+            ) {
+                $crate::changepoint::lanes::simd::dust_tests(tok, c, at, ft, sc)
+            }
+            // SAFETY: `tok` exists only if the instructions are available.
+            unsafe { inner(tok, c, at, ft, sc) }
         }
     };
 }

@@ -1,7 +1,9 @@
-//! `atlas-build precompute SNAPSHOT` and `atlas-build bench SNAPSHOT`; see `--help`.
+//! `atlas-build precompute SNAPSHOT`, `atlas-build bench SNAPSHOT` and `atlas-build bench changepoints`; see
+//! `--help`.
 
-use atlas_build::bench::{bench, BenchOptions};
+use atlas_build::bench::{bench, bench_changepoints, BenchOptions, ChangepointOptions};
 use atlas_build::precompute::{precompute, Options};
+use atlas_core::changepoint::Penalty;
 use atlas_core::Isa;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -18,6 +20,10 @@ usage:
                              [--grid 32] [--min-overlap 0.5] [--frechet MINUTES]
       times the distance kernel (and Frechet with --frechet) on one thread per instruction
       set (every available one unless --isa is given) and prints one JSON line each
+  atlas-build bench changepoints [--isa auto|scalar|avx2|neon] [--series 64]
+                                 [--lengths 241,1000,10000] [--penalty mbic|bic]
+      times the change-point detector (detect_batch; and the solvers op and pelt up to
+      1000 points) on invented series, one thread per instruction set, one JSON line each
   atlas-build --version
 ";
 
@@ -34,6 +40,29 @@ fn isa_of(v: &str) -> Result<Option<Isa>, String> {
         Some(i) => Err(format!("--isa {}: not available on this machine", i.name())),
         None => Err(format!("--isa {v:?}: expected auto, scalar, avx2 or neon")),
     }
+}
+
+/// `[(flag, value)]` from `--flag value --flag=value ...`.
+fn options(args: &[String], flags: &[&str]) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        let flag = a
+            .strip_prefix("--")
+            .ok_or_else(|| format!("unexpected argument {a:?}"))?;
+        let (name, value) = match flag.split_once('=') {
+            Some((n, v)) => (n.to_string(), v.to_string()),
+            None => {
+                let v = it.next().ok_or_else(|| format!("--{flag} needs a value"))?;
+                (flag.to_string(), v.clone())
+            }
+        };
+        if !flags.contains(&name.as_str()) {
+            return Err(format!("unknown option --{name}"));
+        }
+        out.push((name, value));
+    }
+    Ok(out)
 }
 
 /// `(snapshot, [(flag, value)])` from `SNAPSHOT --flag value --flag=value ...`.
@@ -93,6 +122,37 @@ fn run(args: &[String]) -> Result<(), String> {
                 s.isa.name(),
                 s.seconds
             );
+            Ok(())
+        }
+        Some("bench") if args.get(1).map(String::as_str) == Some("changepoints") => {
+            let kv = options(&args[2..], &["isa", "series", "lengths", "penalty"])?;
+            let mut o = ChangepointOptions::default();
+            for (k, v) in kv {
+                match k.as_str() {
+                    "isa" => o.isa = isa_of(&v)?,
+                    "series" => o.series = parse(&k, &v)?,
+                    "lengths" => {
+                        o.lengths = v
+                            .split(',')
+                            .map(|x| parse(&k, x.trim()))
+                            .collect::<Result<_, _>>()?
+                    }
+                    "penalty" => {
+                        o.penalty = match v.as_str() {
+                            "mbic" => Penalty::Mbic,
+                            "bic" => Penalty::Bic,
+                            _ => return Err(format!("--penalty {v:?}: expected mbic or bic")),
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            for line in bench_changepoints(&o).map_err(|e| e.to_string())? {
+                println!(
+                    "{}",
+                    serde_json::to_string(&line).map_err(|e| e.to_string())?
+                );
+            }
             Ok(())
         }
         Some("bench") => {

@@ -658,3 +658,70 @@ fn bench_prints_one_line_per_isa() {
         assert!(!l["machine"].as_str().unwrap().is_empty());
     }
 }
+
+#[test]
+fn bench_changepoints_prints_one_line_per_kernel_isa_and_length() {
+    let out = Command::new(env!("CARGO_BIN_EXE_atlas-build"))
+        .args([
+            "bench",
+            "changepoints",
+            "--series",
+            "3",
+            "--lengths",
+            "30,1001",
+            "--penalty",
+            "bic",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    // detect_batch, op and pelt at 30 points; detect_batch only above 1000
+    let isas = Isa::available();
+    assert_eq!(lines.len(), 4 * isas.len());
+    for l in &lines {
+        assert_eq!(l["same_bits"], true, "{l}");
+        assert_eq!(l["series"], 3);
+        assert_eq!(l["penalty"], "bic");
+        assert!(l["us_per_series"].as_f64().unwrap() > 0.0);
+        assert!(!l["machine"].as_str().unwrap().is_empty());
+    }
+    let kernels = |n: u64| {
+        lines
+            .iter()
+            .filter(|l| l["n"] == n && l["isa"] == "scalar")
+            .map(|l| l["kernel"].as_str().unwrap().to_string())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(kernels(30), ["detect_batch", "op", "pelt"]);
+    assert_eq!(kernels(1001), ["detect_batch"]);
+    // the speed-up is against scalar, measured first
+    assert!(lines
+        .iter()
+        .filter(|l| l["isa"] == "scalar")
+        .all(|l| l["speedup"] == 1.0));
+
+    for bad in [
+        &["--series", "0"][..],
+        &["--lengths", "30,x"],
+        &["--penalty", "aic"],
+        &["--frechet", "3"],
+        &["30"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_atlas-build"))
+            .args(["bench", "changepoints"])
+            .args(bad)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{bad:?}");
+        assert!(out.stdout.is_empty(), "{bad:?}");
+    }
+}

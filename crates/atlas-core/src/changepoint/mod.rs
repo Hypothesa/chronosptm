@@ -10,6 +10,15 @@
 //! (inequality pruning) and `dust` (functional pruning in its 1-D closed form: a candidate is dropped when the interval
 //! of means where it could still win lies inside the interval where an older or newer candidate beats it). All three
 //! return the same optimum; the pruning only changes the time.
+//!
+//! The candidate loops run on any [`Isa`] (`lanes.rs`), with the same bits on each: the functions without a suffix
+//! use [`Isa::detect_best`], those ending in `_isa` the one given. The log-length term of MBIC comes from a table,
+//! `ln k` for every segment length k of the series.
+
+pub(crate) mod lanes;
+
+use crate::{Error, Isa};
+use lanes::{At, Cands, DustScratch};
 
 /// The penalty of a changepoint: β per changepoint, and for MBIC a length term per segment.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,14 +51,6 @@ impl Prefix {
         }
         Prefix { s1, s2 }
     }
-    /// Residual sum of squares of points s+1..t (1-based) and their mean.
-    #[inline(always)]
-    fn cost(&self, s: usize, t: usize) -> (f64, f64) {
-        let n = (t - s) as f64;
-        let a = self.s1[t] - self.s1[s];
-        let m = a / n;
-        ((self.s2[t] - self.s2[s] - a * m).max(0.0), m)
-    }
 }
 
 /// The optimum a solver found, and how much work its pruning left.
@@ -78,6 +79,24 @@ fn seg(pen: Penalty, len: usize) -> f64 {
     }
 }
 
+/// `seg(pen, k)` for k = 0..=n.
+fn seg_table(pen: Penalty, n: usize) -> Vec<f64> {
+    (0..=n).map(|k| seg(pen, k)).collect()
+}
+
+/// The instruction set can run here, and the candidates of a series of `n` points fit the lanes (below 2^31).
+fn check(isa: Isa, n: usize) -> std::result::Result<(), Error> {
+    if !isa.is_available() {
+        return Err(Error::Unavailable(isa));
+    }
+    if n > i32::MAX as usize {
+        return Err(Error::TooMany(n));
+    }
+    Ok(())
+}
+
+const BEST: &str = "the best instruction set is available";
+
 fn backtrack(last: &[usize], n: usize) -> Vec<usize> {
     let mut cps = Vec::new();
     let mut t = n;
@@ -93,41 +112,69 @@ fn backtrack(last: &[usize], n: usize) -> Vec<usize> {
 }
 
 /// Optimal partitioning: every candidate at every step.
-#[allow(clippy::needless_range_loop)] // copied code; s is a position in the series, not only in f
+///
+/// # Panics
+/// If `y` has more than `i32::MAX` points.
 pub fn op(y: &[f64], pen: Penalty, minseg: usize) -> Result {
+    op_isa(y, pen, minseg, Isa::detect_best()).expect(BEST)
+}
+
+/// [`op`] on the instruction set `isa`.
+pub fn op_isa(
+    y: &[f64],
+    pen: Penalty,
+    minseg: usize,
+    isa: Isa,
+) -> std::result::Result<Result, Error> {
+    check(isa, y.len())?;
     let n = y.len();
     let p = Prefix::new(y);
     let b = beta(pen, n);
+    let seg = seg_table(pen, n);
     let mut f = vec![f64::INFINITY; n + 1];
     let mut last = vec![0usize; n + 1];
     f[0] = -b;
+    let mut cand = Cands::default();
     let mut kept = 0u64;
     for t in minseg..=n {
-        let (mut best, mut arg) = (f64::INFINITY, 0);
-        for s in 0..=(t - minseg) {
-            if s != 0 && s < minseg {
-                continue;
-            }
-            kept += 1;
-            let v = f[s] + b + p.cost(s, t).0 + seg(pen, t - s);
-            if v < best {
-                best = v;
-                arg = s;
-            }
+        // the candidates are s = 0 and minseg..=t - minseg: t - minseg joins now
+        let s = t - minseg;
+        if s == 0 || s >= minseg {
+            cand.push(s, f[s], &p);
         }
+        let m = cand.len();
+        kept += m as u64;
+        let (best, arg) = lanes::best(isa, &cand, m, &At::new(&p, t), b, &seg);
         f[t] = best;
-        last[t] = arg;
+        last[t] = arg as usize;
+        if minseg == 0 {
+            cand.refresh(t, best);
+        }
     }
-    Result {
+    Ok(Result {
         changepoints: backtrack(&last, n),
         cost: f[n],
         kept,
-    }
+    })
 }
 
 /// PELT: drop s when F(s) + C(s, t) + K > F(t); K = 0 for BIC, −ln n for MBIC (the length terms break additivity by at
 /// most ln n).
+///
+/// # Panics
+/// If `y` has more than `i32::MAX` points.
 pub fn pelt(y: &[f64], pen: Penalty, minseg: usize) -> Result {
+    pelt_isa(y, pen, minseg, Isa::detect_best()).expect(BEST)
+}
+
+/// [`pelt`] on the instruction set `isa`.
+pub fn pelt_isa(
+    y: &[f64],
+    pen: Penalty,
+    minseg: usize,
+    isa: Isa,
+) -> std::result::Result<Result, Error> {
+    check(isa, y.len())?;
     let n = y.len();
     let p = Prefix::new(y);
     let b = beta(pen, n);
@@ -135,36 +182,34 @@ pub fn pelt(y: &[f64], pen: Penalty, minseg: usize) -> Result {
         Penalty::Mbic => -(n.max(2) as f64).ln(),
         Penalty::Bic => 0.0,
     };
+    let seg = seg_table(pen, n);
     let mut f = vec![f64::INFINITY; n + 1];
     let mut last = vec![0usize; n + 1];
     f[0] = -b;
-    let mut cand: Vec<usize> = vec![0];
+    let mut cand = Cands::default();
+    cand.push(0, f[0], &p);
     let mut kept = 0u64;
     for t in minseg..=n {
-        let (mut best, mut arg) = (f64::INFINITY, 0);
-        for &s in &cand {
-            if t - s < minseg {
-                continue;
-            }
-            let v = f[s] + b + p.cost(s, t).0 + seg(pen, t - s);
-            if v < best {
-                best = v;
-                arg = s;
-            }
-        }
+        let at = At::new(&p, t);
+        // the candidates in increasing s: those with t - s < minseg are the last ones, left out of the minimum
+        let m = cand.upto(t - minseg);
+        let (best, arg) = lanes::best(isa, &cand, m, &at, b, &seg);
         f[t] = best;
-        last[t] = arg;
+        last[t] = arg as usize;
+        if minseg == 0 {
+            cand.refresh(t, best);
+        }
         kept += cand.len() as u64;
-        cand.retain(|&s| t - s < minseg || f[s] + p.cost(s, t).0 + seg(pen, t - s) + k <= f[t]);
+        lanes::keep_pelt(isa, &mut cand, m, &at, &seg, k, f[t]);
         if t + minseg <= n && t >= minseg {
-            cand.push(t);
+            cand.push(t, f[t], &p);
         }
     }
-    Result {
+    Ok(Result {
         changepoints: backtrack(&last, n),
         cost: f[n],
         kept,
-    }
+    })
 }
 
 /// DUST, 1-D Gaussian (minimum segment length 1). Candidate s at time t: the means θ where it can still beat a new
@@ -173,71 +218,42 @@ pub fn pelt(y: &[f64], pen: Penalty, minseg: usize) -> Result {
 /// MBIC, whose length terms only move this gap against s later): an interval J; I_s ⊂ J → dropped. Against the next
 /// newer candidate r, s loses wherever Σ_{s<i≤r}(y_i − θ)² > F(r) − F(s) (for MBIC the length terms favour r less and
 /// less, never below this): outside an interval; I_s outside it → dropped.
+///
+/// # Panics
+/// If `y` has more than `i32::MAX` points.
 pub fn dust(y: &[f64], pen: Penalty) -> Result {
+    dust_isa(y, pen, Isa::detect_best()).expect(BEST)
+}
+
+/// [`dust`] on the instruction set `isa`.
+pub fn dust_isa(y: &[f64], pen: Penalty, isa: Isa) -> std::result::Result<Result, Error> {
+    check(isa, y.len())?;
     let n = y.len();
     let p = Prefix::new(y);
     let b = beta(pen, n);
+    let seg = seg_table(pen, n);
     let mut f = vec![f64::INFINITY; n + 1];
     let mut last = vec![0usize; n + 1];
     f[0] = -b;
-    let mut cand: Vec<usize> = vec![0];
-    let mut next: Vec<usize> = Vec::new();
+    let mut cand = Cands::default();
+    cand.push(0, f[0], &p);
+    let mut scratch = DustScratch::default();
     let mut kept = 0u64;
     for t in 1..=n {
-        let (mut best, mut arg) = (f64::INFINITY, 0);
-        for &s in &cand {
-            let v = f[s] + b + p.cost(s, t).0 + seg(pen, t - s);
-            if v < best {
-                best = v;
-                arg = s;
-            }
-        }
-        f[t] = best;
-        last[t] = arg;
-        kept += cand.len() as u64;
-        next.clear();
+        let at = At::new(&p, t);
         let m = cand.len();
-        for i in 0..m {
-            let s = cand[i];
-            let (v_s, m_s) = p.cost(s, t);
-            let ns = (t - s) as f64;
-            let r2 = (f[t] - f[s] - v_s) / ns;
-            if r2 < 0.0 {
-                continue;
-            }
-            let rad = r2.sqrt();
-            if let Some(&r) = next.last() {
-                let c = match pen {
-                    Penalty::Mbic => (((t - r) as f64) / ((t - s) as f64)).ln(),
-                    Penalty::Bic => 0.0,
-                };
-                let (v_rs, m_rs) = p.cost(r, s);
-                let nrs = (s - r) as f64;
-                let q = (f[s] - f[r] - c - v_rs) / nrs;
-                if q > 0.0 && (m_s - m_rs).abs() + rad < q.sqrt() {
-                    continue;
-                }
-            }
-            if i + 1 < m {
-                let r = cand[i + 1];
-                let (v_sr, m_sr) = p.cost(s, r);
-                let nsr = (r - s) as f64;
-                let q = (f[r] - f[s] - v_sr) / nsr;
-                let w = q.max(0.0).sqrt();
-                if (m_s - m_sr).abs() - rad > w {
-                    continue;
-                }
-            }
-            next.push(s);
-        }
-        next.push(t);
-        std::mem::swap(&mut cand, &mut next);
+        let (best, arg) = lanes::best(isa, &cand, m, &at, b, &seg);
+        f[t] = best;
+        last[t] = arg as usize;
+        kept += m as u64;
+        lanes::keep_dust(isa, &mut cand, &at, f[t], pen, &mut scratch);
+        cand.push(t, f[t], &p);
     }
-    Result {
+    Ok(Result {
         changepoints: backtrack(&last, n),
         cost: f[n],
         kept,
-    }
+    })
 }
 
 /// σ̂ = MAD(diff y) / (√2 · 0.6745).
@@ -342,10 +358,24 @@ pub fn merge_ramps(z: &[f64], cps: &[usize]) -> Vec<Change> {
 }
 
 /// The detector as the Explorer runs it: centre, scale by max(σ̂, floor · range), DUST, then ramps merged.
+///
+/// # Panics
+/// If `y` has more than `i32::MAX` points.
 pub fn detect(y: &[f64], pen: Penalty, floor: f64) -> Vec<Change> {
+    detect_isa(y, pen, floor, Isa::detect_best()).expect(BEST)
+}
+
+/// [`detect`] on the instruction set `isa`.
+pub fn detect_isa(
+    y: &[f64],
+    pen: Penalty,
+    floor: f64,
+    isa: Isa,
+) -> std::result::Result<Vec<Change>, Error> {
+    check(isa, y.len())?;
     let n = y.len();
     if n < 3 || y.iter().any(|v| !v.is_finite()) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let (lo, hi) = y
         .iter()
@@ -356,11 +386,11 @@ pub fn detect(y: &[f64], pen: Penalty, floor: f64) -> Vec<Change> {
     // copied code; the negation also takes a NaN
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
     if !(sd > 0.0) {
-        return Vec::new();
+        return Ok(Vec::new());
     }
     let mean = y.iter().sum::<f64>() / n as f64;
     let z: Vec<f64> = y.iter().map(|v| (v - mean) / sd).collect();
-    merge_ramps(&z, &dust(&z, pen).changepoints)
+    Ok(merge_ramps(&z, &dust_isa(&z, pen, isa)?.changepoints))
 }
 
 /// The noise floor the Explorer runs with, as a fraction of the range (its `CP_FLOOR`).
@@ -371,7 +401,7 @@ pub const FLOOR: f64 = 0.1;
 /// `n` = 0 there is no series.
 ///
 /// # Panics
-/// If `ys.len()` is not a multiple of `n`.
+/// If `ys.len()` is not a multiple of `n`, or `n` is above `i32::MAX`.
 pub fn detect_batch(
     ys: &[f64],
     n: usize,
@@ -380,6 +410,23 @@ pub fn detect_batch(
     out: &mut Vec<Change>,
     counts: &mut Vec<u32>,
 ) {
+    detect_batch_isa(ys, n, pen, floor, Isa::detect_best(), out, counts).expect(BEST)
+}
+
+/// [`detect_batch`] on the instruction set `isa`. On an error `out` and `counts` are left as they were.
+///
+/// # Panics
+/// If `ys.len()` is not a multiple of `n`.
+pub fn detect_batch_isa(
+    ys: &[f64],
+    n: usize,
+    pen: Penalty,
+    floor: f64,
+    isa: Isa,
+    out: &mut Vec<Change>,
+    counts: &mut Vec<u32>,
+) -> std::result::Result<(), Error> {
+    check(isa, n)?;
     out.clear();
     counts.clear();
     if n == 0 {
@@ -388,7 +435,7 @@ pub fn detect_batch(
             "series of no points, but {} values",
             ys.len()
         );
-        return;
+        return Ok(());
     }
     assert!(
         ys.len() % n == 0,
@@ -396,8 +443,9 @@ pub fn detect_batch(
         ys.len()
     );
     for y in ys.chunks_exact(n) {
-        let found = detect(y, pen, floor);
+        let found = detect_isa(y, pen, floor, isa)?;
         counts.push(found.len() as u32);
         out.extend(found);
     }
+    Ok(())
 }
