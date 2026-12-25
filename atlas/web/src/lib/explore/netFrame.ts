@@ -1,0 +1,304 @@
+// The network band's frame: what the time t changes (level bars and site rings, the sparkline playhead, halos, ▲ or
+// ▼, dimming), as attributes by element id. NetCascade.svelte and NetSbgn.svelte draw their SVG once for a layout and
+// its results; frameAttrs (pure) gives a frame and applyFrame writes it in place with setAttribute only, never adding,
+// moving or removing an element. Values are the simulated values at the output time nearest t (nothing between two
+// outputs is made up); a missing value stays missing. Per frame this is a loop over the nodes, under a millisecond
+// (200 species: about 0.5 ms in Node), so it stays TypeScript (the atlas's rule for hot loops); its cost is the
+// attribute text, not arithmetic a kernel would shorten.
+import type { SimResult } from '../engine/types'
+import { fmtNum } from '../plots/segments'
+import type { Change } from '../wasm/changepoints'
+import type { EvidenceLookup } from './evidence'
+import type { Box, Edge, Graph, Layout, Node, NodeKind } from './graph'
+
+export type NetStyle = 'cascade' | 'sbgn'
+/** By element id, the attributes to write. */
+export type Frame = Map<string, Record<string, string>>
+/** The engine's comparison tolerance, parity.json's (a ModelHandle's `parity` is one). */
+export interface Tolerance {
+  atol: number
+  rtol: number
+  factor: number
+}
+export interface Area {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+/** What the pointer is on: a node (its key), an edge of the graph, or nothing. */
+export type NetHover = { node: string } | { edge: Edge } | null
+
+/** The props of both renderers. */
+export interface NetProps {
+  graph: Graph
+  /** cascadeLayout or sbgnLayout of `graph` (graph.ts); drawn 1 px to 1 px with a margin of PAD on every side */
+  layout: Layout
+  fitted: SimResult
+  changed: SimResult | null
+  t: number
+  tolerance: Tolerance
+  /** the network edges that join an edge's entities (evidence.ts evidenceLookup) */
+  evidence: EvidenceLookup
+  /** knobs.json's time_unit; null: the run names none */
+  timeUnit: string | null
+  /** node keys drawn dim */
+  dim?: ReadonlySet<string>
+  /** change points by "<node key>:fitted" and "<node key>:changed"; `at` indexes that result's times */
+  changepoints?: ReadonlyMap<string, readonly Change[]>
+  /** the measured value nearest t of a node, with its time; null where there is none */
+  measuredAt?: (nodeKey: string, t: number) => { t: number; value: number } | null
+  onhover?: (h: NetHover) => void
+  onpick?: (nodeKey: string) => void
+}
+
+export interface FrameOptions {
+  graph: Graph
+  /** the renderer's element id prefix */
+  prefix: string
+  style: NetStyle
+  /** changed where |changed − fitted| > factor · (atol + rtol · |fitted|), the engine's comparison rule */
+  tolerance: Tolerance
+  dim?: ReadonlySet<string>
+}
+
+export type Part = 'halo' | 'up' | 'down' | 'head' | 'level'
+/** The id of node i of the graph (its group without a part). */
+export const nodeId = (prefix: string, i: number, part?: Part) => (part ? `${prefix}-n${i}-${part}` : `${prefix}-n${i}`)
+export const edgeId = (prefix: string, j: number) => `${prefix}-e${j}`
+/** The opacity of a dimmed node, and of an edge that touches one. */
+export const DIM = '0.35'
+export const EDGE_DIM = '0.25'
+
+export const KIND_WORD: Record<NodeKind, string> = { kinase: 'kinase', site: 'site', tf: 'TF activity', mrna: 'mRNA', protein: 'protein', phospho: 'phospho' }
+
+// ------------------------------------------------------------------ geometry shared by the SVG and the frame
+/** The margin around a renderer's drawing (px): the halo and the ▲ or ▼ of a node on the layout's edge stay inside.
+ *  The drawing is the layout's size plus PAD on every side; the layout's coordinates hold inside it. */
+export const PAD = 8
+const r2 = (v: number) => String(Math.round(v * 100) / 100)
+/** A Cascade tile's sparkline: under its label, the tile's width less its padding. */
+export const sparkArea = (b: Box): Area => ({ x: b.x + 6, y: b.y + 21, w: b.w - 12, h: b.h - 27 })
+/** An SBGN glyph's level bar, at its foot (the site's level is its ring). */
+export const levelBar = (b: Box): Area => ({ x: b.x + 6, y: b.y + b.h - 8, w: b.w - 12, h: 4 })
+/** ▲ or ▼: on the top border near the right corner, clear of the label and the sparkline. */
+export function markPath(b: Box, dir: 1 | -1): string {
+  const cx = b.x + b.w - 10, cy = b.y
+  return dir > 0 ? `M ${cx - 5} ${cy + 4} L ${cx} ${cy - 4} L ${cx + 5} ${cy + 4} Z` : `M ${cx - 5} ${cy - 4} L ${cx} ${cy + 4} L ${cx + 5} ${cy - 4} Z`
+}
+/** A site's ellipse from its top, clockwise: pathLength 100, so a dash of 100 · level draws the level. */
+export function ringPath(b: Box): string {
+  const cx = b.x + b.w / 2, cy = b.y + b.h / 2, rx = b.w / 2, ry = b.h / 2
+  return `M ${cx} ${cy - ry} A ${rx} ${ry} 0 0 1 ${cx} ${cy + ry} A ${rx} ${ry} 0 0 1 ${cx} ${cy - ry}`
+}
+
+// ------------------------------------------------------------------ values
+/** The index of the time nearest t (the earlier of two as near); the first or last outside; -1 for no time. */
+export function nearest(times: ArrayLike<number>, t: number): number {
+  const n = times.length
+  if (!n || Number.isNaN(t)) return -1
+  if (t <= times[0]) return 0
+  if (t >= times[n - 1]) return n - 1
+  let lo = 0, hi = n - 1
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1
+    if (times[mid] <= t) lo = mid
+    else hi = mid
+  }
+  return t - times[lo] <= times[hi] - t ? lo : hi
+}
+
+/** A species' value at index i of a result; null where it has none (no species, not simulated, not finite). */
+export function valueAt(r: SimResult | null, sbml: string | null, i: number): number | null {
+  if (!r || sbml === null || i < 0) return null
+  const v = r.series.get(sbml)?.[i]
+  return v !== undefined && Number.isFinite(v) ? v : null
+}
+
+const ranges = new WeakMap<SimResult, Map<string, [number, number] | null>>()
+/** The least and greatest finite value of a species in a result (a result is never changed: cached). */
+function rangeIn(r: SimResult, sbml: string): [number, number] | null {
+  let of = ranges.get(r)
+  if (!of) ranges.set(r, (of = new Map()))
+  let range = of.get(sbml)
+  if (range === undefined) {
+    let lo = Infinity, hi = -Infinity
+    for (const v of r.series.get(sbml) ?? []) {
+      if (!Number.isFinite(v)) continue
+      if (v < lo) lo = v
+      if (v > hi) hi = v
+    }
+    range = lo <= hi ? [lo, hi] : null
+    of.set(sbml, range)
+  }
+  return range
+}
+
+/** The range a node's sparkline and level are drawn on: of as fitted and your change together; null: no curve. */
+export function curveRange(n: Node, fitted: SimResult, changed: SimResult | null): [number, number] | null {
+  if (n.sbml_id === null) return null
+  const a = rangeIn(fitted, n.sbml_id), b = changed ? rangeIn(changed, n.sbml_id) : null
+  if (!a || !b) return a ?? b
+  return [Math.min(a[0], b[0]), Math.max(a[1], b[1])]
+}
+
+/** ▲ (1) or ▼ (-1) where your change leaves the tolerance around as fitted; 0 within it or where either is missing. */
+export function direction(f: number | null, c: number | null, tol: Tolerance): -1 | 0 | 1 {
+  if (f === null || c === null) return 0
+  const d = c - f
+  return Math.abs(d) > tol.factor * (tol.atol + tol.rtol * Math.abs(f)) ? (d > 0 ? 1 : -1) : 0
+}
+
+/** A halo's stroke: wider for a larger change relative to as fitted, from 2.5 to 6 px; a change from 0 is the widest. */
+const haloWidth = (f: number, c: number) => r2(Math.min(6, Math.max(2.5, (Math.abs(c - f) / Math.abs(f)) * 16)))
+const fraction = (t: number, t0: number, t1: number) => (t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 0)
+
+// ------------------------------------------------------------------ the frame
+const HIDDEN = { visibility: 'hidden' }
+
+/** The attributes of every element the time t changes, for every node of `layout` and every edge it draws. */
+export function frameAttrs(layout: Layout, fitted: SimResult, changed: SimResult | null, t: number, o: FrameOptions): Frame {
+  const frame: Frame = new Map()
+  const fi = nearest(fitted.times, t), ci = changed ? nearest(changed.times, t) : -1
+  const u = fraction(t, fitted.times[0], fitted.times[fitted.times.length - 1])
+  o.graph.nodes.forEach((n, i) => {
+    const box = layout.nodes.get(n.key)
+    if (!box) return
+    const id = (part?: Part) => nodeId(o.prefix, i, part)
+    const f = valueAt(fitted, n.sbml_id, fi), c = valueAt(changed, n.sbml_id, ci)
+    const dir = direction(f, c, o.tolerance)
+    const range = curveRange(n, fitted, changed)
+    frame.set(id(), { opacity: o.dim?.has(n.key) ? DIM : '1' })
+    frame.set(id('halo'), dir ? { visibility: 'visible', 'data-dir': dir > 0 ? 'up' : 'down', 'stroke-width': haloWidth(f!, c!) } : HIDDEN)
+    frame.set(id('up'), { visibility: dir > 0 ? 'visible' : 'hidden' })
+    frame.set(id('down'), { visibility: dir < 0 ? 'visible' : 'hidden' })
+    if (o.style === 'cascade') {
+      const a = sparkArea(box), x = r2(a.x + a.w * u)
+      frame.set(id('head'), range ? { visibility: 'visible', x1: x, x2: x } : HIDDEN)
+    } else {
+      // the level of your change where there is one, else of as fitted
+      const v = changed ? c : f
+      const level = v === null || !range || range[1] === range[0] ? null : (v - range[0]) / (range[1] - range[0])
+      frame.set(id('level'), level === null ? HIDDEN
+        : n.kind === 'site' ? { visibility: 'visible', 'stroke-dasharray': `${r2(level * 100)} 100` }
+        : { visibility: 'visible', width: r2(levelBar(box).w * level) })
+    }
+  })
+  layout.edges.forEach((e, j) => frame.set(edgeId(o.prefix, j), { opacity: o.dim && (o.dim.has(e.from) || o.dim.has(e.to)) ? EDGE_DIM : '1' }))
+  return frame
+}
+
+const found = new WeakMap<object, Map<string, Element>>()
+function index(root: ParentNode): Map<string, Element> {
+  const byId = new Map<string, Element>()
+  for (const el of Array.from(root.querySelectorAll('[id]'))) byId.set(el.getAttribute('id')!, el)
+  found.set(root, byId)
+  return byId
+}
+
+/** Writes a frame into the elements under `root`: setAttribute only, and only where the value differs. The elements
+ *  are found once, and again (at most once a frame) after a re-render replaced one or gave it another id; an id
+ *  `root` does not hold is skipped. */
+export function applyFrame(root: ParentNode, frame: Frame): void {
+  let byId = found.get(root)
+  let fresh = false
+  const held = (el: Element | undefined, id: string): el is Element => !!el && el.isConnected && el.getAttribute('id') === id
+  for (const [id, attrs] of frame) {
+    let el = byId?.get(id)
+    if (!held(el, id) && !fresh) {
+      byId = index(root)
+      fresh = true
+      el = byId.get(id)
+    }
+    if (!held(el, id)) continue
+    for (const name in attrs) if (el.getAttribute(name) !== attrs[name]) el.setAttribute(name, attrs[name])
+  }
+}
+
+// ------------------------------------------------------------------ the static drawing
+/** Sparkline paths are in whole 1/SPARK_SCALE px, drawn under scale(1 / SPARK_SCALE). */
+export const SPARK_SCALE = 10
+
+/** A curve in a sparkline's area, in whole tenths of a px: x on [t0, t1], y on [lo, hi] (a flat curve through the
+ *  middle); broken at a missing value. Built once per result for every node, never per frame. Its cost is the text,
+ *  not the arithmetic (one multiply-add a point, nothing a SIMD kernel would shorten): integers write about four
+ *  times faster than decimals (200 species: about 8 ms a result, against 30). */
+export function sparkPath(times: ArrayLike<number>, values: ArrayLike<number>, a: Area, t0: number, t1: number, lo: number, hi: number): string {
+  const span = t1 - t0, range = hi - lo, foot = a.y + a.h, middle = a.y + a.h / 2
+  let d = '', open = false
+  for (let i = 0; i < values.length; i++) {
+    const v = values[i]
+    if (!Number.isFinite(v)) {
+      open = false
+      continue
+    }
+    const t = times[i]
+    const x = a.x + (span > 0 ? (t <= t0 ? 0 : t >= t1 ? a.w : (a.w * (t - t0)) / span) : 0)
+    const y = range > 0 ? foot - (a.h * (v - lo)) / range : middle
+    d += (d ? (open ? ' L' : ' M') : 'M') + Math.round(x * SPARK_SCALE) + ' ' + Math.round(y * SPARK_SCALE)
+    open = true
+  }
+  return d
+}
+
+/** The x of each change point in a sparkline's area: the time of its `at` in the result it was found on. */
+export function tickXs(changes: readonly Change[] | undefined, r: SimResult | null, a: Area, t0: number, t1: number): number[] {
+  if (!changes || !r) return []
+  return changes.flatMap((c) => {
+    const at = r.times[c.at]
+    return at === undefined || !Number.isFinite(at) ? [] : [Math.round((a.x + a.w * fraction(at, t0, t1)) * 100) / 100]
+  })
+}
+
+/** Where a card goes in the drawing: right of its anchor and level with its top where it fits, else left; above it
+ *  in the lower half. */
+export function cardStyle(a: Area, width: number, height: number, cardWidth = 280): string {
+  const x = a.x + a.w + 8 + cardWidth <= width ? `left: ${a.x + a.w + 8}px` : `right: ${width - a.x + 8}px`
+  const y = a.y < height / 2 ? `top: ${a.y}px` : `bottom: ${height - a.y - a.h}px`
+  return `${x}; ${y}`
+}
+
+// ------------------------------------------------------------------ the node's hover card
+export interface CardRow {
+  label: string
+  value: string
+  /** ▲ or ▼ against as fitted; the difference itself is never shown */
+  dir?: 1 | -1
+}
+export interface NodeCard {
+  title: string
+  kind: string
+  rows: CardRow[]
+}
+
+/** The hover card of a node at t: as fitted, your change (when there is one) and the measured value nearest in time
+ *  (when the page gives them), each "no value" where there is none. */
+export function nodeCard(n: Node, fitted: SimResult, changed: SimResult | null, t: number,
+  o: { tolerance: Tolerance; timeUnit: string | null; measuredAt?: NetProps['measuredAt'] }): NodeCard {
+  const show = (v: number | null) => (v === null ? 'no value' : fmtNum(v))
+  const f = valueAt(fitted, n.sbml_id, nearest(fitted.times, t))
+  const rows: CardRow[] = [{ label: 'as fitted', value: show(f) }]
+  if (changed) {
+    const c = valueAt(changed, n.sbml_id, nearest(changed.times, t)), dir = direction(f, c, o.tolerance)
+    rows.push(dir ? { label: 'your change', value: show(c), dir } : { label: 'your change', value: show(c) })
+  }
+  if (o.measuredAt) {
+    const m = o.measuredAt(n.key, t)
+    rows.push(m ? { label: `measured, ${fmtNum(m.t)}${o.timeUnit ? ` ${o.timeUnit}` : ''}`, value: show(m.value) } : { label: 'measured', value: 'no value' })
+  }
+  return { title: n.label ?? n.id, kind: KIND_WORD[n.kind], rows }
+}
+
+/** Each path of a layout with the graph's edge it draws (layout and frame share the index j). */
+export function drawnEdges(g: Graph, layout: Layout): { j: number; d: string; edge: Edge | undefined }[] {
+  const byEnds = new Map(g.edges.map((e) => [`${e.from}\n${e.to}`, e]))
+  return layout.edges.map((p, j) => ({ j, d: p.d, edge: byEnds.get(`${p.from}\n${p.to}`) }))
+}
+
+/** The nodes of a layout, each with its index in the graph (the frame's ids) and its box. */
+export function drawnNodes(g: Graph, layout: Layout): { n: Node; i: number; box: Box }[] {
+  return g.nodes.flatMap((n, i) => {
+    const box = layout.nodes.get(n.key)
+    return box ? [{ n, i, box }] : []
+  })
+}

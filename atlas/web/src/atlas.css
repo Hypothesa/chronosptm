@@ -80,6 +80,19 @@ table.data td.null { color: var(--pkv-bad-ink); font-style: italic; }
 pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border); border-radius: var(--pkv-radius-sm); padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
 .side-by-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--pkv-space-3); }
 .side-by-side > * { min-width: 0; }
+/* the network band's hover cards (lib/explore: a node's values in NetCascade and NetSbgn, an edge's in NetEdgeCard) */
+.net-card { position: absolute; z-index: 3; width: 280px; box-sizing: border-box; pointer-events: none; background: var(--atlas-surface); color: var(--atlas-ink); border: 1px solid var(--atlas-border-strong); border-radius: 10px; box-shadow: 0 6px 20px color-mix(in srgb, var(--atlas-ink) 18%, transparent); padding: 8px 12px; font-size: var(--pkv-text-xs); line-height: 1.35; }
+.net-card h5 { margin: 0 0 4px; font-size: var(--pkv-text-sm); overflow-wrap: anywhere; }
+.net-card h5 .kind, .net-card .param { color: var(--atlas-ink-3); font-weight: 400; }
+.net-card table { border-collapse: collapse; width: 100%; }
+.net-card td { padding: 1px 0; vertical-align: top; overflow-wrap: anywhere; }
+.net-card td:first-child { color: var(--atlas-ink-2); padding-right: 10px; white-space: nowrap; }
+.net-card td.num { text-align: right; font-variant-numeric: tabular-nums; }
+.net-card .up { color: var(--atlas-up); margin-left: 4px; }
+.net-card .down { color: var(--atlas-down); margin-left: 4px; }
+.net-card .sub { margin: 6px 0 2px; color: var(--atlas-ink-3); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; font-size: 0.68rem; }
+.net-card p { margin: 0; }
+.net-card .row + .row { border-top: 1px solid var(--atlas-border); margin-top: 4px; padding-top: 4px; }
 
 @media print {
   :root, [data-theme='dark'] { --pkv-bg: #fff; --pkv-surface: #fff; --pkv-surface-2: #f1f3f6; --pkv-ink: #1b1f27; --pkv-ink-2: #48505e; --pkv-ink-3: #5f6776; --pkv-border: #dde1e7; color-scheme: light; }
