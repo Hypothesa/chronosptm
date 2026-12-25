@@ -62,3 +62,22 @@ describe('theme tokens', () => {
       for (const [fg, bg] of PAIRS) expect(contrast(t[fg], t[bg]), `${scheme}: ${fg} on ${bg}`).toBeGreaterThanOrEqual(4.5)
   })
 })
+
+/** [classes, attributes and pseudo-classes; elements] of a compound selector without ids or functional pseudo-classes. */
+function specificity(selector: string): number {
+  const classLike = selector.match(/\.[\w-]+|\[[^\]]*\]|:[\w-]+/g) ?? []
+  const elements = selector.replace(/\.[\w-]+|\[[^\]]*\]|:[\w-]+/g, '').match(/[a-z]+/g) ?? []
+  return classLike.length * 100 + elements.length
+}
+
+describe('segmented control', () => {
+  it('the selected segment keeps its look on hover', () => {
+    const rules = [...css.matchAll(/^(\.seg[^{]*)\{([^}]*)\}/gm)].map((r, order) => ({ selectors: r[1].split(',').map((s) => s.trim()), body: r[2], order }))
+    const hover = rules.find((r) => r.selectors.includes('.seg > button:hover'))!
+    for (const state of ['.on', "[aria-pressed='true']"]) {
+      // the selected rule that applies to a button must beat the hover rule: more specific, or as specific and later
+      const wins = rules.some((r) => /var\(--atlas-surface\)/.test(r.body) && r.selectors.some((s) => (s === `.seg > button${state}`) && (specificity(s) > specificity('.seg > button:hover') || (specificity(s) === specificity('.seg > button:hover') && r.order > hover.order))))
+      expect(wins, `.seg > button${state}`).toBe(true)
+    }
+  })
+})

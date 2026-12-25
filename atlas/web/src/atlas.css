@@ -40,7 +40,7 @@ button:disabled { opacity: 0.5; cursor: default; box-shadow: none; }
 /* segmented control: a sunken track with a raised selected chip */
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--atlas-surface-2); }
 .seg > *, .seg > button:hover { border: 0; border-radius: 8px; background: transparent; color: var(--atlas-ink-2); }
-.seg > .on, .seg > [aria-pressed='true'] { background: var(--atlas-surface); color: var(--atlas-accent); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.seg > .on, .seg > [aria-pressed='true'], .seg > button.on, .seg > button[aria-pressed='true'] { background: var(--atlas-surface); color: var(--atlas-accent); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
 /* tabs: a soft pill */
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 var(--pkv-space-3); }
 .tabs > button { background: transparent; color: var(--atlas-ink-2); font-weight: 400; border-radius: 9px; padding: 6px 11px; }
