@@ -6,7 +6,7 @@
 // With a request (a file, or - for stdin) it then simulates the model and prints {compiler, columns, rows}: one row per
 // requested time, from t = 0. A request is {times, settings, preinit, selections}: the output times, sbmlsim-core's
 // solver settings (required; the gather passes the run's own tolerances), [id, value] pairs set before the start, and
-// the ids to report (null: every one the model has).
+// the ids to report (null: every one the model has; an id the model does not have is left out of the columns).
 //
 // Errors are one line on stderr, with no path: exit 2 for the usage, 3 when sbmlsim-core is not installed (or not the
 // version the atlas pins), 1 when the model cannot be read, compiled or simulated.
@@ -64,9 +64,10 @@ if (requestFile !== undefined) {
   }
   const times = request.times ?? []
   if (!Array.isArray(times) || times.length === 0) fail(1, 'the simulation request has no times')
-  const ids = description.selections.map((s) => s.id)
-  const selections = ['time', ...(request.selections ?? ids).filter((id) => id !== 'time')]
-  for (const id of selections.slice(1)) if (!ids.includes(id)) fail(1, `the compiled model has no ${id}`)
+  // an id the model does not have is left out of the columns: the gather's parity names that series, and compares the
+  // others
+  const ids = new Set(description.selections.map((s) => s.id))
+  const selections = ['time', ...(request.selections ?? [...ids]).filter((id) => id !== 'time' && ids.has(id))]
   try {
     const runtime = await createRuntime({ engine: wasmOf('engine'), mathlib: wasmOf('mathlib') })
     const model = await runtime.instantiate(wasm, description)

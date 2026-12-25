@@ -136,10 +136,12 @@ the run's licence gate; each is null when the bundle does not hold that file. A 
 
 Written by `atlas/build/engine.py` for every run whose bundle holds `provenance/model/model.xml`, under the same licence
 gate as `model.xml` (`engine` is null otherwise). The gather compiles with Node.js 26 and the `sbmlsim-core` of
-`atlas/web` (`npm ci` there first; `atlas/web/scripts/compile-model.mjs`). A model that cannot be lifted, compiled or
-simulated, or a machine without Node.js, never fails the gather: `knobs.json` is still written, `model.wasm` and
-`model.json` are not, and `parity.json` has `reproduces: false` and its `reason`. Every file is the same, byte for
-byte, for the same inputs.
+`atlas/web` (`npm ci` there first; `atlas/web/scripts/compile-model.mjs`). `model.wasm` and `model.json` are in
+`engine/` only when `parity.json` has `reproduces: true`. A model that cannot be lifted, compiled, simulated or
+compared (no stored trajectories, a stored series the model has no state for), one that differs from its stored
+trajectories, or a machine without Node.js, never fails the gather: `engine/` then holds `knobs.json`, `parity.json`
+with `reproduces: false` and its `reason`, and `lifted.xml` if the model was lifted, and nothing the browser could
+run. Every file is the same, byte for byte, for the same inputs.
 
 `lifted.xml` is the fitted SBML, edited in its XML DOM, with these constant parameters added. At their defaults the
 model is the fitted one:
@@ -152,8 +154,11 @@ model is the fitted one:
 | `atlas_w_<K>__<S>` | the W entry | the weight of kinase K in the inflow `S_<S>` of site S, in place of the rule's number |
 | `atlas_w_<TF>__<G>` | the TF matrix entry | the weight of TF in the TF input `TFinput_<G>` of gene G, in place of the rule's number |
 
-`<K>`, `<S>`, `<TF>` and `<G>` are the ids of the bundle's `tables/matrix_labels.parquet` as PhosKinTime writes them in
-SBML (every character other than a letter, digit or `_` is `_`). Knockdown sets the fitted `A_<gene>` and knockout the
+`<K>`, `<S>`, `<TF>` and `<G>` are the names of the bundle's `tables/matrix_labels.parquet` as PhosKinTime v0.8.0
+writes them into SBML ids (`phoskintime.networkmodel.exchange.sbml.sid`, copied into `atlas/build/engine.py`): every
+character other than a letter, digit or `_` becomes `_`, runs of `_` collapse to one, and leading and trailing `_` are
+stripped, so `TGF-β1` is `TGF_1`, `CK2α` is `CK2` and `ABC_-1` is `ABC_1`. The model's own ids are found the same way
+(`sid("ck", K)`, `sid("X", gene, site)`, `sid("S", site)`, `sid("TFinput", G)`, …). Knockdown sets the fitted `A_<gene>` and knockout the
 fitted `ck_<K>`. Only what the model has is lifted: a kinase without `ck_<K>`, a drive that is not an assignment rule,
 or an edge whose rule has no single `(number) * driver` term equal to the matrix entry gets no parameter, and
 `knobs.json` lists it in `omitted` with the reason.
@@ -175,7 +180,8 @@ or an edge whose rule has no single `(number) * driver` term equal to the matrix
  "solver": {"atol": 1e-08, "rtol": 1e-08, "max_steps": 200000, "from": {"atol": "provenance/config_resolved.yaml: …"}}}
 ```
 
-`parameters` are the rows of the bundle's `tables/parameters.parquet` of scenario `fit`, sample `best`, with their
+`parameters` are the rows of the bundle's `tables/parameters.parquet` of scenario `fit`, sample `best` (a bundle
+without that table has none, and `omitted` says so), with their
 value, bounds, status and profile bounds as the bundle states them; `sbml_id` comes from the bundle's PEtab parameter
 table (null if it names none). `layer` is "kinase" for a kinase's parameter, "phospho" for a site's, else the layer of
 the first reaction whose rate law uses it (directly or through the assignment rules: its reactants' species, `R_`
@@ -184,7 +190,7 @@ it changes nothing). The fitted model's other parameters are the ones its assign
 `species` are what the page draws: a kinase's activity `Kt_<K>`, a site's form `X_<S>`, a TF's input driver, each
 gene's mRNA `R_<G>` and total protein `Ptotal_<G>`; `entity_id` is the study's entity it joins to in the public export,
 as `runs/trajectories.parquet` joins. `t_end` is the last stored trajectory time and `measured_times` the times of the
-observed ones. `solver` is the run's own `ode_abs_tol`, `ode_rel_tol` and `ode_max_steps` from its
+observed ones, both of the rows parity compares (scenario `fit`, sample `best`, no condition). `solver` is the run's own `ode_abs_tol`, `ode_rel_tol` and `ode_max_steps` from its
 `provenance/config_resolved.yaml` (at its top or in `raw_config`); a value it does not state is null, never invented.
 Any field the bundle lacks is null; `label`s are null because the bundle states none.
 
@@ -205,7 +211,9 @@ The compiled `lifted.xml`, at its defaults, is simulated from t = 0 at every sto
 site's row with `X_<protein>_<site>`, a protein's with `Ptotal_<protein>`, an mRNA's with `R_<protein>`, and a
 prescribed mRNA (a TF's data drive) with `TFD_<protein>`. A layer the bundle manifest states in fold change over a
 baseline time is compared as sim(t) / sim(baseline). The run reproduces when every point is within
-`100 * (atol + rtol * |stored|)` and every stored point could be compared; the factor is never loosened. `atol` and
+`100 * (atol + rtol * |stored|)` and every stored point could be compared; the factor is never loosened. A series
+that cannot be compared (the model has no state for it, or its baseline is 0) is listed in `unmatched` with the reason,
+and the others are still compared. `atol` and
 `rtol` are the run's own; when its configuration states none they are sbmlsim-core's own defaults (`atol` 1e-12,
 `rtol` 1e-8, those it gives a PEtab problem) and `tolerances` says so.
 

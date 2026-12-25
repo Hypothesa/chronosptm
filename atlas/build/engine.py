@@ -37,7 +37,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from atlas.build.common import shorten_home, write_json
+from atlas.build.common import bundle_root, shorten_home, write_json
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "atlas" / "web" / "scripts" / "compile-model.mjs"
@@ -63,7 +63,6 @@ NEEDED = ("manifest.json", "provenance/model/model.xml", "provenance/config_reso
 LAYERS = {"phospho": "phospho", "psite": "phospho", "protein": "protein", "rna": "mrna", "mrna": "mrna"}
 #: the layer of a species of PhosKinTime's SBML, by the prefix of its id
 SPECIES_LAYER = {"R": "mrna", "P": "protein", "X": "phospho"}
-PSITE = re.compile(r"^([A-Z])_?(\d+)$")
 
 
 class EngineError(ValueError):
@@ -74,9 +73,60 @@ class EngineMissing(EngineError):
     """Node.js or sbmlsim-core is not installed where the gather runs."""
 
 
-def sbml_id(name: str) -> str:
-    """A gene, kinase or site name as it appears in SBML ids (PhosKinTime v0.8.0, ``networkmodel.sim.model.sbml_id``)."""
-    return re.sub(r"[^A-Za-z0-9_]", "_", str(name))
+# chronosptm atlas: copied from PhosKinTime v0.8.0 (64c8f8664c6968a1486483a719035a92fdac0126),
+# phoskintime/networkmodel/exchange/sbml.py, sid(); BSD-3-Clause, Copyright (c) 2025, Abhinav Mishra:
+# atlas/LICENSES/phoskintime.txt. See THIRD_PARTY.md. Unchanged but for this comment.
+def sid(prefix: str, *parts: object) -> str:
+    """Build a valid SBML SId from a prefix and name parts.
+
+    Every part is converted to a string, characters outside ``[A-Za-z0-9_]`` become ``_``, runs of ``_`` are collapsed
+    and leading/trailing ``_`` stripped; the tokens are joined with ``_`` and prefixed with ``id_`` if the result
+    does not start with a letter or ``_``. Uniqueness is not guaranteed here; it is checked explicitly when ids are
+    added to a plan.
+
+    Args:
+        prefix (str): Leading token, e.g. ``"R"``, ``"X"`` or ``"rx"``.
+        *parts (object): Further tokens (gene, site, kinase names, ...).
+
+    Returns:
+        str: The sanitised identifier.
+
+    Raises:
+        ValueError: If a token is empty after sanitising.
+    """
+    tokens = []
+    for part in (prefix,) + parts:
+        s = re.sub(r"[^A-Za-z0-9_]", "_", str(part))
+        s = re.sub(r"_+", "_", s).strip("_")
+        if not s:
+            raise ValueError(f"Empty SBML identifier token: {part!r}")
+        tokens.append(s)
+    result = "_".join(tokens)
+    if not re.match(r"^[A-Za-z_]", result):
+        result = "id_" + result
+    return result
+
+
+def ident(prefix: str, *parts: object) -> str | None:
+    """``sid(prefix, *parts)``, the id PhosKinTime's SBML gives a gene's, kinase's or site's element; None for a name
+    that has no token (PhosKinTime writes no model for it)."""
+    try:
+        return sid(prefix, *parts)
+    except ValueError:
+        return None
+
+
+def token(*parts: object) -> str | None:
+    """The tokens ``sid`` writes for ``parts``, joined with ``_`` (the part of an id after its prefix); None as ``ident``."""
+    found = ident("x", *parts)
+    return None if found is None else found[2:]
+
+
+def fitted(rows: list[dict]) -> list[dict]:
+    """The rows of a bundle table that are the fit itself: scenario "fit", sample "best", no condition. knobs.json and
+    parity.json read the same rows."""
+    return [r for r in rows if r.get("scenario") == "fit" and r.get("sample_id") == "best"
+            and r.get("condition") is None]
 
 
 # ------------------------------------------------------------------ the bundle
@@ -84,10 +134,7 @@ def members(bundle: Path) -> dict[str, bytes]:
     """The files of ``NEEDED`` the bundle holds, by their path under its root (the folder of its manifest.json)."""
     with zipfile.ZipFile(bundle) as z:
         names = set(z.namelist())
-        roots = sorted((n for n in names if n.endswith("manifest.json") and n.count("/") <= 1), key=len)
-        if not roots:
-            raise EngineError(f"{bundle.name}: no manifest.json at the top or one folder deep")
-        base = roots[0][: -len("manifest.json")]
+        base = bundle_root(names, bundle.name)
         return {n: z.read(base + n) for n in NEEDED if base + n in names}
 
 
@@ -326,15 +373,20 @@ def lift(sbml: str, w: WMatrix, tf: TfMatrix) -> tuple[str, Lifted]:
 
     t_unit = out.time_unit
     for kinase in w.cols:
-        k = sbml_id(kinase)
-        entry = {"ck": f"ck_{k}" if f"ck_{k}" in out.constants else None, "inh": None, "ton": None, "toff": None,
-                 "pulse_toff": None, "pulse_tau": None, "drive": f"K_{k}" if f"K_{k}" in out.species else None,
-                 "activity": f"Kt_{k}" if f"Kt_{k}" in out.rules else None}
+        # the ids PhosKinTime's SBML gives the kinase (exchange.sbml.sid): ck_<K>, its drive K_<K>, its activity Kt_<K>
+        k, ck, drive_id, kt = token(kinase), ident("ck", kinase), ident("K", kinase), ident("Kt", kinase)
+        entry = {"ck": ck if ck in out.constants else None, "inh": None, "ton": None, "toff": None,
+                 "pulse_toff": None, "pulse_tau": None, "drive": drive_id if drive_id in out.species else None,
+                 "activity": kt if kt in out.rules else None}
         out.kinases[kinase] = entry
-        uses = [c for m in maths for c in m.iter(f"{{{MATHML}}}ci") if "".join(c.itertext()).strip() == f"ck_{k}"]
+        if k is None:
+            out.omitted.append({"what": f"inhibit {kinase} or withdraw its stimulus",
+                                "why": "the name has no SBML token (PhosKinTime's sid)"})
+            continue
+        uses = [c for m in maths for c in m.iter(f"{{{MATHML}}}ci") if "".join(c.itertext()).strip() == ck]
         if entry["ck"] is None or not uses:
-            out.omitted.append({"what": f"inhibit {kinase}", "why": f"the model has no constant parameter ck_{k}"
-                                if entry["ck"] is None else f"the model never uses ck_{k}"})
+            out.omitted.append({"what": f"inhibit {kinase}", "why": f"the model has no constant parameter {ck}"
+                                if entry["ck"] is None else f"the model never uses {ck}"})
         else:
             entry["inh"] = add(f"atlas_inh_{k}", 0, "dimensionless", f"atlas: fraction of {kinase}'s activity "
                                                                     "inhibited (0: as fitted)")
@@ -345,13 +397,13 @@ def lift(sbml: str, w: WMatrix, tf: TfMatrix) -> tuple[str, Lifted]:
                     "and", _apply("geq", _time(), _ci(entry["ton"])), _apply("lt", _time(), _ci(entry["toff"])))),
                     _m("otherwise", _cn(0)))
                 factor = _apply("minus", _cn(1), _apply("times", _ci(entry["inh"]), window))
-                term = _apply("times", _ci(f"ck_{k}"), factor)
+                term = _apply("times", _ci(ck), factor)
                 term.tail = c.tail
                 c.getparent().replace(c, term)
-        rule = rules.get(f"K_{k}")
+        rule = rules.get(drive_id)
         if rule is None or rule.find(f"{{{MATHML}}}math") is None or len(rule.find(f"{{{MATHML}}}math")) != 1:
             out.omitted.append({"what": f"withdraw the stimulus of {kinase}",
-                                "why": f"the model's drive K_{k} is not an assignment rule"})
+                                "why": f"the model's drive {drive_id} is not an assignment rule"})
             continue
         entry["pulse_toff"] = add(f"atlas_pulse_toff_{k}", NEVER, t_unit,
                                   f"atlas: time the stimulus of {kinase} is withdrawn")
@@ -376,12 +428,17 @@ def lift(sbml: str, w: WMatrix, tf: TfMatrix) -> tuple[str, Lifted]:
                           _m("piece", _cn(1), _apply("leq", _ci(entry["pulse_tau"]), _cn(0))),
                           _m("otherwise", relax)))
 
-    def edge(kind: str, var: str, drivers: list[str], source: str, target: str, value: float) -> str | None:
+    def edge(kind: str, var: str | None, drivers: list[str | None], source: str, target: str,
+             value: float) -> str | None:
         what = f"the {'kinase' if kind == 'kinase-site' else 'TF'} {source} on {target}"
+        if var is None or token(source) is None or token(target) is None:
+            out.omitted.append({"what": f"remove {what}", "why": "a name has no SBML token (PhosKinTime's sid)"})
+            return None
         rule = rules.get(var)
         if rule is None:
             out.omitted.append({"what": f"remove {what}", "why": f"the model has no assignment rule {var}"})
             return None
+        drivers = [d for d in drivers if d is not None]
         found = [(d, el) for d in drivers for el in _weighted(rule, d)]
         if len(found) != 1:
             out.omitted.append({"what": f"remove {what}", "why": f"{var} has {len(found)} terms (number) * "
@@ -393,7 +450,7 @@ def lift(sbml: str, w: WMatrix, tf: TfMatrix) -> tuple[str, Lifted]:
             out.omitted.append({"what": f"remove {what}", "why": f"the weight in {var} is {literal!r}, the bundle's "
                                                                   f"matrix entry {value!r}"})
             return None
-        pid = add(f"atlas_w_{sbml_id(source)}__{sbml_id(target)}", literal, "dimensionless",
+        pid = add(f"atlas_w_{token(source)}__{token(target)}", literal, "dimensionless",
                   f"atlas: weight of {what} (as fitted)")
         node = _ci(pid)
         node.tail = weight.tail
@@ -401,11 +458,12 @@ def lift(sbml: str, w: WMatrix, tf: TfMatrix) -> tuple[str, Lifted]:
         out.edges.append({"kind": kind, "from": source, "to": target, "param": pid, "value": literal})
         return driver
 
+    # a site's inflow S_<site> (sid("S", gene, site), the same as sid("S", "<gene>_<site>")) and a gene's TF input
+    # TFinput_<gene>; the TF enters as its data drive, its total protein, or a kinase's activity or drive
     for site, kinase, value in w.entries():
-        edge("kinase-site", f"S_{sbml_id(site)}", [f"Kt_{sbml_id(kinase)}"], kinase, site, value)
+        edge("kinase-site", ident("S", site), [ident("Kt", kinase)], kinase, site, value)
     for gene, factor_tf, value in tf.entries():
-        t = sbml_id(factor_tf)
-        driver = edge("tf-gene", f"TFinput_{sbml_id(gene)}", [f"{p}_{t}" for p in ("TFD", "Ptotal", "Kt", "K")],
+        driver = edge("tf-gene", ident("TFinput", gene), [ident(p, factor_tf) for p in ("TFD", "Ptotal", "Kt", "K")],
                       factor_tf, gene, value)
         if driver is not None:
             out.tfs.setdefault(factor_tf, driver)
@@ -482,16 +540,23 @@ def knobs(bundle: Path, lifted: Lifted, entity: Entity | None = None) -> dict:
     """``knobs.json`` of a run: what the page offers (atlas/FORMAT.md). ``entity(kind, protein, psite)`` joins a state
     to an entity of the atlas ("ptm_site", "protein" or "transcript"); without it every ``entity_id`` is null."""
     files = members(bundle)
+    return _knobs(files, lifted, entity, solver(files))
+
+
+def _knobs(files: dict[str, bytes], lifted: Lifted, entity: Entity | None, tol: dict) -> dict:
+    """``knobs`` on the bundle's files as ``members`` read them, with the run's ``solver`` settings."""
     entity = entity or (lambda kind, protein, psite: None)
-    fit = [r for r in _rows(files, "tables/parameters.parquet") if r.get("scenario") == "fit"
-           and r.get("sample_id") == "best"]
+    omitted = list(lifted.omitted)
+    if "tables/parameters.parquet" not in files:
+        omitted.append({"what": "set a fitted parameter", "why": "the bundle has no tables/parameters.parquet"})
+    fit = fitted(_rows(files, "tables/parameters.parquet"))
     ids = _petab_ids(files)
     parameters = []
     for r in fit:
-        sid = ids.get(r["name"])
-        sid = sid if sid in lifted.constants else None
-        reaction = _reaction(sid, lifted)
-        parameters.append({"id": r["name"], "sbml_id": sid, "layer": _layer(r, reaction), "used": reaction is not None,
+        pid = ids.get(r["name"])
+        pid = pid if pid in lifted.constants else None
+        reaction = _reaction(pid, lifted)
+        parameters.append({"id": r["name"], "sbml_id": pid, "layer": _layer(r, reaction), "used": reaction is not None,
                            "label": r.get("label"), "group": r.get("group"), "unit": r.get("unit"),
                            "value": r.get("value"), "lower": r.get("lower"), "upper": r.get("upper"),
                            "status": r.get("status"), "identifiability_label": r.get("identifiability_label"),
@@ -510,40 +575,39 @@ def knobs(bundle: Path, lifted: Lifted, entity: Entity | None = None) -> dict:
     kinases = []
     for k in names:
         own = lifted.kinases.get(k) or {}
-        ck = own.get("ck") or (f"ck_{sbml_id(k)}" if f"ck_{sbml_id(k)}" in lifted.constants else None)
+        ck = own.get("ck") or (ident("ck", k) if ident("ck", k) in lifted.constants else None)
         kinases.append({"id": k, "label": None, "ck": ck, **{f: own.get(f, none[f]) for f in none}})
     species = []
     selectable = set(lifted.species) | set(lifted.rules)
 
-    def state(sid: str, kind: str, entity_id: str | None) -> None:
-        if sid in selectable:
-            species.append({"sbml_id": sid, "kind": kind, "entity_id": entity_id})
+    def state(sbml: str | None, kind: str, entity_id: str | None) -> None:
+        if sbml in selectable:
+            species.append({"sbml_id": sbml, "kind": kind, "entity_id": entity_id})
 
     for k in names:
         own = lifted.kinases.get(k) or {}
         # its activity Kt_K (c_k times its drive), else the drive K_K itself
-        activity = f"Kt_{sbml_id(k)}" if f"Kt_{sbml_id(k)}" in lifted.rules else f"K_{sbml_id(k)}"
+        activity = ident("Kt", k) if ident("Kt", k) in lifted.rules else ident("K", k)
         state(own.get("activity") or activity, "kinase", entity("protein", k, None))
     for s in sites:
-        state(f"X_{sbml_id(s['id'])}", "site", entity("ptm_site", s["gene"], s["label"]))
+        state(ident("X", s["gene"], s["label"]) if s["label"] else ident("X", s["id"]), "site",
+              entity("ptm_site", s["gene"], s["label"]))
     for t, driver in lifted.tfs.items():
         state(driver, "tf", entity("protein", t, None))
     for g in genes:
-        state(f"R_{sbml_id(g)}", "mrna", entity("transcript", g, None))
+        state(ident("R", g), "mrna", entity("transcript", g, None))
     for g in genes:
-        state(f"Ptotal_{sbml_id(g)}" if f"Ptotal_{sbml_id(g)}" in lifted.rules else f"P_{sbml_id(g)}", "protein",
+        state(ident("Ptotal", g) if ident("Ptotal", g) in lifted.rules else ident("P", g), "protein",
               entity("protein", g, None))
-    trajectories = [r for r in _rows(files, "tables/trajectories.parquet") if r.get("scenario") == "fit"
-                    and r.get("sample_id") == "best"]
+    trajectories = fitted(_rows(files, "tables/trajectories.parquet"))
     manifest = json.loads(files["manifest.json"]) if "manifest.json" in files else {}
     unit = next((c.get("unit") for f in manifest.get("files", []) if f.get("table") == "trajectories"
                  for c in f.get("columns", []) if c.get("name") == "time"), None)
-    tol = solver(files)
     return {"parameters": parameters,
             "kinases": kinases,
-            "genes": [{"id": g, "label": None, "A": f"A_{sbml_id(g)}" if f"A_{sbml_id(g)}" in lifted.constants
-                       else None} for g in genes],
-            "sites": sites, "edges": lifted.edges, "species": species, "omitted": lifted.omitted,
+            "genes": [{"id": g, "label": None, "A": ident("A", g) if ident("A", g) in lifted.constants else None}
+                      for g in genes],
+            "sites": sites, "edges": lifted.edges, "species": species, "omitted": omitted,
             "t_end": max((float(r["time"]) for r in trajectories), default=None),
             "measured_times": sorted({float(r["time"]) for r in trajectories if r.get("role") == "observed"}),
             "time_unit": unit or lifted.time_unit,
@@ -552,16 +616,16 @@ def knobs(bundle: Path, lifted: Lifted, entity: Entity | None = None) -> dict:
 
 # ------------------------------------------------------------------ simulation and parity
 def selection(layer: str, role: str | None, protein: str, psite: str | None) -> str | None:
-    """The SBML id whose value a stored trajectory holds, as PhosKinTime's SBML writes the layers: a site's form
-    ``X_<protein>_<site>``, a protein's total ``Ptotal_<protein>``, an mRNA ``R_<protein>``, and an mRNA the model
+    """The SBML id whose value a stored trajectory holds, as PhosKinTime's SBML writes the layers (``sid``): a site's
+    form ``X_<protein>_<site>``, a protein's total ``Ptotal_<protein>``, an mRNA ``R_<protein>``, and an mRNA the model
     reads as data (role "prescribed": a TF's data drive) ``TFD_<protein>``. None for any other layer."""
     kind = LAYERS.get(str(layer).lower())
     if kind == "phospho":
-        return f"X_{sbml_id(protein)}_{sbml_id(psite)}" if psite else None
+        return ident("X", protein, psite) if psite else None
     if kind == "protein":
-        return f"Ptotal_{sbml_id(protein)}"
+        return ident("Ptotal", protein)
     if kind == "mrna":
-        return f"TFD_{sbml_id(protein)}" if role == "prescribed" else f"R_{sbml_id(protein)}"
+        return ident("TFD", protein) if role == "prescribed" else ident("R", protein)
     return None
 
 
@@ -626,9 +690,7 @@ def parity(sim: dict, stored, atol: float, rtol: float, *, layers: list[dict] | 
     scales = None if layers is None else {str(spec.get("id")): spec for spec in layers}
     points: dict[tuple, dict[float, float]] = {}
     missing = set()
-    for r in rows:
-        if r.get("scenario") != "fit" or r.get("sample_id") != "best" or r.get("condition") is not None:
-            continue
+    for r in fitted(rows):
         key = (r["layer"], r["protein"], r.get("psite"), r.get("role"))
         if not _finite(r.get("value_pred")):
             missing.add((*key, float(r["time"])))
@@ -716,9 +778,12 @@ def _warn(message: str) -> None:
 def build(bundle: Path, dst: Path, *, entity: Entity | None = None, node: str | None = "auto",
           warn: Callable[[str], None] = _warn) -> dict | None:
     """Write ``dst``/{lifted.xml, model.wasm, model.json, knobs.json, parity.json} for a run's bundle and return its
-    parity; None (and nothing written) when the bundle holds no fitted SBML. A model that cannot be lifted, compiled
-    or simulated still gets knobs.json, and parity.json says why; Node.js or sbmlsim-core missing is also ``warn``ed,
-    in one line."""
+    parity; None (and nothing written) when the bundle holds no fitted SBML. The bundle is read once.
+
+    ``model.wasm`` and ``model.json`` are kept only when the compiled model reproduces the run (``reproduces``): a
+    model that cannot be lifted, compiled, simulated or compared, or that differs from the stored trajectories, gets
+    knobs.json, parity.json with the reason, and lifted.xml if it was lifted, and nothing the browser could run.
+    Node.js or sbmlsim-core missing is also ``warn``ed, in one line."""
     files = members(bundle)
     sbml = files.get("provenance/model/model.xml")
     if sbml is None:
@@ -733,32 +798,31 @@ def build(bundle: Path, dst: Path, *, entity: Entity | None = None, node: str | 
     except Exception as error:  # noqa: BLE001 -- any model the atlas cannot lift: no knobs, and the reason
         lifted = describe(sbml.decode("utf-8", errors="replace"))
         reason = shorten_home(f"the atlas could not lift the run's SBML: {error}")[:500]
-    write_json(dst / "knobs.json", knobs(bundle, lifted, entity))
-    stored = None
+    write_json(dst / "knobs.json", _knobs(files, lifted, entity, tol))
+    stored, fit = None, []
     if "tables/trajectories.parquet" in files:
         import pyarrow.parquet as pq
 
         stored = pq.read_table(io.BytesIO(files["tables/trajectories.parquet"]))
+        fit = fitted(stored.to_pylist())
     manifest = json.loads(files["manifest.json"]) if "manifest.json" in files else {}
     layers = manifest.get("layers")
+    if reason is None and stored is None:
+        reason = "the bundle has no tables/trajectories.parquet, so nothing could be compared"
+    elif reason is None and not fit:
+        reason = ("the bundle's tables/trajectories.parquet has no row of the fit (scenario fit, sample best, no "
+                  "condition), so nothing could be compared")
     result = None
     if reason is None:
-        req = None
-        if stored is not None:
-            fit = [r for r in stored.to_pylist() if r.get("scenario") == "fit" and r.get("sample_id") == "best"
-                   and r.get("condition") is None]
-            baselines = {float(b["time"]) for spec in layers or [] for b in [spec.get("fold_change_baseline") or {}]
-                         if _finite(b.get("time"))}
-            wanted = {selection(r["layer"], r.get("role"), r["protein"], r.get("psite")) for r in fit}
-            req = request({float(r["time"]) for r in fit} | baselines, tol,
-                          selections=sorted(s for s in wanted if s is not None))
+        baselines = {float(b["time"]) for spec in layers or [] for b in [spec.get("fold_change_baseline") or {}]
+                     if _finite(b.get("time"))}
+        wanted = {selection(r["layer"], r.get("role"), r["protein"], r.get("psite")) for r in fit}
+        req = request({float(r["time"]) for r in fit} | baselines, tol,
+                      selections=sorted(s for s in wanted if s is not None))
         try:
             sim = simulate(dst / "lifted.xml", dst, req, node)
-            if stored is None:
-                reason = "the bundle has no tables/trajectories.parquet, so nothing could be compared"
-            else:
-                result = parity(sim, stored, atol, rtol, layers=layers)
-                result["compiler"] = sim.get("compiler")
+            result = parity(sim, stored, atol, rtol, layers=layers)
+            result["compiler"] = sim.get("compiler")
         except EngineMissing as error:
             reason = str(error)
             warn(f"no compiled model: {reason}")
@@ -766,6 +830,9 @@ def build(bundle: Path, dst: Path, *, entity: Entity | None = None, node: str | 
             reason = f"sbmlsim-core could not compile or simulate the lifted model: {error}"
     if result is None:
         result = _failed(reason, atol, rtol)
+    if not result["reproduces"]:
+        for name in ("model.wasm", "model.json"):
+            (dst / name).unlink(missing_ok=True)
     result.update({"engine": ENGINE, "tolerances": where, "settings": request((), tol)["settings"],
                    "compared": "the bundle's tables/trajectories.parquet (scenario fit, sample best, no condition), "
                                "a layer in fold change as sim(t) / sim(baseline time) of the bundle's manifest"})

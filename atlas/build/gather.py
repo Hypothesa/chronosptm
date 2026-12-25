@@ -17,8 +17,8 @@ import zipfile
 from collections import defaultdict
 from pathlib import Path
 
-from atlas.build.common import (GatherError, Record, check_sha256, clean, sha256_bytes, sha256_file, shorten_home,
-                                to_minutes, write_json, write_parquet)
+from atlas.build.common import (GatherError, Record, bundle_root, check_sha256, clean, sha256_bytes, sha256_file,
+                                shorten_home, to_minutes, write_json, write_parquet)
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / "atlas" / "sources.toml"
@@ -339,11 +339,8 @@ def _engine(bundle: Path, dst: Path, run_id: str, joinable: dict[tuple, str], re
 def _bundle_tables(zip_path: Path) -> tuple[dict, dict[str, bytes], list[str]]:
     with zipfile.ZipFile(zip_path) as z:
         names = z.namelist()
-        roots = sorted((n for n in names if n.endswith("manifest.json") and n.count("/") <= 1), key=len)
-        if not roots:
-            raise GatherError(f"{zip_path.name}: no manifest.json at the top or one folder deep")
-        base = roots[0][: -len("manifest.json")]
-        manifest = json.loads(z.read(roots[0]))
+        base = bundle_root(names, zip_path.name)
+        manifest = json.loads(z.read(base + "manifest.json"))
         tables = {n[len(base):]: z.read(n) for n in names if n.startswith(base)
                   and (n[len(base):] == "tables/trajectories.parquet" or _model_file(n[len(base):]))}
         return manifest, tables, [n[len(base):] for n in names]

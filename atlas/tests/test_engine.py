@@ -181,21 +181,48 @@ def test_knobs_json(built):
     assert knobs["omitted"] == []
 
 
-def perturbed(tmp: Path) -> Path:
-    """A copy of the fixture bundle whose stored trajectory of site P10001 S5 is 0.1 % higher after t = 0."""
-    table = pq.read_table(io.BytesIO(member("tables/trajectories.parquet")))
-    rows = table.to_pylist()
-    for r in rows:
-        if r["psite"] == "S_5" and r["time"] > 0:
-            r["value_pred"] *= 1.001
-    buffer = io.BytesIO()
-    pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), buffer)
-    out = tmp / invented.PKT_BUNDLE.name
+def variant(tmp: Path, changes: dict[str, bytes | None], name: str = "variant") -> Path:
+    """A copy of the fixture bundle with members replaced (bytes) or removed (None), by their path under its root."""
+    out = tmp / name / invented.PKT_BUNDLE.name
+    out.parent.mkdir(parents=True)
     with zipfile.ZipFile(invented.PKT_BUNDLE) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
         for info in src.infolist():
-            data = buffer.getvalue() if info.filename == BASE + "tables/trajectories.parquet" else src.read(info)
-            dst.writestr(info, data)
+            key = info.filename.removeprefix(BASE)
+            if key in changes and changes[key] is None:
+                continue
+            dst.writestr(info, changes[key] if key in changes else src.read(info))
     return out
+
+
+def table(name: str) -> pa.Table:
+    return pq.read_table(io.BytesIO(member(name)))
+
+
+def parquet(rows: list[dict], schema: pa.Schema) -> bytes:
+    buffer = io.BytesIO()
+    pq.write_table(pa.Table.from_pylist(rows, schema=schema), buffer)
+    return buffer.getvalue()
+
+
+def trajectories_with(edit) -> bytes:
+    """tables/trajectories.parquet with ``edit(rows)`` applied to its rows."""
+    t = table("tables/trajectories.parquet")
+    return parquet(edit(t.to_pylist()), t.schema)
+
+
+def perturbed(tmp: Path) -> Path:
+    """A copy of the fixture bundle whose stored trajectory of site P10001 S5 is 0.1 % higher after t = 0."""
+    def edit(rows):
+        for r in rows:
+            if r["psite"] == "S_5" and r["time"] > 0:
+                r["value_pred"] *= 1.001
+        return rows
+
+    return variant(tmp, {"tables/trajectories.parquet": trajectories_with(edit)}, "perturbed")
+
+
+def files_of(dst: Path) -> list[str]:
+    return sorted(p.name for p in dst.iterdir())
 
 
 def test_parity_failure_is_recorded(tmp_path):
@@ -205,6 +232,8 @@ def test_parity_failure_is_recorded(tmp_path):
     assert p["reproduces"] is False and p["n_failed"] == 8 and p["n_compared"] == 69   # 8 times after t = 0
     assert "8 of 69" in p["reason"] and p["max_abs_diff"] > 1e-4
     assert (dst / "knobs.json").is_file() and len(read(dst, "knobs.json")["parameters"]) == 20
+    # a model that does not reproduce its run is not published compiled: the browser has nothing it could run
+    assert files_of(dst) == ["knobs.json", "lifted.xml", "parity.json"]
     # parity() itself, on the stored table as given
     sim = E.simulate(dst / "lifted.xml", tmp_path / "again", E.request(stored_times(), read(dst, "knobs.json")[
         "solver"], selections=[s["sbml_id"] for s in p["series"]]))
@@ -262,14 +291,184 @@ def test_without_tolerances_parity_takes_sbmlsim_defaults(tmp_path):
     for key in ("ode_abs_tol", "ode_rel_tol"):
         config.pop(key, None)
         config["raw_config"].pop(key)
-    out = tmp_path / invented.PKT_BUNDLE.name
-    with zipfile.ZipFile(invented.PKT_BUNDLE) as src, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as dst:
-        for info in src.infolist():
-            data = (yaml.safe_dump(config).encode() if info.filename == BASE + "provenance/config_resolved.yaml"
-                    else src.read(info))
-            dst.writestr(info, data)
+    out = variant(tmp_path, {"provenance/config_resolved.yaml": yaml.safe_dump(config).encode()})
     E.build(out, tmp_path / "engine")
     knobs, p = read(tmp_path / "engine", "knobs.json"), read(tmp_path / "engine", "parity.json")
     assert (knobs["solver"]["atol"], knobs["solver"]["rtol"]) == (None, None)
     assert (p["atol"], p["rtol"]) == (E.SBMLSIM_DEFAULTS["atol"], E.SBMLSIM_DEFAULTS["rtol"])
     assert "sbmlsim-core" in p["tolerances"] and p["n_compared"] == 69
+
+
+# ------------------------------------------------------------------ PhosKinTime's SBML ids
+def test_sid_is_phoskintimes():
+    """The outputs of PhosKinTime v0.8.0's ``phoskintime.networkmodel.exchange.sbml.sid``, computed with that function
+    at its tag: characters outside [A-Za-z0-9_] become _, runs of _ collapse, each token is stripped of _."""
+    expected = {("K", "TGF-β1"): "K_TGF_1", ("ck", "CK2α"): "ck_CK2", ("X", "ABC_-1", "S_5"): "X_ABC_1_S_5",
+                ("Kt", "CK2α"): "Kt_CK2", ("S", "TGF-β1", "S_5"): "S_TGF_1_S_5", ("S", "TGF-β1_S_5"): "S_TGF_1_S_5",
+                ("TFinput", "ABC_-1"): "TFinput_ABC_1", ("A", "__x__"): "A_x", ("R", "1abc"): "R_1abc",
+                ("X", "P10001", "S_5"): "X_P10001_S_5", ("Ptotal", "a.b"): "Ptotal_a_b", ("ck", "Δ-7"): "ck_7",
+                ("1x",): "id_1x"}
+    for parts, want in expected.items():
+        assert E.sid(*parts) == want, parts
+    for bad in (("K", "β"), ("K", "---")):
+        with pytest.raises(ValueError, match="Empty SBML identifier token"):
+            E.sid(*bad)
+
+
+#: names PhosKinTime sanitises, in place of the fixture's, and the token its sid() writes for each into the SBML
+NAMES = {"K10001": "CK2α", "P10001": "TGF-β1", "P10002": "ABC_-1"}
+TOKENS = {"K10001": "CK2", "P10001": "TGF_1", "P10002": "ABC_1"}
+
+
+def renamed(tmp: Path) -> Path:
+    """The fixture bundle as PhosKinTime would have written it for a kinase CK2α and genes TGF-β1 and ABC_-1: the
+    names in its tables, their sid() tokens in its SBML and in the PEtab parameter ids."""
+    def swap(text: str, table: dict[str, str]) -> str:
+        for old, new in table.items():
+            text = text.replace(old, new)
+        return text
+
+    changes: dict[str, bytes | None] = {
+        "provenance/model/model.xml": swap(member("provenance/model/model.xml").decode(), TOKENS).encode()}
+    for name in ("tables/parameters.parquet", "tables/state_index.parquet", "tables/matrix_labels.parquet",
+                 "tables/trajectories.parquet"):
+        t = table(name)
+        rows = [{k: swap(v, NAMES) if isinstance(v, str) else v for k, v in r.items()} for r in t.to_pylist()]
+        changes[name] = parquet(rows, t.schema)
+    import csv
+
+    for name in ("petab/v1/parameters.tsv", "petab/v2/parameters.tsv"):
+        reader = csv.DictReader(io.StringIO(member(name).decode()), delimiter="\t")
+        out = io.StringIO()
+        writer = csv.DictWriter(out, fieldnames=reader.fieldnames, delimiter="\t", lineterminator="\n")
+        writer.writeheader()
+        for row in reader:
+            writer.writerow({k: swap(v, TOKENS if k == "parameterId" else NAMES) for k, v in row.items()})
+        changes[name] = out.getvalue().encode()
+    return variant(tmp, changes, "renamed")
+
+
+def test_names_phoskintime_sanitises_lift_and_reproduce(tmp_path):
+    dst = tmp_path / "engine"
+    E.build(renamed(tmp_path), dst)
+    assert files_of(dst) == sorted(FILES)
+    p, knobs = read(dst, "parity.json"), read(dst, "knobs.json")
+    assert p["reproduces"] is True and p["n_compared"] == 69 and p["reason"] is None
+    assert knobs["omitted"] == []
+    assert knobs["kinases"] == [{"id": "CK2α", "label": None, "ck": "ck_CK2", "inh": "atlas_inh_CK2",
+                                 "ton": "atlas_ton_CK2", "toff": "atlas_toff_CK2", "pulse_toff": "atlas_pulse_toff_CK2",
+                                 "pulse_tau": "atlas_pulse_tau_CK2"}]
+    assert {e["param"] for e in knobs["edges"]} == {"atlas_w_CK2__TGF_1_S_5", "atlas_w_CK2__TGF_1_T_9",
+                                                    "atlas_w_CK2__ABC_1_Y_3", "atlas_w_T10001__ABC_1"}
+    assert {g["id"]: g["A"] for g in knobs["genes"]} == {"TGF-β1": "A_TGF_1", "ABC_-1": "A_ABC_1", "T10001": "A_T10001"}
+    assert {s["sbml_id"] for s in knobs["species"]} >= {"Kt_CK2", "X_TGF_1_S_5", "X_ABC_1_Y_3", "R_TGF_1",
+                                                         "Ptotal_ABC_1", "TFD_T10001"}
+    ids = {q["id"]: q["sbml_id"] for q in knobs["parameters"]}
+    assert ids["c_k[CK2α]"] == "ck_CK2" and ids["A_i[TGF-β1]"] == "A_TGF_1" and ids["Dp_i[ABC_-1_Y_3]"] == "Dp_ABC_1_Y_3"
+
+
+# ------------------------------------------------------------------ what a run that does not reproduce gets
+def test_an_unknown_series_fails_that_series(tmp_path):
+    """A stored series the model has no state for: that series is not compared and named; the others are."""
+    def edit(rows):
+        extra = [{**r, "psite": "S_99", "state": "P10001_S_99", "state_pattern": None} for r in rows
+                 if r["psite"] == "S_5"]
+        return rows + extra
+
+    dst = tmp_path / "engine"
+    E.build(variant(tmp_path, {"tables/trajectories.parquet": trajectories_with(edit)}), dst)
+    p = read(dst, "parity.json")
+    assert p["reproduces"] is False and p["n_compared"] == 69 and p["n_failed"] == 0 and p["n_unmatched"] == 9
+    assert p["unmatched"] == [{"layer": "phospho", "protein": "P10001", "psite": "S_99", "role": "observed", "n": 9,
+                               "why": "the compiled model has no X_P10001_S_99"}]
+    assert "X_P10001_S_99" in p["reason"]
+    assert files_of(dst) == ["knobs.json", "lifted.xml", "parity.json"]
+
+
+def model_with(edit) -> bytes:
+    """provenance/model/model.xml with ``edit(model element, core namespace)`` applied in its DOM."""
+    from lxml import etree
+
+    root = etree.fromstring(member("provenance/model/model.xml"))
+    core = root.nsmap[None]
+    edit(root.find(f"{{{core}}}model"), core)
+    return etree.tostring(root, xml_declaration=True, encoding="UTF-8")
+
+
+def test_a_model_sbmlsim_cannot_compile(tmp_path):
+    def edit(model, core):
+        rule = next(r for r in model.iter(f"{{{core}}}assignmentRule") if r.get("variable") == "S_P10001_S_5")
+        ci = next(c for c in rule.iter(f"{{{E.MATHML}}}ci") if c.text.strip() == "Kt_K10001")
+        ci.text = " no_such_id "
+
+    dst = tmp_path / "engine"
+    E.build(variant(tmp_path, {"provenance/model/model.xml": model_with(edit)}), dst)
+    p = read(dst, "parity.json")
+    assert p["reproduces"] is False and p["n_compared"] == 0
+    assert p["reason"].startswith("sbmlsim-core could not compile or simulate the lifted model")
+    assert "unknown identifier no_such_id" in p["reason"]
+    assert files_of(dst) == ["knobs.json", "lifted.xml", "parity.json"]
+    assert len(read(dst, "knobs.json")["parameters"]) == 20
+
+
+def test_a_model_the_atlas_cannot_lift(tmp_path):
+    def edit(model, core):
+        from lxml import etree
+
+        el = etree.SubElement(model.find(f"{{{core}}}listOfParameters"), f"{{{core}}}parameter")
+        el.attrib.update({"id": "atlas_inh_K10001", "value": "0", "constant": "true"})
+
+    dst = tmp_path / "engine"
+    E.build(variant(tmp_path, {"provenance/model/model.xml": model_with(edit)}), dst)
+    p, knobs = read(dst, "parity.json"), read(dst, "knobs.json")
+    assert files_of(dst) == ["knobs.json", "parity.json"]
+    assert p["reproduces"] is False and p["reason"].startswith("the atlas could not lift the run's SBML")
+    assert "atlas_inh_K10001" in p["reason"]
+    assert len(knobs["parameters"]) == 20 and knobs["edges"] == [] and knobs["kinases"][0]["inh"] is None
+
+
+def test_a_bundle_without_trajectories(tmp_path):
+    dst = tmp_path / "engine"
+    E.build(variant(tmp_path, {"tables/trajectories.parquet": None}), dst)
+    p, knobs = read(dst, "parity.json"), read(dst, "knobs.json")
+    assert files_of(dst) == ["knobs.json", "lifted.xml", "parity.json"]
+    assert p["reproduces"] is False and "tables/trajectories.parquet" in p["reason"] and p["n_compared"] == 0
+    assert knobs["t_end"] is None and knobs["measured_times"] == [] and len(knobs["parameters"]) == 20
+
+
+def test_a_bundle_without_a_parameters_table(tmp_path):
+    dst = tmp_path / "engine"
+    E.build(variant(tmp_path, {"tables/parameters.parquet": None}), dst)
+    p, knobs = read(dst, "parity.json"), read(dst, "knobs.json")
+    assert files_of(dst) == sorted(FILES) and p["reproduces"] is True
+    assert knobs["parameters"] == []
+    assert knobs["omitted"] == [{"what": "set a fitted parameter", "why": "the bundle has no tables/parameters.parquet"}]
+    assert [k["inh"] for k in knobs["kinases"]] == ["atlas_inh_K10001"]
+
+
+# ------------------------------------------------------------------ one reading of the bundle
+def test_other_conditions_do_not_change_the_time_span(tmp_path):
+    """knobs.json's t_end and measured_times are of the rows parity compares: scenario fit, sample best, no condition."""
+    def edit(rows):
+        extra = [{**r, "condition": "c1", "time": r["time"] + 300} for r in rows if r["role"] == "observed"]
+        return rows + extra
+
+    dst = tmp_path / "engine"
+    E.build(variant(tmp_path, {"tables/trajectories.parquet": trajectories_with(edit)}), dst)
+    knobs, p = read(dst, "knobs.json"), read(dst, "parity.json")
+    assert knobs["t_end"] == 240.0 and knobs["measured_times"] == [0.0, 0.5, 1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 240.0]
+    assert p["reproduces"] is True and p["n_compared"] == 69
+
+
+def test_a_build_reads_the_bundle_once(tmp_path, monkeypatch):
+    calls = {"members": 0, "solver": 0}
+    for name in calls:
+        real = getattr(E, name)
+
+        def counted(*a, _real=real, _name=name, **k):
+            calls[_name] += 1
+            return _real(*a, **k)
+
+        monkeypatch.setattr(E, name, counted)
+    E.build(invented.PKT_BUNDLE, tmp_path / "engine")
+    assert calls == {"members": 1, "solver": 1}
