@@ -3,7 +3,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
-import { AtlasCore, atlasCore, KernelError, type Isa } from '../../src/lib/wasm/atlas-core'
+import { AtlasCore, atlasCore, chooseKernels, KernelError, type Isa } from '../../src/lib/wasm/atlas-core'
 import { detectBatch, detectWith, type Change } from '../../src/lib/wasm/changepoints'
 import { WasmRefused } from '../../src/lib/wasm/load'
 import { folderFetcher } from './helpers'
@@ -79,5 +79,46 @@ describe.skipIf(!have)('change points in the browser (atlas-core)', () => {
   it('abi version is checked', async () => {
     await expect(AtlasCore.create(OLD_MODULE, 'scalar')).rejects.toThrow(WasmRefused)
     await expect(AtlasCore.create(OLD_MODULE, 'scalar')).rejects.toThrow('atlas-core ABI 1, expected 2')
+  })
+})
+
+describe('the fallback when a self-check differs from the scalar kernels: relaxed, simd128, scalar', () => {
+  /** chooseKernels with a self-check that passes only the given codes; asked lists the codes it checked */
+  function choose(isa: Isa, passing: number[]) {
+    const asked: number[] = []
+    const chosen = chooseKernels(isa, (code) => {
+      asked.push(code)
+      return passing.includes(code)
+    })
+    return { ...chosen, asked }
+  }
+
+  it('relaxed passes', () => {
+    const c = choose('relaxed', [4, 3])
+    expect(c).toMatchObject({ isa: 'relaxed', code: 4, asked: [4] })
+    expect(c.notes).toEqual([expect.stringContaining('gave the same bits')])
+  })
+
+  it('relaxed fails and simd128 passes', () => {
+    const c = choose('relaxed', [3])
+    expect(c).toMatchObject({ isa: 'relaxed', code: 3, asked: [4, 3] })
+    expect(c.notes).toEqual([expect.stringContaining('so the simd128 kernels run instead')])
+  })
+
+  it('relaxed and simd128 both fail, so scalar runs', () => {
+    const c = choose('relaxed', [])
+    expect(c).toMatchObject({ isa: 'scalar', code: 0, asked: [4, 3] })
+    expect(c.notes).toEqual([expect.stringMatching(/Relaxed SIMD.*simd128.*so the scalar kernels run instead/)])
+  })
+
+  it('in the simd128 module, simd128 fails, so scalar runs', () => {
+    const c = choose('simd128', [])
+    expect(c).toMatchObject({ isa: 'scalar', code: 0, asked: [3] })
+    expect(c.notes).toEqual([expect.stringContaining('so the scalar kernels run instead')])
+  })
+
+  it('the simd128 module that passes, and the scalar module, which has nothing to check', () => {
+    expect(choose('simd128', [3])).toEqual({ isa: 'simd128', code: 3, notes: [], asked: [3] })
+    expect(choose('scalar', [])).toEqual({ isa: 'scalar', code: 0, notes: [], asked: [] })
   })
 })

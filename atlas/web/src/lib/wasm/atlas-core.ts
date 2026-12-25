@@ -1,8 +1,8 @@
 // atlas-core's WebAssembly kernels (crates/atlas-core/WASM_ABI.md, ABI version 2): resample, distances, Fréchet with
 // time, top-k, change points. A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed
 // after each call. atlasCore() is the page's one instance: the best module this engine validates (relaxed, simd128,
-// scalar), checked against wasm/manifest.json; relaxed SIMD is kept only if its results equal the scalar kernels'
-// bit for bit on a self-check (seeded INVENTED rows).
+// scalar), checked against wasm/manifest.json; relaxed SIMD and then simd128 are each kept only if their results equal
+// the scalar kernels' bit for bit on a self-check (seeded INVENTED rows).
 import { SIMD_PROBE, RELAXED_SIMD_PROBE } from '../platform/caps'
 import { wasmBytes, WasmRefused } from './load'
 
@@ -245,23 +245,26 @@ export interface Loaded {
   notes: string[]
 }
 
-async function load(): Promise<Loaded> {
-  const notes: string[] = []
-  let isa = bestIsa()
-  const bytes = await wasmBytes(`atlas/atlas-core-${isa}.wasm`)
-  const core = await AtlasCore.create(bytes, isa)
-  let code = core.isaCode
-  if (isa === 'relaxed' && !selfCheck(core, 4)) {
-    core.setIsa(3)
-    code = 3
-    notes.push('Relaxed SIMD validates here but its results differed from the scalar kernels on the self-check, so the simd128 kernels run instead.')
-  } else if (isa === 'relaxed') notes.push('Relaxed SIMD validated and gave the same bits as the scalar kernels on the self-check.')
-  if (isa === 'simd128' && !selfCheck(core, 3)) {
-    core.setIsa(0)
-    code = 0
-    isa = 'scalar'
-    notes.push('SIMD results differed from the scalar kernels on the self-check, so the scalar kernels run instead.')
+/** The kernels to run in the module of instruction set `module`: relaxed, then simd128, then scalar, each kept only
+ *  if `check` (the self-check of that code) passes. */
+export function chooseKernels(module: Isa, check: (code: number) => boolean): { isa: Isa; code: number; notes: string[] } {
+  if (module === 'relaxed') {
+    if (check(ISA_CODE.relaxed)) return { isa: module, code: ISA_CODE.relaxed, notes: ['Relaxed SIMD validated and gave the same bits as the scalar kernels on the self-check.'] }
+    if (check(ISA_CODE.simd128))
+      return { isa: module, code: ISA_CODE.simd128, notes: ['Relaxed SIMD validates here but its results differed from the scalar kernels on the self-check, so the simd128 kernels run instead.'] }
+    return { isa: 'scalar', code: ISA_CODE.scalar, notes: ['Relaxed SIMD validates here but its results, and then those of simd128, differed from the scalar kernels on the self-check, so the scalar kernels run instead.'] }
   }
+  if (module === 'simd128' && !check(ISA_CODE.simd128))
+    return { isa: 'scalar', code: ISA_CODE.scalar, notes: ['SIMD results differed from the scalar kernels on the self-check, so the scalar kernels run instead.'] }
+  return { isa: module, code: ISA_CODE[module], notes: [] }
+}
+
+async function load(): Promise<Loaded> {
+  const module = bestIsa()
+  const bytes = await wasmBytes(`atlas/atlas-core-${module}.wasm`)
+  const core = await AtlasCore.create(bytes, module)
+  const { isa, code, notes } = chooseKernels(module, (c) => selfCheck(core, c))
+  core.setIsa(code)
   return { core, isa, isaCode: code, notes }
 }
 
