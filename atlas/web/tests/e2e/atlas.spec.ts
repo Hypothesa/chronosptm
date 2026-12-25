@@ -46,6 +46,15 @@ test.describe('every page type', () => {
     await expect(page.getByTestId('no-insilico')).toBeVisible()
     await clean(page)
   })
+  test('the run page offers its model files to the external viewers, disabled off the published site', async ({ page, go }) => {
+    await go(ROUTES.run)
+    for (const [id, label] of [['sbml4humans', 'Fitted SBML in sbml4humans'], ['petab', 'PEtab problem in petab.de']]) {
+      const button = page.getByTestId(`open-${id}`)
+      await expect(button).toHaveText(label)
+      await expect(button).toBeDisabled()
+      await expect(button).toHaveAttribute('title', 'Opens on the published site; sbml4humans and petab.de fetch the file from there')
+    }
+  })
   test('the study with a citation shows it, the other says none was given', async ({ page, go }) => {
     await go(ROUTES['study (citation)'])
     await expect(page.getByTestId('study-citation')).toContainText('Invented, A. & Madeup, B.')
