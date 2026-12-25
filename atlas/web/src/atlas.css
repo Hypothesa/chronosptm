@@ -50,7 +50,7 @@ a.button { border: 1px solid transparent; padding: 3px 10px; font-size: var(--pk
 .page-head { display: flex; align-items: baseline; gap: var(--pkv-space-3); flex-wrap: wrap; margin: 0 0 var(--pkv-space-3); }
 .page-head h1 { font-size: 1.4rem; margin: 0; letter-spacing: -0.01em; }
 .page-head .sub { color: var(--pkv-ink-2); font-size: var(--pkv-text-sm); }
-.page-head .actions { display: flex; flex-wrap: wrap; gap: var(--pkv-space-2); margin-left: auto; }
+.page-head .actions { display: flex; flex-wrap: wrap; gap: var(--pkv-space-2); margin-left: auto; align-items: center; justify-content: flex-end; }
 .crumbs { font-size: var(--pkv-text-sm); color: var(--pkv-ink-2); margin: 0 0 var(--pkv-space-2); }
 .crumbs a { text-decoration: underline; text-underline-offset: 2px; }
 section.block { margin: 0 0 var(--pkv-space-5); }

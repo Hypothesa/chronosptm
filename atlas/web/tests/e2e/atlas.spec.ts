@@ -48,11 +48,15 @@ test.describe('every page type', () => {
   })
   test('the run page offers its model files to the external viewers, disabled off the published site', async ({ page, go }) => {
     await go(ROUTES.run)
+    const why = 'Opens on the published site; sbml4humans and petab.de fetch the file from there'
+    await expect(page.getByText(why, { exact: true })).toBeVisible()
+    await expect(page.locator('#viewers-why')).toHaveText(why)
     for (const [id, label] of [['sbml4humans', 'Fitted SBML in sbml4humans'], ['petab', 'PEtab problem in petab.de']]) {
       const button = page.getByTestId(`open-${id}`)
       await expect(button).toHaveText(label)
       await expect(button).toBeDisabled()
-      await expect(button).toHaveAttribute('title', 'Opens on the published site; sbml4humans and petab.de fetch the file from there')
+      await expect(button).toHaveAttribute('title', why)
+      await expect(button).toHaveAttribute('aria-describedby', 'viewers-why')
     }
   })
   test('the study with a citation shows it, the other says none was given', async ({ page, go }) => {

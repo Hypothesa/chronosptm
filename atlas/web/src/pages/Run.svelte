@@ -81,6 +81,8 @@
   const viewer = $derived(atlas.json.viewers ?? {})
   // the address the external viewers fetch a snapshot file from: where this page itself reads it
   const absolute = (path: string) => new URL(atlas.snap.url(path), document.baseURI).href
+  // said in words too: a disabled button takes no focus, so its tooltip does not reach keyboard or touch users
+  const why = 'Opens on the published site; sbml4humans and petab.de fetch the file from there'
   const cardRows = (card: Record<string, any>) =>
     Object.entries(card)
       .filter(([, v]) => v === null || typeof v !== 'object')
@@ -97,17 +99,19 @@
     <p class="empty">No public run {id} in this snapshot.</p>
   {:else}
     {@const r = d.run}
+    {@const buttons = viewerButtons(r, absolute)}
     <header class="page-head">
       <h1>{r.run_id}</h1>
       <span class="sub">{r.card?.bundle?.model?.model_id ?? 'model'} · fitted to <a href={href('study', r.study_key)}>{r.study_key}</a> · {r.kind ?? r.card?.kind ?? ''} · PhosKinTime {r.producer?.phoskintime_version ?? r.card?.producer?.phoskintime_version ?? 'version not stated'} · bundle schema {r.bundle.bundle_schema ?? 'not stated'}</span>
       <span class="actions">
-        {#each viewerButtons(r, absolute) as b (b.id)}
+        {#each buttons as b (b.id)}
           {#if b.url}
             <a class="button" href={b.url} target="_blank" rel="noopener noreferrer" data-testid="open-{b.id}">{b.label}</a>
           {:else}
-            <button type="button" disabled title="Opens on the published site; sbml4humans and petab.de fetch the file from there" data-testid="open-{b.id}">{b.label}</button>
+            <button type="button" disabled title={why} aria-describedby="viewers-why" data-testid="open-{b.id}">{b.label}</button>
           {/if}
         {/each}
+        {#if buttons.some((b) => !b.url)}<small class="muted" id="viewers-why">{why}</small>{/if}
       </span>
     </header>
     <div class="grid2">
