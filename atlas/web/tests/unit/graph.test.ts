@@ -138,6 +138,28 @@ describe('a site tile', () => {
     }
   })
 
+  it('cuts the gene and keeps the site name, so two sites of one long-named gene read differently', () => {
+    const g = buildGraph({
+      ...k,
+      genes: [{ id: 'P10001', label: 'VERYLONGGENENAMEINVENTED', A: null }],
+      sites: [{ id: 'P10001_S_5', gene: 'P10001', label: 'S_5' }, { id: 'P10001_S_6', gene: 'P10001', label: 'S_6' }],
+    })
+    for (const [name, layout] of LAYOUTS) {
+      const l = layout(g, BAND)
+      expect(l.nodes.get('site:P10001_S_5')!.text, name).toMatch(/^V[A-Z]*… S_5$/)
+      expect(l.nodes.get('site:P10001_S_6')!.text, name).toMatch(/^V[A-Z]*… S_6$/)
+    }
+  })
+
+  it('cuts the site name at its end only when it alone does not fit', () => {
+    const site = 'S_5_and_an_invented_site_name_too_long_for_a_tile'
+    const g = buildGraph({ ...k, genes: [k.genes[0]], sites: [{ id: 'P10001_x', gene: 'P10001', label: site }] })
+    for (const [name, layout] of LAYOUTS) {
+      const { text } = layout(g, BAND).nodes.get('site:P10001_x')!
+      expect(text.endsWith('…') && site.startsWith(text.slice(0, -1)) && text.length > 4, `${name}: ${text}`).toBe(true)
+    }
+  })
+
   it('takes the gene label where there is one, and the site id where the site has no label', () => {
     const g = buildGraph({ ...k, genes: [{ id: 'P10001', label: 'GeneA', A: null }], sites: [{ id: 'P10001_S_5', gene: 'P10001', label: null }] })
     expect(g.nodes.find((n) => n.kind === 'site')!.label).toBe('GeneA P10001_S_5')
@@ -168,7 +190,10 @@ describe.each(fixtures)('layouts of %s', (_, knobs) => {
         const box = l.nodes.get(n.key)!
         const full = n.label ?? n.id
         expect(textWidth(box.text, LABEL_PX) / PT_MM, n.key).toBeLessThanOrEqual(box.w - 8)
-        if (box.text !== full) expect(box.text.endsWith('…') && full.startsWith(box.text.slice(0, -1)), n.key).toBe(true)
+        if (box.text === full) continue
+        // cut at the end, or (a site) before its own name, which stays whole
+        const [head, tail = ''] = box.text.split('…')
+        expect(box.text.includes('…') && full.startsWith(head) && full.endsWith(tail), `${n.key}: ${box.text}`).toBe(true)
       }
     })
 

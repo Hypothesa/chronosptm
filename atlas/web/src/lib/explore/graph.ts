@@ -12,6 +12,8 @@ export interface Node {
   /** the kinase, site or gene id */
   id: string
   label: string | null
+  /** the end of the label that stays whole when a tile cuts it: a site's own name, after its gene's */
+  keep?: string
   /** the species of knobs.json that carries this node's value; null where the model has none */
   sbml_id: string | null
 }
@@ -36,7 +38,7 @@ export interface Box {
   y: number
   w: number
   h: number
-  /** the node's label (else its id) as drawn at LABEL_PX: ends with "…" where the whole of it does not fit */
+  /** the node's label (else its id) as drawn at LABEL_PX: cut with "…" where the whole of it does not fit */
   text: string
 }
 
@@ -87,8 +89,11 @@ export function buildGraph(k: Knobs): Graph {
   for (const x of k.kinases) add('kinase', x.id, x.label, ident('Kt', x.id), ident('K', x.id))
   // a site's label names its gene too: two genes can have a site of the same name
   const geneName = (id: string) => k.genes.find((g) => g.id === id)?.label ?? id
-  for (const s of k.sites)
-    add('site', s.id, `${geneName(s.gene)} ${s.label ?? s.id}`, s.label ? ident('X', s.gene, s.label) : ident('X', s.id))
+  for (const s of k.sites) {
+    const keep = s.label ?? s.id
+    add('site', s.id, `${geneName(s.gene)} ${keep}`, s.label ? ident('X', s.gene, s.label) : ident('X', s.id))
+    nodes[nodes.length - 1].keep = keep
+  }
   for (const t of new Set(k.edges.filter((e) => e.kind === 'tf-gene').map((e) => e.from)))
     add('tf', t, k.genes.find((g) => g.id === t)?.label ?? null, ...['TFD', 'Ptotal', 'Kt', 'K'].map((p) => ident(p, t)))
   for (const g of k.genes) add('mrna', g.id, g.label, ident('R', g.id))
@@ -109,14 +114,23 @@ export function buildGraph(k: Knobs): Graph {
 // ------------------------------------------------------------------ drawing
 const widthPx = (s: string) => textWidth(s, LABEL_PX) / PT_MM
 
+/** `text`, or its longest start that fits with `end` after it; null if not even one character does. */
+function cut(text: string, room: number, end: string): string | null {
+  if (widthPx(text + end) <= room) return text + end
+  const chars = [...text]
+  do chars.pop()
+  while (chars.length && widthPx(`${chars.join('')}…${end}`) > room)
+  return chars.length ? `${chars.join('')}…${end}` : null
+}
+
 function box(n: Node, x: number, y: number, w: number, h: number): Box {
-  let text = n.label ?? n.id
-  const room = w - 2 * LABEL_PAD
-  if (widthPx(text) > room) {
-    const chars = [...text]
-    do chars.pop()
-    while (chars.length && widthPx(`${chars.join('')}…`) > room)
-    text = `${chars.join('')}…`
+  const full = n.label ?? n.id, room = w - 2 * LABEL_PAD
+  let text = full
+  if (widthPx(full) > room) {
+    // a site: its gene is cut and its own name kept; the name is cut only where it does not fit by itself
+    const { keep } = n
+    text = (keep === undefined ? cut(full, room, '')
+      : cut(full.slice(0, -keep.length - 1), room, ` ${keep}`) ?? cut(keep, room, '')) ?? '…'
   }
   return { x, y, w, h, text }
 }
