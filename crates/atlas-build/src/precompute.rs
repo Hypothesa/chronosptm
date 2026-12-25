@@ -1,5 +1,7 @@
-//! `atlas-build precompute`: `similarity/index.json`, `rows-NNNN.f32`, `topk.i32`, `topk.f32`.
+//! `atlas-build precompute`: `similarity/index.json`, `rows-NNNN.f32`, `topk.i32`, `topk.f32`, then the change
+//! points of the runs ([`crate::changepoints`]).
 
+use crate::changepoints::changepoints;
 use crate::input::{self, LeftOut, Prepared};
 use crate::{method_sentence, sha256_hex, BuildError, Result, ROWS_PER_FILE, RUSTC, VERSION};
 use atlas_core::{Isa, Params};
@@ -199,7 +201,7 @@ fn le_bytes_f32(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
 
-/// Reads `SNAPSHOT/similarity/input.json` and writes the similarity files next to it.
+/// Reads `SNAPSHOT/similarity/input.json` and writes the similarity files next to it, then the runs' change points.
 pub fn precompute(snapshot: &Path, o: &Options) -> Result<Summary> {
     check_options(o)?;
     let start = Instant::now();
@@ -306,6 +308,7 @@ pub fn precompute(snapshot: &Path, o: &Options) -> Result<Summary> {
     let path = dir.join("index.json");
     write(&path, &json)?;
     written.push(path);
+    written.extend(changepoints(snapshot, o)?);
     Ok(Summary {
         rows: n,
         pools: prepared.pools.len(),

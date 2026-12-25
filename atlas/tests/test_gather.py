@@ -12,10 +12,10 @@ import pytest
 
 import invented
 from atlas.build.__main__ import main
-from atlas.build.common import GatherError
-from atlas.build.gather import gather
+from atlas.build.common import GatherError, write_json
+from atlas.build.gather import changepoints_input, gather
 from atlas.build.release import pack
-from atlas.build.seal import seal
+from atlas.build.seal import kind_of, seal
 from atlas.build.verify import verify
 
 
@@ -421,3 +421,48 @@ def test_run_model_files_zip_slip(inputs, tmp_path, member):
     seal(out)                                   # the refusal stays a recorded reason: it does not block the release
     assert verify(out) == []
     assert member not in reasons[0] and "someone" not in (out / "atlas.json").read_text()
+
+
+def changepoints_input_of(snapshot: Path) -> dict:
+    return json.loads((snapshot / "runs" / "changepoints-input.json").read_text())
+
+
+def test_the_changepoint_input_lists_the_published_runs_states_as_stored(snapshot):
+    got = changepoints_input_of(snapshot)
+    assert got["format"] == "chronosptm-atlas-changepoints-input/1"
+    assert [r["run_id"] for r in got["runs"]] == ["run-open-1", "run-open-2"]
+    stored = rows(snapshot / "runs" / "trajectories.parquet")
+    for run in got["runs"]:
+        knobs = json.loads((snapshot / "runs" / run["run_id"] / "engine" / "knobs.json").read_text())
+        assert run["time_unit"] == knobs["time_unit"] == "min"
+        # no stored trajectory is a kinase's or R_T10001's (T10001's mRNA is prescribed: TFD_T10001), so those two have
+        # no series; the others keep the order of knobs.json
+        ids = [s["sbml_id"] for s in run["series"]]
+        assert ids == [s["sbml_id"] for s in knobs["species"] if s["sbml_id"] not in ("Kt_K10001", "R_T10001")]
+        site = run["series"][ids.index("X_P10001_S_5")]
+        want = sorted((t["time_min"], t["value_pred"]) for t in stored
+                      if (t["run_id"], t["layer"], t["protein"], t["psite"]) == (run["run_id"], "phospho", "P10001",
+                                                                                 "S_5"))
+        assert (site["entity_id"], site["scenario"]) == ("P10001-S-5-phospho", "fit")
+        assert list(zip(site["times"], site["values"], strict=True)) == want and len(want) == 9
+    listed = {f["path"]: f["kind"] for f in atlas(seal_copy(snapshot))["files"]}
+    assert listed["runs/changepoints-input.json"] == ("computed by the atlas (change-point input from the stored "
+                                                      "trajectories)")
+
+
+def test_the_changepoint_input_keeps_null_and_the_runs_own_time(tmp_path):
+    knobs = {"time_unit": "h", "species": [{"sbml_id": "X_A_S_1", "entity_id": None, "kind": "site"}]}
+    write_json(tmp_path / "runs" / "with" / "engine" / "knobs.json", knobs)
+    row = {"run_id": "with", "layer": "phospho", "protein": "A", "psite": "S_1", "role": "observed",
+           "condition": None, "scenario": "fit", "sample_id": "best", "value_pred": None, "time_min": 120.0}
+    other = [{**row, "sample_id": "1", "value_pred": 7.0}, {**row, "condition": "c", "value_pred": 7.0}]
+    runs = {"runs": [{"run_id": "with"}, {"run_id": "without-engine"}],
+            "trajectories": [row, {**row, "value_pred": 1.5, "time_min": 60.0}, *other,
+                             {**row, "run_id": "without-engine"}],
+            "times": [2.0, 1.0, 2.0, 2.0, 2.0]}
+    assert changepoints_input(tmp_path, runs)["runs"] == [{"run_id": "with", "time_unit": "h", "series": [
+        {"sbml_id": "X_A_S_1", "entity_id": None, "scenario": "fit", "times": [1.0, 2.0], "values": [1.5, None]}]}]
+
+
+def test_seal_names_the_change_points_of_a_run():
+    assert kind_of("runs/r/engine/changepoints.json") == "computed by the atlas (change points, cpdust)"

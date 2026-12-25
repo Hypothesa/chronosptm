@@ -16,14 +16,16 @@ TEXT = (".json", ".html", ".toml", ".md", ".cff", ".txt", ".csv", ".tsv", ".yaml
 KIND = {"export/measurements.parquet": "measured", "derived/curves.parquet": "derived",
         "derived/observations.parquet": "measured (as ptmcurve read it)", "runs/trajectories.parquet": "model",
         "runs/kinopt_contributions.parquet": "model", "runs/tfopt_weights.parquet": "model",
-        "runs/tfopt_contributions.parquet": "model"}
+        "runs/tfopt_contributions.parquet": "model",
+        "runs/changepoints-input.json": "computed by the atlas (change-point input from the stored trajectories)"}
 
 
 #: the files of a run's engine/ (atlas/build/engine.py), by name
 ENGINE_KIND = {"lifted.xml": "model (fitted SBML with the atlas's experiment parameters)",
                "model.wasm": f"model (compiled by the atlas, {ENGINE})",
                "model.json": f"model (compiled by the atlas, {ENGINE})",
-               "parity.json": "computed by the atlas (parity of the engine)"}
+               "parity.json": "computed by the atlas (parity of the engine)",
+               "changepoints.json": "computed by the atlas (change points, cpdust)"}
 
 
 def kind_of(path: str) -> str:

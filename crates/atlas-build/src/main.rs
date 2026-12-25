@@ -9,13 +9,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 const HELP: &str = "\
-atlas-build: the similarity files of a ChronosPTM atlas snapshot (atlas/FORMAT.md, similarity/)
+atlas-build: the files a ChronosPTM atlas snapshot precomputes (atlas/FORMAT.md)
 
 usage:
   atlas-build precompute SNAPSHOT [--resolution 64] [--grid 32] [--k 20] [--min-overlap 0.5]
                                   [--threads N] [--isa auto|scalar|avx2|neon]
       reads SNAPSHOT/similarity/input.json and writes index.json, rows-NNNN.f32, topk.i32
-      and topk.f32 next to it
+      and topk.f32 next to it; then, if there is SNAPSHOT/runs/changepoints-input.json, writes
+      each run's engine/changepoints.json
   atlas-build bench SNAPSHOT [--isa auto|scalar|avx2|neon] [--queries 64] [--resolution 64]
                              [--grid 32] [--min-overlap 0.5] [--frechet MINUTES]
       times the distance kernel (and Frechet with --frechet) on one thread per instruction

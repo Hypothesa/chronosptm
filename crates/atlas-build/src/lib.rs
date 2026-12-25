@@ -1,12 +1,14 @@
-//! `atlas-build`: the similarity files of an atlas snapshot (`atlas/FORMAT.md`, "similarity/") and a benchmark
-//! of the distance kernel. The kernels are `atlas-core`'s; this crate reads `similarity/input.json`, builds the
-//! pools, resamples, runs the top-k search in parallel and writes the files.
+//! `atlas-build`: the similarity files of an atlas snapshot (`atlas/FORMAT.md`, "similarity/"), the change points
+//! of its runs' stored trajectories, and a benchmark of the kernels. The kernels are `atlas-core`'s; this crate
+//! reads `similarity/input.json`, builds the pools, resamples, runs the top-k search in parallel and writes the
+//! files.
 //!
 //! The output depends only on the input and the options: rows are ordered by pool and then by curve id, every
 //! query is computed independently (so the thread count does not matter), and every instruction set gives the
-//! same bits. Only the `isa` field of `index.json` names the instruction set that ran.
+//! same bits. Only the `isa` field of `index.json` and `changepoints.json` names the instruction set that ran.
 
 pub mod bench;
+pub mod changepoints;
 pub mod input;
 pub mod precompute;
 
@@ -25,10 +27,12 @@ pub const ROWS_PER_FILE: usize = 4096;
 pub enum BuildError {
     /// Reading or writing a file.
     Io(PathBuf, std::io::Error),
-    /// `input.json` is not valid JSON of the expected shape.
+    /// An input file is not valid JSON of the expected shape.
     Json(PathBuf, serde_json::Error),
     /// `input.json` breaks a rule of `FORMAT.md`.
     Input(String),
+    /// `changepoints-input.json` breaks a rule of `FORMAT.md`.
+    Changepoints(String),
     /// An option is out of range.
     Options(String),
     /// A kernel refused its inputs.
@@ -41,6 +45,7 @@ impl fmt::Display for BuildError {
             BuildError::Io(p, e) => write!(f, "{}: {e}", p.display()),
             BuildError::Json(p, e) => write!(f, "{}: {e}", p.display()),
             BuildError::Input(m) => write!(f, "input.json: {m}"),
+            BuildError::Changepoints(m) => write!(f, "changepoints-input.json: {m}"),
             BuildError::Options(m) => write!(f, "{m}"),
             BuildError::Kernel(e) => write!(f, "kernel: {e}"),
         }

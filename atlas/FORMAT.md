@@ -1,7 +1,7 @@
 # Atlas snapshot format (`chronosptm-atlas/1`)
 
 The contract between the stages of the atlas. `python -m atlas.build gather` writes a snapshot folder; `atlas-build
-precompute` adds `similarity/` to it; the site (`atlas/web`) reads it from `data/` next to its `index.html`. Every file
+precompute` adds `similarity/` and the runs' change points to it; the site (`atlas/web`) reads it from `data/` next to its `index.html`. Every file
 of a snapshot is listed in `atlas.json` with its size and sha256; a reader refuses a file whose sha256 differs.
 
 Rules that hold for every file:
@@ -38,6 +38,7 @@ runs/                           registered public runs of phoskintime-models
                                 layer, condition, time_min, value_pred, unit, workflow, scenario, sample_id, role. The
                                 bundle's own observed values are not copied here (the measured values are the
                                 export's); the rows that repeat a prediction once per observation are written once.
+  changepoints-input.json       the stored trajectories atlas-build searches for change points (below)
   kinopt_contributions.parquet  kind "model": run_id, study_key, bundle, bundle_id, site_id, entity_id (null if the
                                 study does not hold the site), kinase_id, kinase_gene, time, time_unit, time_min (null
                                 if the bundle states no unit), contribution (KinOpt's contributions table)
@@ -55,6 +56,7 @@ runs/                           registered public runs of phoskintime-models
       model.wasm, model.json    lifted.xml compiled by sbmlsim-core 0.106.0, and its model description
       knobs.json                what the page may set and draw (below)
       parity.json               how the compiled model reproduces the run's stored trajectories (below)
+      changepoints.json         where the stored trajectories change, written by atlas-build precompute (below)
 forge/releases.json             ChronosForge release records (below)
 search.json                     the search index (below)
 similarity/                     written by atlas-build precompute (below)
@@ -216,6 +218,39 @@ that cannot be compared (the model has no state for it, or its baseline is 0) is
 and the others are still compared. `atol` and
 `rtol` are the run's own; when its configuration states none they are sbmlsim-core's own defaults (`atol` 1e-12,
 `rtol` 1e-8, those it gives a PEtab problem) and `tolerances` says so.
+
+### Change points of the stored trajectories
+
+The gather writes `runs/changepoints-input.json`; it does not call atlas-build. `atlas-build precompute <snapshot>`,
+the same command that writes `similarity/`, reads it and writes each listed run's `engine/changepoints.json`. A
+snapshot without the input file gets no change points, and that is not an error.
+
+```json
+{"format": "chronosptm-atlas-changepoints-input/1",
+ "runs": [{"run_id": "…", "time_unit": "min or null", "series": [{"sbml_id": "X_P1_S_5", "entity_id": "… or null",
+   "scenario": "fit", "times": [0.0, 0.5, 1.0], "values": [1.0, null, 2.1]}]}]}
+```
+
+A run is listed when it has `engine/knobs.json`; `time_unit` is that file's. There is one series per species of
+`knobs.json`, in its order, and per scenario, from the rows of the bundle's `tables/trajectories.parquet` of sample
+`best` with no condition, matched to the species as parity matches them (below). A species with no stored row (a
+kinase's activity) has no series. `times` are the bundle's, in the run's unit (`runs/trajectories.parquet` holds the
+same points in minutes), ascending; `values` are the stored `value_pred`, and a missing one stays null.
+
+`runs/<run_id>/engine/changepoints.json`:
+
+```json
+{"format": "chronosptm-atlas-changepoints/1", "isa": "avx2", "floor": 0.1, "penalty": "mbic", "time_unit": "min",
+ "series": [{"sbml_id": "X_P1_S_5", "scenario": "fit", "changes": [[5.0, 1.0, 15.0]]},
+            {"sbml_id": "R_P1", "scenario": "fit", "changes": [], "skipped": "a value is missing or not finite"}]}
+```
+
+Each change is `[at_time, from_time, to_time]`: the first stored time after the change, and the first and last times it
+spans (all three the same for a single step; a ramp spans several). The detector is atlas-core's port of PhosKinTime's
+cpdust (MBIC penalty, noise floor `floor` as a fraction of the series' range). `isa` names the instruction set that
+ran; every instruction set gives the same bytes otherwise. A series with a missing or non-finite value, fewer than 3
+points, or times that do not strictly increase has `changes: []` and `skipped` with the reason in words: nothing is
+imputed. The site labels these "change point (computed by the atlas, cpdust)".
 
 ## forge/releases.json
 

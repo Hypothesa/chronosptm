@@ -176,6 +176,22 @@ fn invented() -> Value {
     json!({"format": "chronosptm-atlas-similarity-input/1", "curves": curves})
 }
 
+/// Invented series with a step, for the change-point step.
+fn changepoints_input() -> Value {
+    let times: Vec<f64> = (0..32).map(f64::from).collect();
+    let series: Vec<Value> = (0..5)
+        .map(|k| {
+            let values: Vec<f64> = (0..32)
+                .map(|i| if i < 8 + 3 * k { 1.0 } else { 4.0 } + 0.01 * f64::from(i % 3))
+                .collect();
+            json!({"sbml_id": format!("X_{k}"), "entity_id": null, "scenario": "fit", "times": times,
+                   "values": values})
+        })
+        .collect();
+    json!({"format": "chronosptm-atlas-changepoints-input/1",
+           "runs": [{"run_id": "invented-run", "time_unit": "min", "series": series}]})
+}
+
 fn fresh(name: &str, input: &Value) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("atlas-build-tests")
@@ -185,6 +201,12 @@ fn fresh(name: &str, input: &Value) -> PathBuf {
     std::fs::write(
         dir.join("similarity").join("input.json"),
         serde_json::to_vec_pretty(input).unwrap(),
+    )
+    .unwrap();
+    std::fs::create_dir_all(dir.join("runs/invented-run/engine")).unwrap();
+    std::fs::write(
+        dir.join("runs/changepoints-input.json"),
+        serde_json::to_vec(&changepoints_input()).unwrap(),
     )
     .unwrap();
     dir
@@ -204,20 +226,24 @@ fn run(snapshot: &Path, extra: &[&str]) {
     );
 }
 
-/// The output files of a snapshot, name -> bytes (index.json with its `isa` removed under `index.json~`).
+/// The output files of a snapshot, name -> bytes. index.json and changepoints.json are also listed with their
+/// `isa` removed, under `<name>~`.
 fn outputs(snapshot: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut m = BTreeMap::new();
-    for e in std::fs::read_dir(snapshot.join("similarity")).unwrap() {
-        let e = e.unwrap();
-        let name = e.file_name().to_string_lossy().into_owned();
+    let similarity = std::fs::read_dir(snapshot.join("similarity")).unwrap();
+    let paths = similarity
+        .map(|e| e.unwrap().path())
+        .chain([snapshot.join("runs/invented-run/engine/changepoints.json")]);
+    for path in paths {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if name == "input.json" {
             continue;
         }
-        let bytes = std::fs::read(e.path()).unwrap();
-        if name == "index.json" {
+        let bytes = std::fs::read(path).unwrap();
+        if name == "index.json" || name == "changepoints.json" {
             let mut v: Value = serde_json::from_slice(&bytes).unwrap();
             v.as_object_mut().unwrap().remove("isa");
-            m.insert("index.json~".into(), serde_json::to_vec(&v).unwrap());
+            m.insert(format!("{name}~"), serde_json::to_vec(&v).unwrap());
         }
         m.insert(name, bytes);
     }
@@ -245,6 +271,7 @@ fn same_bytes_across_runs_threads_and_isas() {
         want.contains_key("rows-0000.f32")
             && want.contains_key("topk.i32")
             && want.contains_key("topk.f32")
+            && want.contains_key("changepoints.json")
     );
     let mut variants: Vec<(&str, Vec<&str>)> = vec![
         ("det-b", vec![]),
@@ -267,8 +294,8 @@ fn same_bytes_across_runs_threads_and_isas() {
             "{name}"
         );
         for (file, bytes) in &want {
-            if file == "index.json" && args.contains(&"--isa") {
-                continue; // `isa` differs; index.json~ (without it) is compared
+            if want.contains_key(&format!("{file}~")) && args.contains(&"--isa") {
+                continue; // `isa` differs; `<file>~` (without it) is compared
             }
             assert!(got[file] == *bytes, "{name}: {file} differs");
         }

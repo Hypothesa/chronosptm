@@ -356,7 +356,7 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
         _write_trajectories(out, [])
         _write_contributions(out, [])
         _write_tfopt(out, [], [])
-        return {"runs": [], "trajectories": [], "contributions": [], "counts": {"runs": 0}, "note": empty_note}
+        return {"runs": [], "trajectories": [], "times": [], "contributions": [], "counts": {"runs": 0}, "note": empty_note}
     import importlib.metadata as metadata
 
     from pktmodels import licence as L
@@ -371,6 +371,7 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
     embed = int(cfg.get("embed_bytes", EMBED_BYTES))
     warned: set[str] = set()
     accepted, trajectories, contributions, tfopt_weights, tfopt_contributions = [], [], [], [], []
+    times: list = []  # the stored time of each trajectory row, in its run's unit (trajectories hold minutes)
     for card_path in sorted((root / R.PLACES["public"]).glob("*/*/RUN_CARD.json")):
         folder = card_path.parent
         card = json.loads(card_path.read_text())
@@ -472,6 +473,7 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
                 if marker not in seen:
                     seen.add(marker)
                     trajectories.append(row)
+                    times.append(r["time"])
         for state in sorted(unmatched):
             rec.join_failed("runs", f"{run_id}: {state}", f"no single canonical entity of study {key} in the public "
                                                           "export has this accession, residue and position")
@@ -499,7 +501,7 @@ def gather_runs(cfg: dict | None, sources: dict, export: dict, out: Path, rec: R
     _write_trajectories(out, trajectories)
     _write_contributions(out, contributions)
     _write_tfopt(out, tfopt_weights, tfopt_contributions)
-    return {"runs": accepted, "trajectories": trajectories, "contributions": contributions,
+    return {"runs": accepted, "trajectories": trajectories, "times": times, "contributions": contributions,
             "counts": {"runs": len(accepted), "trajectories": len(trajectories),
                        "kinopt_contributions": len(contributions), "tfopt_weights": len(tfopt_weights),
                        "tfopt_contributions": len(tfopt_contributions)}, "note": note}
@@ -757,6 +759,33 @@ def similarity_input(export: dict, derived: dict, runs: dict, rec: Record) -> li
     return sorted(curves, key=lambda c: c["id"])
 
 
+# ------------------------------------------------------------------ change-point input
+def changepoints_input(out: Path, runs: dict) -> dict:
+    """runs/changepoints-input.json (atlas/FORMAT.md): for every run with engine/knobs.json, the stored trajectory of
+    each of its species per scenario (sample "best", no condition), in the run's time unit. A null value stays null."""
+    from atlas.build.engine import selection
+
+    stored: dict[tuple, dict[str, list]] = defaultdict(lambda: defaultdict(list))
+    for t, time in zip(runs["trajectories"], runs["times"], strict=True):
+        if t["sample_id"] == "best" and t["condition"] is None:
+            state = selection(t["layer"], t["role"], t["protein"], t["psite"])
+            stored[t["run_id"], state][t["scenario"]].append((time, t["value_pred"]))
+    listed = []
+    for run in runs["runs"]:
+        path = out / "runs" / run["run_id"] / "engine" / "knobs.json"
+        if not path.is_file():
+            continue
+        knobs = json.loads(path.read_text())
+        series = []
+        for species in knobs["species"]:
+            for scenario, points in sorted(stored.get((run["run_id"], species["sbml_id"]), {}).items()):
+                points.sort(key=lambda p: p[0])
+                series.append({"sbml_id": species["sbml_id"], "entity_id": species["entity_id"], "scenario": scenario,
+                               "times": [p[0] for p in points], "values": [p[1] for p in points]})
+        listed.append({"run_id": run["run_id"], "time_unit": knobs["time_unit"], "series": series})
+    return {"format": "chronosptm-atlas-changepoints-input/1", "runs": listed}
+
+
 # ------------------------------------------------------------------ the whole gather
 def gather(config_path: Path) -> Path:
     with open(config_path, "rb") as handle:
@@ -796,6 +825,7 @@ def gather(config_path: Path) -> Path:
     write_json(partial / "search.json", {"entries": build_search(export, derived, network, runs)})
     write_json(partial / "similarity" / "input.json", {"format": "chronosptm-atlas-similarity-input/1",
                                                        "curves": similarity_input(export, derived, runs, rec)})
+    write_json(partial / "runs" / "changepoints-input.json", changepoints_input(partial, runs))
     import importlib.metadata as metadata
 
     used = {name: {k: v for k, v in s.items() if k in ("version", "tag", "commit", "repository", "what")}
