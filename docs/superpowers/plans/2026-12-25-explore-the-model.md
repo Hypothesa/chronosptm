@@ -510,11 +510,18 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
   `lib/explore/Curves.svelte`, `lib/explore/Transport.svelte` (shell; F7 fills it), `lib/explore/url.ts`.
 - Modify: `App.svelte` (lazy route `model`), `lib/route.svelte.ts` (`model/<run_id>`).
 - `url.ts`: `readState(params): ExploreState` and `writeState(s): string` for `style`, `net` (default `closed`),
-  `knobs`, `t`, `cp`, `entity`, `sim`, `zen`, `x`.
+  `plots` (default `open`), `knobs`, `t`, `cp`, `entity`, `sim`, `zen`, `x`.
+- Create: `lib/explore/Splitter.svelte` and `lib/explore/panels.ts` (`PanelSizes {bandHeight; knobsWidth}`,
+  `clampSizes(sizes, viewport): PanelSizes`, `loadSizes()`, `saveSizes()` in local storage).
 - Layout (v4 screens 14–15):
   - rows: header, band, curves, transport; columns: main `1fr`, knobs 330 px (rail 48 px when `knobs=closed`);
-  - **band**: closed → one bar `▸ Network · Cascade | SBGN` with the change count (about 36 px); open → about 320 px
-    with the F4 renderer, lanes scrolling inside;
+  - **band**: closed → one bar `▸ Network · Cascade | SBGN` with the change count (about 36 px); open → 320 px by
+    default with the F4 renderer, lanes scrolling inside;
+  - **three panels hide and resize** (spec "Three panels"): band ↔ curves splitter (band 160 px … room left after the
+    curves' 240 px minimum), main ↔ knobs splitter (knobs 280–560 px); curves fold to a `▸ Curves` bar; the band and
+    the curves are never both hidden; hidden curves give their height to the open band; splitters keyboard operable
+    (`role="separator"`, arrows, Home/End), double click restores the default; shown/hidden in the URL, sizes in local
+    storage;
   - header: breadcrumb (Home › study › model), title, a slot for the Model switcher (F9), provenance line; buttons
     Model card (F9), sbml4humans and petab.de (`run/viewers.ts`), Share (copy link), Export (the cards' curves as CSV,
     one column per curve named in words: measured, as fitted, simulated by the atlas …); Zen mode is added in H2;
@@ -535,7 +542,11 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
   - `a run that fails parity shows stored trajectories and no knobs` (perturbed `parity.json` fixture; Review focus 1);
   - `a browser without wasm SIMD shows the reason` (stub `WebAssembly.validate`);
   - `the entity picker changes the cards and writes entity to the URL`;
-  - `a solver stop keeps the last good curve and names the time` (Review focus 1).
+  - `a solver stop keeps the last good curve and names the time` (Review focus 1);
+  - `each panel hides and the URL keeps it; band and curves are never both hidden`;
+  - `the splitters resize the band and the knobs within their limits, by mouse and by keyboard; sizes survive a
+    reload; a double click restores the default`;
+  - unit `clampSizes keeps the curves' minimum and the knobs' limits on small and large viewports`.
 - [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
 - [ ] **Step 5:** Commit `feat(atlas): the Model page, the Explorer of a run's fitted model`.
 
@@ -882,8 +893,12 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
   - the theme fixed to `midnight`.
 - Zen passes K2's `forceLayout` to the viewer as `layoutKernel`.
 - Create: `atlas/web/src/lib/zen/Zen.svelte`: slim header (title, Exit Zen), the livegraph canvas (its own slim time
-  bar, Orbit | Flow switch), and the knobs panel (F6) in the site's theme. The transport, the band and the curves are
-  not rendered.
+  bar, Orbit | Flow switch), and the knobs panel (F6). The header and the knobs panel take **livegraph's UI** in both
+  site themes: `lib/zen/zen.css` maps the atlas tokens (surface, surface-2, border, ink, ink-2, ink-3, accent,
+  accent-soft …) to livegraph's midnight variables (`--card`, `--card2`, `--line`, `--line2`, `--t1`…`--t3`,
+  `--accent`) under the Zen root, and styles both as livegraph glass panels (translucent card, 10 px blur, 1 px line
+  border, 12 px radius, livegraph's font stack and sizes, its segmented controls and buttons). The knob components
+  are reused unchanged. The transport, the band and the curves are not rendered.
 - Modify: `ExploreHeader.svelte` (button "Zen mode" immediately left of "Model card"), `Model.svelte` (`zen=1` in the
   URL; Exit Zen restores the view as it was). Space pauses.
 - Test: unit `zen.test.ts`, e2e.
@@ -893,6 +908,9 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
   - unit `a null value draws no fill`;
   - unit `groups and link signs follow the model`;
   - e2e `zen hides the band, the curves and the transport, keeps the knobs, and is dark in slate`;
+  - e2e `zen's header and knobs take livegraph's palette, glass panels and font in both themes` (computed styles
+    equal livegraph's variables);
+  - e2e `zen's knobs panel hides and resizes like the Explorer's` (F5's splitter and sizes);
   - e2e `inhibiting the fixture's kinase (K10001) shrinks its sites' fill inside their ring`;
   - e2e `zen=1 on an unavailable model shows stored as-fitted values and no knobs` (Review focus 1, 2);
   - e2e `a 200-species model animates while a slider moves` (frame time p95 under 50 ms; Review focus 5);

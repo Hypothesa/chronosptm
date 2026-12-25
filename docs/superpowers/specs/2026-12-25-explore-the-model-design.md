@@ -171,12 +171,23 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 - **Knobs panel**, right, 330 px, hideable to a rail: Experiments | Parameters | Changes.
 - **Transport**, bottom: play, loop, time readout, scrubber with measured-time ticks, speed, linear or log time, engine
   status, Data sources.
+- **Three panels, each can be hidden and resized** (the user's request): the network band, the curves (plots) and the
+  knobs panel.
+  - Hide: the band folds to its thin bar, the curves fold to a thin bar `▸ Curves`, the knobs fold to a 48 px rail;
+    the band and the curves cannot both be hidden (hiding one when the other is hidden opens the other). When the
+    curves are hidden, the open band takes their height.
+  - Resize: a splitter between the band and the curves (band height 160 px up to the room left after the curves'
+    240 px minimum), and a splitter between the main column and the knobs panel (knobs width 280–560 px). Splitters are
+    keyboard operable (`role="separator"`, arrow keys, Home/End) and a double click restores the default size.
+  - Shown or hidden is view state, in the URL (`net`, `plots`, `knobs`); sizes are a personal preference, kept in
+    local storage, not in share links.
+  - Zen mode's knobs panel can be hidden and resized the same way.
 - **Model card drawer** (what the Run page was): fit, provenance, files with downloads and sha256, and how the model
   was checked (parity).
 - **Data sources drawer** for this model.
 - **Unavailable:** a model the engine could not reproduce shows its stored curves, the reason in one sentence, and no
   knobs.
-- **URL state:** `style`, `net=open|closed` (default closed), `knobs=open|closed`, `t`, `cp=1`, `entity`,
+- **URL state:** `style`, `net=open|closed` (default closed), `plots=open|closed` (default open), `knobs=open|closed`, `t`, `cp=1`, `entity`,
   `sim=k[:pool]`, `zen=1`, and the changes as `x=<list>`. Copy link and Share reproduce the view exactly.
 
 ### Knobs
@@ -234,8 +245,12 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 
 - **Entering:** the Zen mode button (left of Model card), or `zen=1` in the URL. **Exit Zen** returns to the view as it
   was.
-- **What stays:** a slim header (title, Exit Zen) and the knobs panel (Experiments | Parameters | Changes), in the
-  site's theme.
+- **What stays:** a slim header (title, Exit Zen) and the knobs panel (Experiments | Parameters | Changes), **styled as
+  livegraph's own UI** in both site themes, so Zen mode stands alone (the user's choice): livegraph's midnight palette
+  (`--card`, `--card2`, `--line`, `--line2`, `--t1`…`--t3`, `--accent` from its `viewer.css`), its glass panels
+  (translucent card, 10 px blur, 1 px line border, 12 px radius), its font stack and sizes, and its segmented controls
+  and buttons. The atlas's knob components are reused; inside Zen the atlas tokens are mapped to livegraph's, so the
+  same rows, sliders, tabs and buttons take livegraph's look.
 - **What goes:** the transport, the network band and the curves panel, completely.
 - **The orbital network** fills the rest, **always dark** (also in Slate). It is livegraph's viewer, vendored in
   `atlas/web/src/vendor/livegraph/` and loaded as its own chunk only when Zen opens.
