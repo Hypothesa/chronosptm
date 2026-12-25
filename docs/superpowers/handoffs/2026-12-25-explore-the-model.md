@@ -114,4 +114,7 @@ Use these; don't re-derive them.
 ## First steps next session
 
 1. Ask the user to choose the execution method.
-2. `git switch main && git pull`, then branch `feat/atlas-look` and start plan task A1.
+2. These documents are on branch `docs/explore-the-model-plan`, PR #35. If it is merged, `git switch main && git pull`.
+   If not, ask whether to merge it first. Until then, read the files with
+   `git show origin/docs/explore-the-model-plan:<path>`. Part A still branches from `main`.
+3. Branch `feat/atlas-look` and start plan task A1.
