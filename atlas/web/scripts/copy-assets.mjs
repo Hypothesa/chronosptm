@@ -5,12 +5,15 @@
 //   public/wasm/atlas/      atlas-core: scalar, simd128, relaxed (scripts/build-atlas-wasm.sh at the repository root,
 //                           ATLAS_WASM_DIR, default <repo>/target/atlas-wasm/dist)
 //   public/wasm/ptmcurve/   ptmcurve's posterior: scalar, simd128 (scripts/build-ptmcurve-wasm.sh)
+//   public/wasm/sbmlsim/    sbmlsim-core (node_modules), the engine and math library that simulate a run's compiled
+//                           model, and the script of a worker of its pool with the modules it imports, unchanged
+//                           (the Explore page; never the compiler)
 //
 // A module that is missing is listed as missing in the manifest (the page then says the feature is not built) and
 // this script prints how to build it; `--strict` makes a missing module an error.
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -41,6 +44,13 @@ const duck = join(web, 'node_modules/@duckdb/duckdb-wasm/dist')
 const duckVersion = JSON.parse(readFileSync(join(web, 'node_modules/@duckdb/duckdb-wasm/package.json'), 'utf8')).version
 for (const f of ['duckdb-mvp.wasm', 'duckdb-eh.wasm', 'duckdb-coi.wasm', 'duckdb-browser-mvp.worker.js', 'duckdb-browser-eh.worker.js', 'duckdb-browser-coi.worker.js', 'duckdb-browser-coi.pthread.worker.js'])
   put('duckdb', `@duckdb/duckdb-wasm ${duckVersion}`, join(duck, f), f)
+
+// a worker of sbmlsim-core's pool loads worker.mjs and imports the modules next to it: loader.mjs, which imports
+// calls.mjs and stepper.mjs; calls.mjs imports compile.mjs
+const sbmlsim = join(web, 'node_modules/sbmlsim-core')
+const sbmlsimVersion = JSON.parse(readFileSync(join(sbmlsim, 'package.json'), 'utf8')).version
+for (const f of ['runtime/engine.wasm', 'runtime/mathlib.wasm', 'worker.mjs', 'loader.mjs', 'calls.mjs', 'stepper.mjs', 'compile.mjs'])
+  put('sbmlsim', `sbmlsim-core ${sbmlsimVersion}`, join(sbmlsim, f), basename(f))
 
 const atlasDir = resolve(process.env.ATLAS_WASM_DIR ?? join(repo, 'target/atlas-wasm/dist'))
 let haveAtlas = true

@@ -17,7 +17,7 @@
     "preview": "node scripts/serve.mjs --dir dist --port 4173 --isolate",
     "check": "npm run validators && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "lint": "eslint .",
-    "test": "npm run validators && vitest run",
+    "test": "npm run validators && npm run assets && vitest run",
     "test:e2e": "playwright test",
     "measure": "node scripts/measure.mjs",
     "copied": "node scripts/copied.mjs"

@@ -1,5 +1,6 @@
 // The built site over the demo snapshot (invented data): every page type, the link crawl, non-public names, a tampered file,
-// offline use, accessibility, the posterior slider, similarity parity with the precomputed top-k, SQL and exports.
+// offline use, accessibility, the posterior slider, similarity parity with the precomputed top-k, the sbmlsim-core worker,
+// SQL and exports.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
@@ -227,6 +228,43 @@ test('compare with every curve equals the precomputed top-k, bit for bit', async
   await page.getByTestId('compare-all').click()
   await expect(page.getByTestId('equal-precomputed')).toHaveText('Equal to the precomputed list, bit for bit.', { timeout: 60_000 })
   await clean(page)
+})
+
+// The Explore page's engine (src/lib/engine/engine.ts) runs sbmlsim-core's pool on the site's own copy of its worker:
+// here that copy is started as the pool starts it (a module worker) and given the pool's messages.
+test('the site serves sbmlsim-core’s worker and modules as wasm/manifest.json lists them, and the worker simulates a run’s model', async ({ page, go }) => {
+  await go(ROUTES.home)
+  const out = await page.evaluate(async () => {
+    const hex = async (b: ArrayBuffer) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b)), (x) => x.toString(16).padStart(2, '0')).join('')
+    const bytes = async (url: string) => (await fetch(url)).arrayBuffer()
+    const manifest = await (await fetch('wasm/manifest.json')).json()
+    const listed: Record<string, boolean> = {}
+    const got: Record<string, ArrayBuffer> = {}
+    for (const [key, e] of Object.entries(manifest.modules as Record<string, { path?: string; sha256?: string }>)) {
+      if (!key.startsWith('sbmlsim/')) continue
+      got[key] = await bytes(e.path!)
+      listed[key] = (await hex(got[key])) === e.sha256
+    }
+    const run = 'data/runs/run-open-1/engine/'
+    const description = JSON.parse(new TextDecoder().decode(await bytes(`${run}model.json`)))
+    const parity = JSON.parse(new TextDecoder().decode(await bytes(`${run}parity.json`)))
+    const [engine, mathlib, model] = await Promise.all([got['sbmlsim/engine.wasm'], got['sbmlsim/mathlib.wasm'], await bytes(`${run}model.wasm`)].map((b) => WebAssembly.compile(b)))
+    const worker = new Worker(new URL(manifest.modules['sbmlsim/worker.mjs'].path, document.baseURI), { type: 'module' })
+    const answer = await new Promise<any>((resolve, reject) => {
+      worker.addEventListener('message', (e) => resolve(e.data))
+      worker.addEventListener('error', (e) => reject(new Error(e.message || 'the worker failed')))
+      worker.postMessage({ type: 'init', engine, mathlib })
+      worker.postMessage({ type: 'model', key: 'run-open-1', module: model, description: JSON.stringify(description) })
+      const request = { contract: 'simulation/1', start: 0, end: 240, output: { times: [0, 120, 240] }, preinit: [], changes: [], steady_state: null, selections: ['time', 'X_P10001_S_5'], settings: parity.settings }
+      worker.postMessage({ type: 'simulate', id: 1, key: 'run-open-1', request })
+    })
+    worker.terminate()
+    const initial = description.states.find((s: { id: string }) => s.id === 'X_P10001_S_5').initial
+    return { listed, type: answer.type, columns: answer.columns, nRows: answer.nRows, values: Array.from(answer.values ?? [], Number.isFinite), atZero: answer.values?.[1] === initial }
+  })
+  const files = ['engine.wasm', 'mathlib.wasm', 'worker.mjs', 'loader.mjs', 'calls.mjs', 'stepper.mjs', 'compile.mjs']
+  expect(out.listed).toEqual(Object.fromEntries(files.map((f) => [`sbmlsim/${f}`, true])))
+  expect(out).toMatchObject({ type: 'result', columns: ['time', 'X_P10001_S_5'], nRows: 3, values: Array(6).fill(true), atZero: true })
 })
 
 test('Fréchet has no default time scale', async ({ page, go }) => {

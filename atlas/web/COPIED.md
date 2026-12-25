@@ -245,3 +245,5 @@ the About page and the footer of every page.
   Run page offers their bundles for download and links their demos.
 - DuckDB-WASM (MIT), copied from node_modules/@duckdb/duckdb-wasm into public/wasm/duckdb by scripts/copy-assets.mjs at
   build time, is an npm dependency, not a copy from these repositories; so is every other package in package.json.
+- So is sbmlsim-core (MIT): scripts/copy-assets.mjs copies its engine, its math library and its pool's worker scripts
+  unchanged from node_modules/sbmlsim-core into public/wasm/sbmlsim at build time.
