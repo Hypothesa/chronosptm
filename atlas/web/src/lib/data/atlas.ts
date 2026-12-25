@@ -127,6 +127,7 @@ export class Atlas {
     const keys = [...new Set(studyKeys.filter((k): k is string => !!k))].sort()
     return {
       snapshot: this.json.snapshot,
+      invented: this.json.invented === true,
       kinds,
       studies: keys.map((k) => {
         const s = all.find((x) => x.study_key === k)

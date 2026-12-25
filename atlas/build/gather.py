@@ -712,6 +712,9 @@ def gather(config_path: Path) -> Path:
         snapshot_date(cfg["snapshot"])
     except ValueError as error:
         raise GatherError(str(error)) from None
+    invented = cfg.get("invented", False)
+    if not isinstance(invented, bool):
+        raise GatherError(f"invented is {invented!r}: give true (every input is invented) or false")
     sources = load_sources(Path(cfg["sources"]) if cfg.get("sources") else SOURCES)
     base = config_path.parent
     out = (base / cfg["out"]).resolve() if not Path(cfg["out"]).is_absolute() else Path(cfg["out"])
@@ -746,7 +749,7 @@ def gather(config_path: Path) -> Path:
         used.setdefault("installed", {})[name] = metadata.version(name)
     used["chronosptm"] = {"what": sources["chronosptm"]["what"], "api_version": export["api_version"],
                           "sha256": sha256_file(partial / "export" / "manifest.json")}
-    atlas = {"format": "chronosptm-atlas/1", "snapshot": cfg["snapshot"], "sources": used,
+    atlas = {"format": "chronosptm-atlas/1", "snapshot": cfg["snapshot"], "invented": invented, "sources": used,
              "viewers": sources.get("viewers", {}),
              "sections": {"export": {**export["counts"], "note": None}, "derived": {**derived["counts"],
                                                                                    "note": derived["note"]},

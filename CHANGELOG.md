@@ -4,6 +4,20 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- The site at <https://bibymaths.github.io/chronosptm/atlas/> shows the invented snapshot `atlas-2026-12-25`
+  (`atlas/RELEASE`), built from `atlas/tests/invented.py`: every study, value and record in it is invented.
+- A gather configuration takes `invented = true`; `atlas.json` then has `"invented": true`, and the site says so on
+  every page and in every export, and the release's notes, `CITATION.cff` and `zenodo.json` say so first.
+- `atlas/tests/invented.py OUT [atlas-YYYY-MM-DD]` takes the snapshot's name.
+
+### Changed
+
+- The docs workflow no longer runs when a release is published: the `github-pages` environment takes deployments
+  from `main` only, so that run could not deploy. An atlas release is deployed by naming it in `atlas/RELEASE`.
+- A failed atlas site job uploads its Playwright traces (`playwright-<browser>`).
+
 ## [0.1.4] - 2026-12-25
 
 API version 1.3, unchanged.

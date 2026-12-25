@@ -6,7 +6,7 @@ ChronosPTM's ingest, the export by data_pipeline.export_public, the ptmcurve bun
 own ptmcurve table, the registry index by pktmodels.register.update_index. The two bundles in fixtures/ were written
 by PhosKinTime and KinOpt on synthetic data (THIRD_PARTY.md).
 
-    uv run --project atlas python atlas/tests/invented.py OUT     # writes OUT/inputs and OUT/gather.toml
+    uv run --project atlas python atlas/tests/invented.py OUT [atlas-YYYY-MM-DD]   # writes OUT/inputs, OUT/gather.toml
 """
 from __future__ import annotations
 
@@ -367,6 +367,7 @@ def make(out: Path, snapshot: str = "atlas-2026-01-01") -> Path:
     config = out / "gather.toml"
     config.write_text(f'''# invented inputs for the atlas tests (atlas/tests/invented.py)
 snapshot = "{snapshot}"
+invented = true
 out = "snapshot"
 sources = "{out / 'sources.toml'}"
 
@@ -418,6 +419,6 @@ path = "{forge[1]}"
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
+    if len(sys.argv) not in (2, 3):
         raise SystemExit(__doc__)
-    print(make(Path(sys.argv[1]).resolve()))
+    print(make(Path(sys.argv[1]).resolve(), *sys.argv[2:]))
