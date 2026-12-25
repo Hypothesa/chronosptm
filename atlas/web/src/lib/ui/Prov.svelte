@@ -1,12 +1,13 @@
 <script lang="ts">
   // The provenance footer of every atlas plot and table: the study, its citation (the curator's text; when none was
   // given, the DOI and the source and the words "no citation was given"), licence, the snapshot name and the sha256 of each snapshot file the values come from.
-  import type { AtlasProvenance } from '../../vendor/pkv/lib/export/settings'
+  import { INVENTED_DATA, type AtlasProvenance } from '../../vendor/pkv/lib/export/settings'
   let { prov, method = null }: { prov: AtlasProvenance | null; method?: string | null } = $props()
 </script>
 
 {#if prov}
   <footer class="prov" data-testid="provenance">
+    {#if prov.invented}<p class="invented" data-testid="provenance-invented"><b>{INVENTED_DATA}</b></p>{/if}
     <p><b>Values:</b> {prov.kinds.join('; ')}. <b>Snapshot</b> {prov.snapshot}.</p>
     {#if method}<p><b>Method:</b> {method}</p>{/if}
     {#each prov.studies as s (s.key)}
@@ -28,4 +29,5 @@
   ul { margin: 2px 0; padding-left: 1.2em; }
   .sha { word-break: break-all; }
   .muted { color: var(--pkv-ink-3); }
+  .invented { color: var(--pkv-warn-ink); }
 </style>

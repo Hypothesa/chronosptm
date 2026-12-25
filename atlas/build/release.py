@@ -41,6 +41,15 @@ def _dois(atlas: dict) -> list[tuple[str, str]]:
     return sorted(seen.items())
 
 
+INVENTED = ("Invented data: every study, value, accession, citation and licence record in this snapshot is invented "
+            "(atlas/tests/invented.py), to show the atlas working. None is a measurement, a study or a model run.")
+
+
+def _title(atlas: dict) -> str:
+    title = f"ChronosPTM atlas, snapshot {atlas['snapshot']}"
+    return title + " (invented data)" if atlas.get("invented") else title
+
+
 def _quote(text: str) -> str:
     return json.dumps(text, ensure_ascii=False)
 
@@ -54,12 +63,13 @@ def citation_cff(atlas: dict, root: Path = ROOT) -> str:
     lines = ["cff-version: 1.2.0",
              "message: " + _quote("If you use this atlas snapshot, cite it with the metadata in this file, and cite "
                                   "every study whose data you use (identifiers below). " + LICENCE_NOTE),
-             "title: " + _quote(f"ChronosPTM atlas, snapshot {name}"), "type: dataset", "version: " + _quote(name),
+             "title: " + _quote(_title(atlas)), "type: dataset", "version: " + _quote(name),
              "date-released: " + _quote(snapshot_date(name)), "authors:"]
     for author in repo["authors"]:
         lines.append("  - " + "\n    ".join(f"{k}: {_quote(str(v))}" for k, v in author.items()))
     lines += ["repository-code: " + _quote(REPOSITORY),
-              "abstract: " + _quote("A static, read-only snapshot of the public studies of the PhosKinTime ecosystem "
+              "abstract: " + _quote((INVENTED + " " if atlas.get("invented") else "")
+                                    + "A static, read-only snapshot of the public studies of the PhosKinTime ecosystem "
                                     "with their measured values, ptmcurve curves, networks and model runs, as the "
                                     "tools computed them (atlas.json lists every file with its sha256).")]
     if licences and all(lic in SPDX for lic in licences):
@@ -77,9 +87,10 @@ def zenodo(atlas: dict, root: Path = ROOT) -> dict:
     repo = json.loads((root / ".zenodo.json").read_text())
     name = atlas["snapshot"]
     licences = _licences(atlas)
-    out = {"title": f"ChronosPTM atlas, snapshot {name}", "upload_type": "dataset", "version": name,
+    out = {"title": _title(atlas), "upload_type": "dataset", "version": name,
            "publication_date": snapshot_date(name), "creators": repo["creators"], "access_right": "open",
-           "description": ("A static, read-only snapshot of the public studies of the PhosKinTime ecosystem, as the "
+           "description": ((INVENTED + " " if atlas.get("invented") else "")
+                           + "A static, read-only snapshot of the public studies of the PhosKinTime ecosystem, as the "
                            "tools computed them. " + LICENCE_NOTE),
            "keywords": repo.get("keywords", []),
            "related_identifiers": [{"relation": "isSupplementTo", "identifier": REPOSITORY, "scheme": "url"}]
@@ -146,8 +157,9 @@ def pack(snapshot: Path, out: Path) -> list[Path]:
 
 def notes(atlas: dict) -> str:
     """The release notes: what the snapshot holds, what was left out and what did not join, from atlas.json."""
-    lines = [f"# {atlas['snapshot']}", "", "A snapshot of the ChronosPTM atlas (docs/atlas/citing.md). Every file is "
-             "listed with its sha256 in atlas.json; the Pages workflow checks each one before it deploys.", "",
+    lines = [f"# {atlas['snapshot']}", ""] + ([f"**{INVENTED}**", ""] if atlas.get("invented") else []) + [
+             "A snapshot of the ChronosPTM atlas (docs/atlas/citing.md). Every file is listed with its sha256 in "
+             "atlas.json; the Pages workflow checks each one before it deploys.", "",
              "| section | holds | note |", "|---|---|---|"]
     for section, counts in sorted(atlas["sections"].items()):
         held = ", ".join(f"{k} {v}" for k, v in sorted(counts.items()) if k != "note")

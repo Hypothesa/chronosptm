@@ -5,6 +5,7 @@
 # snapshot, with a sentence; it is not an error.
 
 snapshot = "atlas-YYYY-MM-DD"          # the release name: atlas- and the date
+invented = false                       # true only when every input is invented: the site then says so on every page
 out = "atlas-YYYY-MM-DD"               # a new folder
 
 # python -m data_pipeline.export_public export   (CHRONOSPTM_MODE does not matter: the export is always public)

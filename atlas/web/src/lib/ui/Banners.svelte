@@ -1,11 +1,17 @@
 <script lang="ts">
   // What the visitor must know before reading anything: a file that was refused (its sha256 differs from atlas.json),
-  // a file that could not be read, and limited mode (what this browser lacks and what is slower because of it).
+  // a file that could not be read, limited mode (what this browser lacks and what is slower because of it), and, on
+  // every page, that the snapshot's data are invented when atlas.json says so.
   import { site } from '../state.svelte'
   let limitedOpen = $state(false)
 </script>
 
 <div class="banners">
+  {#if site.atlas?.json.invented}
+    <div class="warn" data-testid="invented" role="note">
+      <b>Invented data.</b> Every study, value, accession, citation and licence record in snapshot {site.atlas.json.snapshot} is invented, to show the atlas working. None is a measurement, a study or a model run.
+    </div>
+  {/if}
   {#each site.refused as r (r.path)}
     <div class="alert" role="alert" data-testid="refused"><b>Refused: {r.path}.</b> {r.message} Nothing from this file is shown.</div>
   {/each}

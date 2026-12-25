@@ -1,16 +1,17 @@
 # Builds and deploys the documentation to GitHub Pages, with the atlas under /atlas/ when an atlas release is named.
 # Every job skips itself until Pages is enabled for the repository.
 #
-# The atlas (docs/atlas/building.md) is built only from the files of a GitHub release named atlas-YYYY-MM-DD: the
-# release that was just published, the one given to a manual run, or the one named in atlas/RELEASE on main. Every
-# sha256 is checked (the release's SHA256SUMS, then every file against the snapshot's atlas.json) before anything is
-# built; a failed check stops the deploy. Without a named release only the documentation is deployed, as before.
+# The atlas (docs/atlas/building.md) is built only from the files of a GitHub release named atlas-YYYY-MM-DD: the one
+# named in atlas/RELEASE on main, or the one given to a manual run on main. Every sha256 is checked (the release's
+# SHA256SUMS, then every file against the snapshot's atlas.json) before anything is built; a failed check stops the
+# deploy. Without a named release only the documentation is deployed, as before.
+#
+# Publishing a release deploys nothing by itself: the github-pages environment takes deployments from main only, so a
+# run on the release's tag could not deploy. Name the release in atlas/RELEASE (a pull request) and merge it.
 name: docs-deploy
 on:
   push:
     branches: [main]
-  release:
-    types: [published]
   workflow_dispatch:
     inputs:
       atlas_release:
@@ -25,7 +26,7 @@ concurrency:
 jobs:
   atlas-release:
     name: atlas-release
-    if: github.event.repository.has_pages && (github.event_name != 'release' || startsWith(github.event.release.tag_name, 'atlas-'))
+    if: github.event.repository.has_pages
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.pick.outputs.tag }}
@@ -34,13 +35,10 @@ jobs:
         with: { persist-credentials: false }
       - id: pick
         env:
-          EVENT: ${{ github.event_name }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
           INPUT_TAG: ${{ inputs.atlas_release }}
         run: |
           tag=""
-          if [ "$EVENT" = "release" ]; then tag="$RELEASE_TAG"
-          elif [ -n "$INPUT_TAG" ]; then tag="$INPUT_TAG"
+          if [ -n "$INPUT_TAG" ]; then tag="$INPUT_TAG"
           elif [ -f atlas/RELEASE ]; then tag="$(tr -d '[:space:]' < atlas/RELEASE)"
           fi
           if [ -n "$tag" ] && ! printf '%s' "$tag" | grep -Eq '^atlas-[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then

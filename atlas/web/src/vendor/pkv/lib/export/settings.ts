@@ -133,6 +133,8 @@ export function exportFilename(panelId: string, bundleIds: string[], ext: string
  */
 export interface AtlasProvenance {
   snapshot: string
+  /** every input of the snapshot is invented (atlas.json invented): said first in every footer and export */
+  invented?: boolean
   kinds: string[]
   studies: { key: string; citation: string | null; doi: string | null; source: string | null; licence: string | null }[]
   /** other licences that hold for the plotted values ("network network-open: CC BY 4.0") */
@@ -140,9 +142,13 @@ export interface AtlasProvenance {
   files: { path: string; sha256: string }[]
 }
 
+/** chronosptm atlas: what the banner and every export say when atlas.json marks the snapshot invented. */
+export const INVENTED_DATA = 'INVENTED DATA: every study, value, accession, citation and licence record in this snapshot is invented, to show the atlas working. None is a measurement, a study or a model run.'
+
 /** chronosptm atlas: the provenance lines of an atlas plot (footer, CSV header, PNG text, PDF, TikZ). */
 export function atlasProvenanceLines(a: AtlasProvenance): string[] {
   return [
+    ...(a.invented ? [INVENTED_DATA] : []),
     `atlas snapshot ${a.snapshot}`,
     `values: ${a.kinds.join('; ')}`,
     ...a.studies.map((s) =>

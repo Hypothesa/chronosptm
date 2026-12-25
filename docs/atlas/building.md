@@ -1,11 +1,11 @@
 # Building the atlas
 
-An atlas snapshot is built in five steps on your own machine and published as a GitHub release. The Pages workflow
-then builds the site from that release, after checking every sha256, and deploys it under `/atlas/`. Nothing in the
-repository holds study data: the export, the snapshot and the release stay outside it.
+An atlas snapshot is built in five steps on your own machine and published as a GitHub release. Naming the release in
+`atlas/RELEASE` on `main` makes the Pages workflow build the site from it, after checking every sha256, and deploy it
+under `/atlas/`. Nothing in the repository holds study data: the export, the snapshot and the release stay outside it.
 
 ```
-export ──► gather ──► precompute ──► seal ──► pack ──► gh release create ──► (Pages workflow) verify, build, deploy
+export ──► gather ──► precompute ──► seal ──► pack ──► gh release create ──► atlas/RELEASE on main ──► (Pages workflow) verify, build, deploy
 ```
 
 Replace `atlas-YYYY-MM-DD` with the date of the snapshot, and `~/atlas-work` with any folder outside the
@@ -98,13 +98,36 @@ gh release create atlas-YYYY-MM-DD ~/atlas-work/release/* --repo bibymaths/chron
 ```
 
 `pack` writes the release assets: the snapshot as a deterministic `atlas-YYYY-MM-DD.tar.gz`, plus `atlas.json`,
-`CITATION.cff`, `zenodo.json`, `NOTES.md` and `SHA256SUMS`. Publishing the release starts the Pages workflow
-(`.github/workflows/docs-deploy.yml`). It downloads the release, checks `SHA256SUMS` and then every file against
-`atlas.json`, builds the WebAssembly modules (atlas-core, and ptmcurve's posterior from its v0.6.0 tag) and the site,
-and deploys the documentation with the atlas under `/atlas/`.
+`CITATION.cff`, `zenodo.json`, `NOTES.md` and `SHA256SUMS`.
 
-To keep a snapshot on the site when the documentation is redeployed from `main`, name it in `atlas/RELEASE`, a
-one-line file. A manual run of the workflow takes a release name too.
+## 7. Deploy
+
+Publishing the release deploys nothing: the `github-pages` environment takes deployments from `main` only. Name the
+release in `atlas/RELEASE`, a one-line file, in a pull request, and merge it:
+
+```bash
+echo atlas-YYYY-MM-DD > atlas/RELEASE
+```
+
+Every push to `main` then runs the Pages workflow (`.github/workflows/docs-deploy.yml`). It downloads the release,
+checks `SHA256SUMS` and then every file against `atlas.json`, builds the WebAssembly modules (atlas-core, and ptmcurve's
+posterior from its v0.6.0 tag) and the site, and deploys the documentation with the atlas under `/atlas/`. A manual
+run on `main` takes another release name: `gh workflow run docs-deploy.yml -f atlas_release=atlas-YYYY-MM-DD`.
+
+## An invented snapshot
+
+`atlas/tests/invented.py` writes invented inputs (a database ingested by ChronosPTM and exported by `export_public`, a
+ptmcurve bundle, networks, a model registry and ChronosForge releases) and a gather configuration with
+`invented = true`. A snapshot built from it says on every page, in every export and first in its release notes that
+its data are invented:
+
+```bash
+uv run --project atlas --locked python atlas/tests/invented.py ~/atlas-work/invented atlas-YYYY-MM-DD
+uv run --project atlas --locked python -m atlas.build gather ~/atlas-work/invented/gather.toml
+cargo run --release --locked -p atlas-build -- precompute ~/atlas-work/invented/snapshot
+uv run --project atlas --locked python -m atlas.build seal ~/atlas-work/invented/snapshot
+uv run --project atlas --locked python -m atlas.build pack ~/atlas-work/invented/snapshot ~/atlas-work/invented/release
+```
 
 ## Tests
 
@@ -124,6 +147,9 @@ The browser tests run six Playwright projects, `<browser>-isolated` (the server 
 
 - Firefox 159's content process can crash (SIGSEGV) during the accessibility check once a Playwright `expect` has run
   on the page; the accessibility tests therefore open their page with `locator.waitFor` and `waitForFunction`.
+- WebKit, isolated, on a GitHub runner: once (2026-12-25, the merge of 0.1.4), `page.goto` never saw the page's load
+  event and the test timed out; the rerun passed, and 270 repetitions here did not reproduce it. A failed job uploads
+  its traces (`playwright-<browser>`, from `test-results`) to diagnose the next one.
 - WebKit needs libmanette, libbacktrace and libhidapi-hidraw. `npx playwright install --with-deps webkit` installs
   them; without root, `PW_WEBKIT_EXECUTABLE` may name a launcher script that loads them from another folder.
 

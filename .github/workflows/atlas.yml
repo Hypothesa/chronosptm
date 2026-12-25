@@ -115,7 +115,11 @@ jobs:
           npx playwright test --project="${{ matrix.browser }}-isolated" --project="${{ matrix.browser }}-plain"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with: { name: "playwright-${{ matrix.browser }}", path: atlas/web/playwright-report, retention-days: 7 }
+        with:   # the list and github reporters write no HTML report: the traces are in test-results
+          name: "playwright-${{ matrix.browser }}"
+          path: atlas/web/test-results
+          if-no-files-found: warn   # an earlier step may have failed before any test ran
+          retention-days: 7
       # A preview to look at before merging (invented data only): download it from the run, unzip, and
       # serve it with `node atlas/web/scripts/serve.mjs --dir <folder> --port 4173 --isolate`. Nothing is deployed.
       - if: matrix.browser == 'chromium'

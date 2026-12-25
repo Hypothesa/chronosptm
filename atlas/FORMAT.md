@@ -62,6 +62,7 @@ registered, and the same for every section.
 {
   "format": "chronosptm-atlas/1",
   "snapshot": "atlas-2026-12-25",
+  "invented": false,
   "sources": {"<name>": {"version": "…", "commit": "…", "sha256": "…", "what": "…"}},
   "sections": {"export": {"studies": 3, "entities": 120, "measurements": 4000, "note": null},
                "derived": {…}, "network": {…}, "runs": {…}, "forge": {…}},
@@ -79,7 +80,9 @@ registered, and the same for every section.
 `SHA256SUMS` file; `files` lists every file except `atlas.json` and `SHA256SUMS`, sorted by path. `joins` lists every
 public item that did not join, by name, with its reason; nothing that fails to join is dropped silently. `left_out`
 counts what a licence keeps out, without its name: a study, run, network or release that may not be published is not
-named anywhere in a snapshot. `snapshot` is the release name.
+named anywhere in a snapshot. `snapshot` is the release name. `invented` is `true` only when the gather configuration
+says every input is invented (`invented = true`, as `atlas/tests/invented.py` writes): the site then says so on every
+page and in every export, and the release's notes, CITATION.cff and zenodo.json say so first.
 
 ## derived/sources.json
 

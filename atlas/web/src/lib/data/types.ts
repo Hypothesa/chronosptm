@@ -31,6 +31,8 @@ export interface ViewerRef {
 export interface AtlasJson {
   format: string
   snapshot: string
+  /** true only when every input of the snapshot is invented (FORMAT.md): the site then says so on every page */
+  invented?: boolean
   sources: Record<string, Record<string, unknown>>
   viewers?: Record<string, ViewerRef>
   sections: Record<string, SectionCounts>

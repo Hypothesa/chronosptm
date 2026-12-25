@@ -223,9 +223,28 @@ def test_the_release_assets_cite_without_inventing(inputs, tmp_path):
     assert {i["value"] for i in cff["identifiers"]} == {"10.0000/invented-atlas", "10.0000/invented-atlas-2"}
     z = json.loads((tmp_path / "assets" / "zenodo.json").read_text())
     assert "license" not in z and "must be chosen on Zenodo" in z["notes"]
+    # every input is invented, and each file says so first
+    assert cff["title"].endswith("(invented data)") and cff["abstract"].startswith("Invented data:")
+    assert z["title"].endswith("(invented data)") and z["description"].startswith("Invented data:")
+    notes = (tmp_path / "assets" / "NOTES.md").read_text().splitlines()
+    assert notes[2].startswith("**Invented data:")
     again = pack(out, tmp_path / "again")
     for a, b in zip(assets, again, strict=True):
         assert a.read_bytes() == b.read_bytes(), a.name
+
+
+def test_invented_is_written_and_must_be_true_or_false(inputs, snapshot, tmp_path):
+    assert atlas(snapshot)["invented"] is True
+    real = gather(config_with(inputs, tmp_path, "real", **{"invented = true\n": ""}))
+    assert atlas(real)["invented"] is False
+    seal(real)
+    assets = pack(real, tmp_path / "real-assets")
+    from atlas.build.release import INVENTED
+
+    text = "".join(p.read_text() for p in assets if p.suffix in (".md", ".cff", ".json"))
+    assert INVENTED not in text and "(invented data)" not in text
+    with pytest.raises(GatherError, match="invented is 'yes'"):
+        gather(config_with(inputs, tmp_path, "word", **{"invented = true": 'invented = "yes"'}))
 
 
 def test_a_snapshot_name_must_be_a_dated_atlas_release(inputs, tmp_path):

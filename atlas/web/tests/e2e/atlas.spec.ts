@@ -32,6 +32,8 @@ test.describe('every page type', () => {
       await clean(page)
       if (name === 'not found') await expect(page.locator('main h1').first()).toHaveText('No such page')
       else await expect(page.locator('main h1').first()).not.toHaveText('No such page')
+      // the demo snapshot is invented (atlas.json invented): every page says so
+      await expect(page.getByTestId('invented')).toContainText('Invented data.')
       await oneScroller(page)
     })
   }
@@ -50,6 +52,17 @@ test.describe('every page type', () => {
     await go(ROUTES.study)
     await expect(page.getByTestId('study-citation')).toContainText('no citation was given')
   })
+})
+
+test('on a server without COOP/COEP the service worker isolates the page on the first visit', async ({ page }, info) => {
+  test.skip(info.project.metadata.mode !== 'plain', 'only the plain server sends no COOP/COEP')
+  await page.goto('/#/about')   // no ?coi=0: the worker adds the headers, as on GitHub Pages
+  // the page reloads itself once the worker controls it; an evaluate that meets the reload counts as not yet
+  await expect.poll(() => page.evaluate(() => window.crossOriginIsolated).catch(() => false), { timeout: 60_000 }).toBe(true)
+  await settled(page)
+  await expect(page.getByTestId('coi')).toHaveText('yes')
+  // limited mode may still name what else a browser lacks (Playwright's WebKit has no OPFS), never isolation
+  expect((await page.getByTestId('limited').allTextContents()).join(' ')).not.toContain('cross-origin isolation')
 })
 
 test('isolation matches the project', async ({ page, go }, info) => {
@@ -215,9 +228,11 @@ test('a panel exports CSV and SVG with the provenance footer', async ({ page, go
   const text = readFileSync(await csv.path(), 'utf8')
   expect(text).toContain('measured')
   expect(text).toMatch(/sha256/)
+  expect(text.split('\n')[1]).toMatch(/^# INVENTED DATA: /)      // right under the title line
   await card.getByTestId('panel-menu').click()
   const [svg] = await Promise.all([page.waitForEvent('download'), card.getByTestId('export-svg').click()])
   const s = readFileSync(await svg.path(), 'utf8')
   expect(s).toContain('<svg')
   expect(s).toContain('atlas-2026-01-01')
+  expect(s).toContain('INVENTED DATA')
 })
