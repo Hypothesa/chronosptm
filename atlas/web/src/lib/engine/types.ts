@@ -109,3 +109,30 @@ export interface Parity {
   settings: Record<string, unknown>
   compared: string
 }
+
+/** A run's compiled model, opened by engine.ts (openModel): parity.json says it reproduces the stored trajectories. */
+export interface ModelHandle {
+  runId: string
+  knobs: Knobs
+  parity: Parity
+}
+
+/** Why a run's model cannot run in this browser; `detail` is one sentence in words. */
+export interface Unavailable {
+  reason: 'no-simd' | 'no-model' | 'parity' | 'compile'
+  detail: string
+}
+
+/** One simulation: the value of each species of knobs.json (by its sbml_id) at `times`. Shared: never change it. */
+export interface SimResult {
+  times: Float64Array
+  series: Map<string, Float64Array>
+  /** "simulated by the atlas (sbmlsim-core 0.106.0)" */
+  label: string
+}
+
+/** A simulation the solver did not finish: the last time it reached (null when sbmlsim-core names none), and why. */
+export interface SimFailure {
+  stoppedAt: number | null
+  message: string
+}
