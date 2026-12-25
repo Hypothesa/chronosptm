@@ -18,6 +18,13 @@ All notable changes to this project are documented here.
   from `main` only, so that run could not deploy. An atlas release is deployed by naming it in `atlas/RELEASE`.
 - A failed atlas site job uploads its Playwright traces (`playwright-<browser>`).
 
+### Fixed
+
+- The atlas on a server without COOP/COEP (GitHub Pages): Chromium's first visit stayed unisolated, in limited mode,
+  until a manual reload. The page reloaded as the service worker's install began, before the worker could answer
+  it; it now reloads once the worker controls the page, at most once per tab session. A browser test covers the first
+  visit in all three browsers.
+
 ## [0.1.4] - 2026-12-25
 
 API version 1.3, unchanged.

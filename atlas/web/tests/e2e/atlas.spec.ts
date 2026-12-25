@@ -54,6 +54,17 @@ test.describe('every page type', () => {
   })
 })
 
+test('on a server without COOP/COEP the service worker isolates the page on the first visit', async ({ page }, info) => {
+  test.skip(info.project.metadata.mode !== 'plain', 'only the plain server sends no COOP/COEP')
+  await page.goto('/#/about')   // no ?coi=0: the worker adds the headers, as on GitHub Pages
+  // the page reloads itself once the worker controls it; an evaluate that meets the reload counts as not yet
+  await expect.poll(() => page.evaluate(() => window.crossOriginIsolated).catch(() => false), { timeout: 60_000 }).toBe(true)
+  await settled(page)
+  await expect(page.getByTestId('coi')).toHaveText('yes')
+  // limited mode may still name what else a browser lacks (Playwright's WebKit has no OPFS), never isolation
+  expect((await page.getByTestId('limited').allTextContents()).join(' ')).not.toContain('cross-origin isolation')
+})
+
 test('isolation matches the project', async ({ page, go }, info) => {
   await go('/about')
   const isolated = info.project.metadata.mode === 'isolated'

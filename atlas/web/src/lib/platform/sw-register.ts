@@ -2,7 +2,10 @@
 // as vendored in alignwave v0.1.0 (6efffdedec4e36e7e1b41f4ee7a652b83284ed32), web/public/coi-serviceworker.js. See COPIED.md.
 // Changed: the page half of the shim is a module that registers ./sw.js (the atlas's one service worker: the
 // coi-serviceworker fetch logic plus the offline caches). `?coi=0` in the page URL registers it with isolation off
-// (the "not isolated" test mode); the worker still caches for offline use.
+// (the "not isolated" test mode); the worker still caches for offline use. The page reloads when the worker takes
+// control of it (controllerchange), not when an install starts (updatefound): the worker's install caches the app
+// shell, and a reload before it is active is not answered by it, so the page would stay unisolated. At most one
+// reload per reason and tab session, so a browser whose worker cannot isolate the page never loops.
 export interface SwState {
   registered: boolean
   controlled: boolean
@@ -34,14 +37,17 @@ export async function registerServiceWorker(): Promise<SwState> {
     state.registered = true
     // isolation: once the worker controls the page it adds COOP/COEP, which take effect on the next load
     if (coi && window.crossOriginIsolated === false) {
-      registration.addEventListener('updatefound', () => {
-        console.log('Reloading page to make use of updated COOP/COEP Service Worker.')
-        opts.doReload()
-      })
-      if (registration.active && !n.serviceWorker.controller) {
-        console.log('Reloading page to make use of COOP/COEP Service Worker.')
+      const reloadOnce = (why: string, message: string) => {
+        const key = `atlas-coi-reload:${why}`
+        if (sessionStorage.getItem(key)) return
+        sessionStorage.setItem(key, '1')
+        console.log(message)
         opts.doReload()
       }
+      n.serviceWorker.addEventListener('controllerchange', () => reloadOnce('controllerchange', 'Reloading page to make use of the COOP/COEP Service Worker that now controls it.'))
+      if (registration.active && !n.serviceWorker.controller) reloadOnce('notcontrolling', 'Reloading page to make use of COOP/COEP Service Worker.')
+    } else if (coi) {
+      for (const why of ['controllerchange', 'notcontrolling']) sessionStorage.removeItem(`atlas-coi-reload:${why}`)
     }
   } catch (e) {
     state.error = (e as Error).message
