@@ -10,7 +10,7 @@ import type { Edge as NetEdge } from '../../src/lib/data/types'
 import type { Knobs, SimResult } from '../../src/lib/engine/types'
 import { buildGraph, cascadeLayout, sbgnLayout, type Graph, type Layout } from '../../src/lib/explore/graph'
 import {
-  applyFrame, cardStyle, DIM, EDGE_DIM, edgeId, frameAttrs, levelBar, nearest, nodeCard, nodeId, SPARK_SCALE, sparkArea, sparkPath, tickXs,
+  applyFrame, cardStyle, DIM, EDGE_DIM, edgeId, frameAttrs, levelBar, nearest, nodeCard, nodeId, SPARK_SCALE, sparkArea, sparkPath, tickXs, tickY,
   type Frame, type FrameOptions,
 } from '../../src/lib/explore/netFrame'
 import { entityIds, evidenceLookup, evidenceOf, indexEvidence } from '../../src/lib/explore/evidence'
@@ -96,17 +96,34 @@ describe('frameAttrs', () => {
     expect(f.get(nodeId('net-t', key('protein:P1'), 'level'))!.width).toBe(r2(levelBar(box).w * 3 / 8))
   })
 
-  it('no value draws no level: a node without a species, a species the result lacks, a flat curve', () => {
+  it('no value draws no level and no track, so it never looks like a level at its least', () => {
     const [, layout] = LAYOUTS[1]
     const missing = result({ Kt_K1: [1, 2, 3, 4] })
-    for (const [r, k] of [[FITTED, 'site:P1_T_9'], [missing, 'protein:P1'], [FITTED, 'protein:T1']] as const) {
-      const f = frameAttrs(layout, r, null, 10, opts('sbgn'))
-      expect(f.get(nodeId('net-t', key(k), 'level')), k).toEqual({ visibility: 'hidden' })
-      expect(f.get(nodeId('net-t', key(k), 'halo')), k).toEqual({ visibility: 'hidden' })
-    }
     // a value the solver did not reach is missing, not zero
-    const gap = result({ ...Object.fromEntries(FITTED.series), Ptotal_P1: [0, Number.NaN, 2, 4] } as any)
-    expect(frameAttrs(layout, gap, null, 10, opts('sbgn')).get(nodeId('net-t', key('protein:P1'), 'level'))).toEqual({ visibility: 'hidden' })
+    const gap = result({ ...Object.fromEntries(FITTED.series), Ptotal_P1: [0, Number.NaN, 2, 4], X_P1_S_5: [1, Number.NaN, 2, 2] } as any)
+    for (const [r, k] of [[FITTED, 'site:P1_T_9'], [missing, 'protein:P1'], [gap, 'protein:P1'], [gap, 'site:P1_S_5']] as const) {
+      const f = frameAttrs(layout, r, null, 10, opts('sbgn'))
+      for (const part of ['level', 'track', 'halo'] as const) expect(f.get(nodeId('net-t', key(k), part)), `${k} ${part}`).toEqual({ visibility: 'hidden' })
+    }
+    // at its least a level is empty, its track shown
+    const least = frameAttrs(layout, FITTED, null, 0, opts('sbgn'))
+    expect(least.get(nodeId('net-t', key('protein:P1'), 'level'))).toEqual({ visibility: 'visible', width: '0' })
+    expect(least.get(nodeId('net-t', key('protein:P1'), 'track'))).toEqual({ visibility: 'visible' })
+    expect(least.get(nodeId('net-t', key('site:P1_S_5'), 'level'))).toEqual({ visibility: 'visible', 'stroke-dasharray': '0 100' })
+    expect(least.get(nodeId('net-t', key('site:P1_S_5'), 'track'))).toEqual({ visibility: 'visible' })
+  })
+
+  it('a constant curve has a level: half full, its track shown', () => {
+    const [, layout] = LAYOUTS[1]
+    const flat = result({ ...Object.fromEntries(FITTED.series), X_P1_S_5: [3, 3, 3, 3] } as any)
+    const box = layout.nodes.get('protein:T1')!
+    for (const t of [0, 10, 30]) {
+      const f = frameAttrs(layout, flat, null, t, opts('sbgn'))
+      // Ptotal_T1 is 2 throughout
+      expect(f.get(nodeId('net-t', key('protein:T1'), 'level'))).toEqual({ visibility: 'visible', width: r2(levelBar(box).w / 2) })
+      expect(f.get(nodeId('net-t', key('protein:T1'), 'track'))).toEqual({ visibility: 'visible' })
+      expect(f.get(nodeId('net-t', key('site:P1_S_5'), 'level'))).toEqual({ visibility: 'visible', 'stroke-dasharray': '50 100' })
+    }
   })
 
   it('the playhead moves with t across the sparkline and stops at its ends (Cascade)', () => {
@@ -186,8 +203,8 @@ describe('frameAttrs', () => {
         const t = (i / 99) * 30
         expect(ids(frameAttrs(layout, FITTED, i % 2 ? changed : null, t, opts(style)))).toEqual(first)
       }
-      // a group, halo, ▲ and ▼ per node, a playhead (Cascade) or a level (SBGN) each; one per edge
-      const per = ['', '-halo', '-up', '-down', style === 'cascade' ? '-head' : '-level']
+      // a group, halo, ▲ and ▼ per node, a playhead (Cascade) or a level and its track (SBGN) each; one per edge
+      const per = ['', '-halo', '-up', '-down', ...(style === 'cascade' ? ['-head'] : ['-level', '-track'])]
       const want = graph.nodes.flatMap((n, i) => (layout.nodes.has(n.key) ? per.map((s) => nodeId('net-t', i) + s) : []))
       expect(first).toEqual([...want, ...layout.edges.map((_, j) => edgeId('net-t', j))].sort())
     }
@@ -328,6 +345,16 @@ describe('the hover card', () => {
     expect(nodeCard(n('kinase:K1'), FITTED, null, 30, { tolerance: TOL, timeUnit: 'min' })).toEqual({ title: 'kinase one', kind: 'kinase', rows: [{ label: 'as fitted', value: '4' }] })
   })
 
+  it('says when a curve is constant (its level is drawn half full)', () => {
+    // Ptotal_T1 is 2 throughout, as fitted and in your change
+    expect(nodeCard(n('protein:T1'), FITTED, FITTED, 10, { tolerance: TOL, timeUnit: 'min' }).rows).toEqual([
+      { label: 'as fitted', value: '2' }, { label: 'your change', value: '2' }, { label: 'over time', value: 'constant' },
+    ])
+    // constant in each, at two values: not constant
+    const other = result({ ...Object.fromEntries(FITTED.series), Ptotal_T1: [3, 3, 3, 3] } as any)
+    expect(nodeCard(n('protein:T1'), FITTED, other, 10, { tolerance: TOL, timeUnit: 'min' }).rows.map((r) => r.label)).toEqual(['as fitted', 'your change'])
+  })
+
   it('goes right of its anchor and below it where there is room, else left and above', () => {
     expect(cardStyle({ x: 10, y: 10, w: 100, h: 50 }, 1200, 320)).toBe('left: 118px; top: 10px')
     expect(cardStyle({ x: 1100, y: 250, w: 100, h: 50 }, 1200, 320)).toBe('right: 108px; bottom: 20px')
@@ -355,6 +382,13 @@ describe('the sparkline', () => {
     expect(tickXs([{ at: 9, from: 0, to: 9 }], FITTED, a, 0, 30)).toEqual([])
     expect(tickXs(undefined, FITTED, a, 0, 30)).toEqual([])
     expect(tickXs([{ at: 1, from: 0, to: 2 }], null, a, 0, 30)).toEqual([])
+  })
+
+  it('ticks of as fitted stand on the foot, of your change hang from the top: apart even at one time', () => {
+    const [f0, f1] = tickY(a, 'fitted'), [c0, c1] = tickY(a, 'changed')
+    expect([f0, f1]).toEqual([45, 50])
+    expect([c0, c1]).toEqual([20, 25])
+    expect(c1).toBeLessThan(f0)
   })
 })
 

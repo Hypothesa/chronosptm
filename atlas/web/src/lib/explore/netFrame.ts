@@ -62,7 +62,7 @@ export interface FrameOptions {
   dim?: ReadonlySet<string>
 }
 
-export type Part = 'halo' | 'up' | 'down' | 'head' | 'level'
+export type Part = 'halo' | 'up' | 'down' | 'head' | 'level' | 'track'
 /** The id of node i of the graph (its group without a part). */
 export const nodeId = (prefix: string, i: number, part?: Part) => (part ? `${prefix}-n${i}-${part}` : `${prefix}-n${i}`)
 export const edgeId = (prefix: string, j: number) => `${prefix}-e${j}`
@@ -176,12 +176,14 @@ export function frameAttrs(layout: Layout, fitted: SimResult, changed: SimResult
       const a = sparkArea(box), x = r2(a.x + a.w * u)
       frame.set(id('head'), range ? { visibility: 'visible', x1: x, x2: x } : HIDDEN)
     } else {
-      // the level of your change where there is one, else of as fitted
+      // the level of your change where there is one, else of as fitted; a constant curve is half full (its card says
+      // "constant"). No value now: neither the level nor its track, so it never looks like a level at its least.
       const v = changed ? c : f
-      const level = v === null || !range || range[1] === range[0] ? null : (v - range[0]) / (range[1] - range[0])
+      const level = v === null || !range ? null : range[1] === range[0] ? 0.5 : (v - range[0]) / (range[1] - range[0])
       frame.set(id('level'), level === null ? HIDDEN
         : n.kind === 'site' ? { visibility: 'visible', 'stroke-dasharray': `${r2(level * 100)} 100` }
         : { visibility: 'visible', width: r2(levelBar(box).w * level) })
+      frame.set(id('track'), level === null ? HIDDEN : { visibility: 'visible' })
     }
   })
   layout.edges.forEach((e, j) => frame.set(edgeId(o.prefix, j), { opacity: o.dim && (o.dim.has(e.from) || o.dim.has(e.to)) ? EDGE_DIM : '1' }))
@@ -250,6 +252,12 @@ export function tickXs(changes: readonly Change[] | undefined, r: SimResult | nu
   })
 }
 
+/** The y span of a change-point tick: as fitted's stand on the sparkline's foot, your change's hang from its top, so
+ *  the two never meet (a shared time included) and differ by place, not by colour alone. */
+export function tickY(a: Area, curve: 'fitted' | 'changed'): [number, number] {
+  return curve === 'fitted' ? [a.y + a.h - 5, a.y + a.h] : [a.y, a.y + 5]
+}
+
 /** Where a card goes in the drawing: right of its anchor and level with its top where it fits, else left; above it
  *  in the lower half. */
 export function cardStyle(a: Area, width: number, height: number, cardWidth = 280): string {
@@ -271,8 +279,9 @@ export interface NodeCard {
   rows: CardRow[]
 }
 
-/** The hover card of a node at t: as fitted, your change (when there is one) and the measured value nearest in time
- *  (when the page gives them), each "no value" where there is none. */
+/** The hover card of a node at t: as fitted, your change (when there is one), "constant" when both curves hold one
+ *  value throughout, and the measured value nearest in time (when the page gives them); "no value" where there is
+ *  none. */
 export function nodeCard(n: Node, fitted: SimResult, changed: SimResult | null, t: number,
   o: { tolerance: Tolerance; timeUnit: string | null; measuredAt?: NetProps['measuredAt'] }): NodeCard {
   const show = (v: number | null) => (v === null ? 'no value' : fmtNum(v))
@@ -282,6 +291,8 @@ export function nodeCard(n: Node, fitted: SimResult, changed: SimResult | null, 
     const c = valueAt(changed, n.sbml_id, nearest(changed.times, t)), dir = direction(f, c, o.tolerance)
     rows.push(dir ? { label: 'your change', value: show(c), dir } : { label: 'your change', value: show(c) })
   }
+  const range = curveRange(n, fitted, changed)
+  if (range && range[0] === range[1]) rows.push({ label: 'over time', value: 'constant' })
   if (o.measuredAt) {
     const m = o.measuredAt(n.key, t)
     rows.push(m ? { label: `measured, ${fmtNum(m.t)}${o.timeUnit ? ` ${o.timeUnit}` : ''}`, value: show(m.value) } : { label: 'measured', value: 'no value' })

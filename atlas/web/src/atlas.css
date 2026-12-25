@@ -80,7 +80,27 @@ table.data td.null { color: var(--pkv-bad-ink); font-style: italic; }
 pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border); border-radius: var(--pkv-radius-sm); padding: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
 .side-by-side { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--pkv-space-3); }
 .side-by-side > * { min-width: 0; }
-/* the network band's hover cards (lib/explore: a node's values in NetCascade and NetSbgn, an edge's in NetEdgeCard) */
+/* the network band's renderers (lib/explore NetCascade, NetSbgn): what both draw alike. The frame (netFrame.ts) writes
+   a halo's data-dir and visibility, a mark's visibility and a group's opacity; the colours stay here. */
+.net-band { position: relative; font-family: var(--pkv-font); background: var(--atlas-net-bg); }
+.net-stage { position: relative; }
+.net-stage > svg { display: block; }
+.net-bg { fill: var(--atlas-net-bg); }
+.net-line { fill: none; stroke: var(--atlas-glyph); stroke-opacity: 0.5; stroke-width: 1.2; }
+.net-band.sbgn .net-line { stroke-opacity: 0.7; }
+.net-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; }
+.net-edge.hot .net-line { stroke: var(--atlas-accent); stroke-opacity: 1; stroke-width: 2.4; }
+.net-m-pos { fill: var(--atlas-net-bg); stroke: var(--atlas-glyph); stroke-width: 1.3; }
+.net-m-neg { fill: none; stroke: var(--atlas-glyph); stroke-width: 2.4; }
+.net-node { cursor: pointer; outline: none; }
+.net-label { font-size: 11px; fill: var(--atlas-ink); }
+.net-halo { fill: none; stroke-opacity: 0.55; pointer-events: none; }
+.net-halo[data-dir='up'] { stroke: var(--atlas-halo-up); }
+.net-halo[data-dir='down'] { stroke: var(--atlas-halo-down); }
+.net-mark { stroke: var(--atlas-net-bg); stroke-width: 1.5; paint-order: stroke; }
+.net-mark.up { fill: var(--atlas-up); }
+.net-mark.down { fill: var(--atlas-down); }
+/* the network band's hover cards (lib/explore: a node's values in NetNodeCard, an edge's in NetEdgeCard) */
 .net-card { position: absolute; z-index: 3; width: 280px; box-sizing: border-box; pointer-events: none; background: var(--atlas-surface); color: var(--atlas-ink); border: 1px solid var(--atlas-border-strong); border-radius: 10px; box-shadow: 0 6px 20px color-mix(in srgb, var(--atlas-ink) 18%, transparent); padding: 8px 12px; font-size: var(--pkv-text-xs); line-height: 1.35; }
 .net-card h5 { margin: 0 0 4px; font-size: var(--pkv-text-sm); overflow-wrap: anywhere; }
 .net-card h5 .kind, .net-card .param { color: var(--atlas-ink-3); font-weight: 400; }
