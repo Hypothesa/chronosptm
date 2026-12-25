@@ -122,6 +122,28 @@ describe('buildGraph', () => {
   })
 })
 
+describe('a site tile', () => {
+  const k: Knobs = {
+    ...invented(),
+    kinases: [], edges: [], species: [],
+    genes: [{ id: 'P10001', label: null, A: null }, { id: 'P10002', label: null, A: null }],
+    sites: [{ id: 'P10001_S_5', gene: 'P10001', label: 'S_5' }, { id: 'P10002_S_5', gene: 'P10002', label: 'S_5' }],
+  }
+
+  it('names its gene, so two sites of the same name read differently', () => {
+    const g = buildGraph(k)
+    for (const [name, layout] of LAYOUTS) {
+      const l = layout(g, BAND)
+      expect([l.nodes.get('site:P10001_S_5')!.text, l.nodes.get('site:P10002_S_5')!.text], name).toEqual(['P10001 S_5', 'P10002 S_5'])
+    }
+  })
+
+  it('takes the gene label where there is one, and the site id where the site has no label', () => {
+    const g = buildGraph({ ...k, genes: [{ id: 'P10001', label: 'GeneA', A: null }], sites: [{ id: 'P10001_S_5', gene: 'P10001', label: null }] })
+    expect(g.nodes.find((n) => n.kind === 'site')!.label).toBe('GeneA P10001_S_5')
+  })
+})
+
 describe.each(fixtures)('layouts of %s', (_, knobs) => {
   const g = buildGraph(knobs())
 

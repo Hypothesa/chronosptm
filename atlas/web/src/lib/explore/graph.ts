@@ -85,7 +85,10 @@ export function buildGraph(k: Knobs): Graph {
     nodes.push({ key: `${kind}:${id}`, kind, id, label, sbml_id })
   }
   for (const x of k.kinases) add('kinase', x.id, x.label, ident('Kt', x.id), ident('K', x.id))
-  for (const s of k.sites) add('site', s.id, s.label, s.label ? ident('X', s.gene, s.label) : ident('X', s.id))
+  // a site's label names its gene too: two genes can have a site of the same name
+  const geneName = (id: string) => k.genes.find((g) => g.id === id)?.label ?? id
+  for (const s of k.sites)
+    add('site', s.id, `${geneName(s.gene)} ${s.label ?? s.id}`, s.label ? ident('X', s.gene, s.label) : ident('X', s.id))
   for (const t of new Set(k.edges.filter((e) => e.kind === 'tf-gene').map((e) => e.from)))
     add('tf', t, k.genes.find((g) => g.id === t)?.label ?? null, ...['TFD', 'Ptotal', 'Kt', 'K'].map((p) => ident(p, t)))
   for (const g of k.genes) add('mrna', g.id, g.label, ident('R', g.id))
@@ -198,7 +201,7 @@ export function cascadeLayout(g: Graph, size: { width: number; height: number })
 // ------------------------------------------------------------------ SBGN
 const KINASE = { w: 104, h: 40, gap: 8 }
 const TF = { w: 104, h: 40, gap: 8 }
-const SITE = { w: 64, h: 20, gap: 4 }
+const SITE = { w: 88, h: 20, gap: 4 }
 const PROTEIN = { w: 104, h: 40 }
 const MRNA = { w: 104, h: 32 }
 /** a gene's cell: a gutter for the edges that come into it, then its glyphs; CELL from one cell to the next */
