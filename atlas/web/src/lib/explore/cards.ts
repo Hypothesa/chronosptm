@@ -181,6 +181,37 @@ export interface DoseLine {
   noFold: string | null
 }
 
+/**
+ * The Δ view of the dose response: each dose line as its change from as fitted at each time, on the card's scale — the
+ * difference of the two values there, so on fold change FC_dose(t) − FC_fitted(t) and on log2 fold change the
+ * difference of the log2 values (log2 of their ratio, the baseline being shared). As fitted is the zero line. A time
+ * where either value is missing (as fitted has no value there, below the solver's tolerance, no fold change, not
+ * finite) is a gap, never zero; no value is interpolated.
+ */
+export function deltaLines(fitted: Pt[] | null, doses: DoseLine[]): DoseLine[] {
+  const at = new Map<number, number>()
+  for (const p of fitted ?? []) if (finite(p.y)) at.set(p.t, p.y)
+  return doses.map((d) => ({
+    ...d,
+    pts: d.pts.map((p) => {
+      const f = at.get(p.t)
+      return { t: p.t, y: finite(p.y) && f !== undefined ? p.y - f : null }
+    }),
+  }))
+}
+
+/** The model lines' scale in a few words, as the Δ view's axis, legend and CSV say it (one place: the scale may switch). */
+export function scaleWords(scale: string): string {
+  const v = scale.trim().toLowerCase().replace(/[_\s]+/g, ' ')
+  if (v === 'log2 fc' || v === 'log2 fold change' || /^log2 of fold change over t = /.test(v)) return 'log2 fold change'
+  if (v === 'fc' || v === 'fold change' || /^fold change over t = /.test(v)) return 'fold change'
+  return scale
+}
+
+/** The Δ view's axis, in words, on a scale (scaleWords). */
+export const deltaAxisWords = (words: string) => `Δ ${words} from as fitted (computed by the atlas)`
+export const DELTA_NOTE = 'Δ view: only the dose response is drawn, as change from as fitted; your change, measured values and change points are not shown'
+
 export interface CardCurves {
   /** the node's key */
   key: string
@@ -221,6 +252,16 @@ export interface CardCurves {
   labels: { measured: string; fitted: string; changed: string; derived: string; doses: string | null }
   /** with the dose response: why it has no 0 % line ("dose 0 % is the model as fitted"); null without */
   doseNote: string | null
+  /** the Δ view (CardContext.delta, with the dose response): each dose line as its change from as fitted (deltaLines);
+   *  null without */
+  deltas: DoseLine[] | null
+  /** the Δ view's axis in words ("Δ log2 fold change from as fitted (computed by the atlas)"); null without */
+  deltaAxis: string | null
+  /** the Δ view's line on the card: what is not drawn in it; null without */
+  deltaNote: string | null
+  /** in the Δ view, when no dose moves this curve beyond the engine's tolerance (parity.json's, as the Changed view
+   *  judges): said in words, and the axis is not stretched to solver noise; null otherwise */
+  deltaStill: string | null
   /** why the card has no model curve */
   empty: string | null
 }
@@ -241,6 +282,10 @@ export interface CardContext {
   /** the dose response: a simulation per dose, when it is on */
   doses?: { fraction: number; result: SimResult }[] | null
   // (a dose of 0 % is the model as fitted: it is never drawn)
+  /** the Δ view of the dose response (the link's dd=1) */
+  delta?: boolean
+  /** the engine's comparison tolerance (parity.json), to tell a dose response from solver noise in the Δ view */
+  tol?: Tolerance | null
   /** the stored unit of each species (storedUnits) */
   units: Record<string, string | null>
   /** when the derived (ptmcurve) chip is on: the rows read (derived/curves.parquet) and the sources (their value type) */
@@ -343,6 +388,8 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
   }
   let scale = modelWords
   let lineScale = modelWords
+  /** the lines' scale in a few words (scaleWords) */
+  let lineWords = scaleWords(modelWords)
   if (measured.length) {
     const sc = modelUnit === null ? null : comparisonScale(valueType, modelUnit)
     if (sc?.ok) {
@@ -357,6 +404,7 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
       changed = put(changedLine)
       if (doses) doses = doses.map((d, i) => ({ ...d, pts: put(doseLines![i].line) ?? [], below: lows(doseLines![i].line) }))
       lineScale = log ? `log2 of ${modelWords}, computed by the atlas` : scale
+      lineWords = scaleWords(log ? `log2 of ${modelWords}` : scale)
       if (log) note = `model lines: log2 of their ${modelWords} (computed by the atlas)`
     } else {
       const why = sc?.reason ?? "the model's own amounts are on no measured scale"
@@ -405,10 +453,17 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
     ...(doses ?? []).filter((d, i) => d.noFold !== null && !shares[i]).map((d) => `${d.label} has no fold change: ${d.noFold}`),
   ]
   if (doses) labels.doses = `your change, dose ${doses.map((d) => `${d.pct} %`).join(', ')}`
+  const still = !!c.tol && !!c.fitted && dosed.every((d) => !departs(n, c.fitted!, d.result, c.tol!))
+  const delta = c.delta && doses
+    ? {
+        deltas: deltaLines(fitted, doses), deltaAxis: deltaAxisWords(lineWords), deltaNote: DELTA_NOTE,
+        deltaStill: still ? `no dose moves this curve beyond the engine’s tolerance (atol ${c.tol!.atol}, rtol ${c.tol!.rtol}, factor ${c.tol!.factor})` : null,
+      }
+    : { deltas: null, deltaAxis: null, deltaNote: null, deltaStill: null }
   return {
     key: n.key, title, long: `${ownerName(n, c)} ${title}`, entityId, entityKind: kind ?? null, scale, lineScale, note, atol, below, floorNotes, noFold, foldNotes, measured,
     measuredLeftOut: [...left].map(([reason, count]) => ({ reason, count })),
-    fitted, changed, derived, doses, doseNote: doses ? 'dose 0 % is the model as fitted' : null, derivedWhy, labels, empty,
+    fitted, changed, derived, doses, doseNote: doses ? 'dose 0 % is the model as fitted' : null, ...delta, derivedWhy, labels, empty,
   }
 }
 
@@ -461,7 +516,9 @@ export function curvesCsv(cards: CardCurves[], o: { timeUnit: string; header: st
       add(`${card.long} · ${card.labels.measured}${r === null ? '' : `, replicate ${r}`} · ${card.scale}`, card.measured.filter((p) => p.replicate === r))
     if (card.fitted) add(`${card.long} · ${card.labels.fitted} · ${card.lineScale}${floor(card, card.below.fitted, card.noFold.fitted)}`, card.fitted)
     if (card.changed) add(`${card.long} · ${card.labels.changed} · ${card.lineScale}${floor(card, card.below.changed, card.noFold.changed)}`, card.changed)
-    for (const d of card.doses ?? []) add(`${card.long} · ${d.label}, ${ENGINE_LABEL} · ${card.lineScale}${floor(card, d.below, d.noFold)}`, d.pts)
+    // the Δ view: each dose line as its change from as fitted, named so
+    if (card.deltas) for (const d of card.deltas) add(`${card.long} · ${d.label}, ${card.deltaAxis}${floor(card, d.below, d.noFold)}`, d.pts)
+    else for (const d of card.doses ?? []) add(`${card.long} · ${d.label}, ${ENGINE_LABEL} · ${card.lineScale}${floor(card, d.below, d.noFold)}`, d.pts)
     if (card.derived) add(`${card.long} · ${card.labels.derived} · ${card.scale}`, card.derived)
   }
   const rows = [...times].sort((a, b) => a - b).map((t) => Object.fromEntries(cols.map((col) => [col, col === timeCol ? t : (values.get(col)!.get(t) ?? null)])))

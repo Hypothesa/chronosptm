@@ -28,7 +28,7 @@
   import { decode, encode, type Scenario } from '../lib/explore/scenario'
   import Splitter from '../lib/explore/Splitter.svelte'
   import Transport from '../lib/explore/Transport.svelte'
-  import { readState, writeState, type ExploreState } from '../lib/explore/url'
+  import { readState, withDelta, writeState, type ExploreState } from '../lib/explore/url'
   import { atlasProvenanceLines } from '../vendor/pkv/lib/export/settings'
   import { app } from '../vendor/pkv/lib/ui/state.svelte'
 
@@ -45,9 +45,11 @@
   const entityText = $derived(s.entity)
   const tUrl = $derived(s.t)
 
-  /** A new view in the link: the history entry is replaced (a toggle is not a page to go back to). */
-  function setState(patch: Partial<ExploreState>) {
-    const q = writeState({ ...s, ...patch })
+  /** A new view in the link: the history entry is replaced (a toggle is not a page to go back to). `dosed`: whether
+   *  the change written has a dose response (Δ is dropped without one); unknown until the run's knobs are read. */
+  function setState(patch: Partial<ExploreState>, dosed: boolean | null = null) {
+    const next = { ...s, ...patch }
+    const q = writeState(dosed === null ? next : withDelta(next, dosed))
     const hash = `#/model/${encodeURIComponent(id)}${q ? `?${q}` : ''}`
     if (hash === location.hash) return
     history.replaceState(history.state, '', hash)
@@ -104,10 +106,16 @@
   const scenario = $derived(draft ?? decoded.scenario)
   const key = $derived(encode(scenario))
   const changes = $derived(scenario.experiments.length + Object.keys(scenario.params).length)
+  /** the Δ view of the dose response: only while one is on */
+  const delta = $derived(s.dd && !!doseOf(scenario))
+  // a link with Δ but no dose response in its change (known once the change is decoded): Δ leaves the link
+  $effect(() => {
+    if (s.dd && knobs && draft === null && !doseOf(decoded.scenario)) untrack(() => setState({}, false))
+  })
   function onscenario(next: Scenario, commit: boolean) {
     draft = next
     if (!commit) return
-    setState({ x: next.experiments.length || Object.keys(next.params).length ? encode(next) : null })
+    setState({ x: next.experiments.length || Object.keys(next.params).length ? encode(next) : null }, doseOf(next) !== null)
     draft = null
   }
   /** opening (the model is read and its fitted curve simulated), runs, or unavailable (the stored curves only) */
@@ -206,7 +214,7 @@
       ? nodes.map((n) =>
           cardCurves(n, {
             knobs, parity: data!.parity, graph, entities: data!.entities, studyKey: data!.run.study_key, measured: data!.measured,
-            fitted, fittedFrom, changed, doses, units, derived: derivedOn ? ptm : null,
+            fitted, fittedFrom, changed, doses, delta, tol: data!.parity, units, derived: derivedOn ? ptm : null,
           }),
         )
       : [],
@@ -387,7 +395,7 @@
               {#if !knobs}
                 <p class="muted">The run has no knobs.json, so nothing can be changed.</p>
               {:else if tab === 'experiments'}
-                <KnobsExperiments {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} />
+                <KnobsExperiments {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} {delta} ondelta={(on) => setState({ dd: on })} />
               {:else if tab === 'parameters'}
                 <KnobsParameters {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} />
               {:else}

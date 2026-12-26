@@ -6,6 +6,7 @@
 //   knobs   open | closed              the knobs panel (default open; closed: a rail)
 //   t       a time ≥ 0, the run's unit the playhead (default: the page's, the end of the run)
 //   cp      1                          change points shown (F8)
+//   dd      1                          the dose response as change from as fitted (Δ); only with a dose response on
 //   entity  an entity id of the export, or a model id   the entity whose curves are chosen
 //   sim     k[:pool]                   similar curves, top k (F10); k clamped to 1–20, pool measured | model | both
 //   zen     1                          Zen mode (H2)
@@ -23,6 +24,8 @@ export interface ExploreState {
   /** null: the page's default time */
   t: number | null
   cp: boolean
+  /** the Δ view of the dose response; dropped when no dose response is on */
+  dd: boolean
   entity: string | null
   /** null: similar curves off */
   sim: { k: number; pool: SimPool } | null
@@ -31,7 +34,7 @@ export interface ExploreState {
   x: string | null
 }
 
-export const DEFAULT_STATE: ExploreState = { style: 'cascade', net: 'closed', plots: 'open', knobs: 'open', t: null, cp: false, entity: null, sim: null, zen: false, x: null }
+export const DEFAULT_STATE: ExploreState = { style: 'cascade', net: 'closed', plots: 'open', knobs: 'open', t: null, cp: false, dd: false, entity: null, sim: null, zen: false, x: null }
 export const K_MIN = 1
 export const K_MAX = 20
 const POOLS: readonly SimPool[] = ['measured', 'model', 'both']
@@ -66,10 +69,16 @@ export function readState(params: Record<string, string>, dropped: string[] = []
     else dropped.push(`t=${params.t} (not a time of 0 or more)`)
   }
   s.cp = flag('cp')
+  s.dd = flag('dd')
   if (has('entity') && params.entity !== '') s.entity = params.entity
   if (has('sim')) s.sim = readSim(params.sim, dropped)
   s.zen = flag('zen')
   if (has('x') && params.x !== '') s.x = params.x
+  // without any change there is no dose response, so no Δ of it (a change without one: the page decodes it, withDelta)
+  if (s.dd && s.x === null) {
+    s.dd = false
+    dropped.push('dd=1 (no dose response is on)')
+  }
   if (s.net === 'closed' && s.plots === 'closed') {
     s.plots = 'open'
     dropped.push('plots=closed (the band and the curves cannot both be closed, so the curves are shown)')
@@ -96,6 +105,11 @@ function readSim(text: string, dropped: string[]): ExploreState['sim'] {
   return { k, pool }
 }
 
+/** The view with Δ only while a dose response is on (`dosed`: the page's decoded change has one). */
+export function withDelta(s: ExploreState, dosed: boolean): ExploreState {
+  return dosed || !s.dd ? s : { ...s, dd: false }
+}
+
 /** The query of a view (without "?"): only what differs from the defaults, always in the same order. */
 export function writeState(s: ExploreState): string {
   const q = new URLSearchParams()
@@ -106,6 +120,7 @@ export function writeState(s: ExploreState): string {
   if (s.knobs !== DEFAULT_STATE.knobs) q.set('knobs', s.knobs)
   if (s.t !== null) q.set('t', String(s.t))
   if (s.cp) q.set('cp', '1')
+  if (s.dd) q.set('dd', '1')
   if (s.sim) q.set('sim', s.sim.pool === 'both' ? String(s.sim.k) : `${s.sim.k}:${s.sim.pool}`)
   if (s.zen) q.set('zen', '1')
   if (s.x !== null) q.set('x', s.x)

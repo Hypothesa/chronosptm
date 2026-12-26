@@ -461,6 +461,52 @@ test.describe('the knobs', () => {
       }
     }
   })
+
+  test('the Δ tickbox turns the dose fan into change from as fitted and names the axis', async ({ page, go }) => {
+    await go(`${MODEL}?x=${x(['dose', ['inhibit', 'K10001', 0.8]])}`)
+    await answered(page)
+    const knobs = page.getByTestId('knobs')
+    await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
+    const options = knobs.getByTestId('knob-options')
+    const dd = options.getByRole('checkbox', { name: 'Δ: each dose as its change from the model as fitted' })
+    await expect(dd).toBeEnabled()
+    await expect(dd).not.toBeChecked()
+    await expect(options.locator('label.dd')).toHaveAttribute('title', 'Δ: each dose as its change from the model as fitted')
+    await expect(options.locator('label.dd')).toContainText('Δ')
+    const card = page.getByTestId('card').first()
+    await expect(card.locator('path.dose')).toHaveCount(4)
+    await dd.check()
+    await expect.poll(() => link(page)).toContain('dd=1')
+    // only the dose lines, as change from as fitted, which is the zero line; the axis says so
+    await expect(card.getByTestId('delta-axis')).toHaveText('Δ log2 fold change from as fitted (computed by the atlas)')
+    await expect(card.locator('path.dose')).toHaveCount(4)
+    for (const p of await card.locator('path.dose').all()) await expect(p).toHaveAttribute('d', /^M.+L/)
+    const zero = await card.getByTestId('zero-line').getAttribute('d')
+    expect(new Set([...zero!.matchAll(/[ML][\d.-]+ ([\d.-]+)/g)].map((m) => m[1])).size).toBe(1)
+    await expect(card.getByTestId('legend')).toContainText('as change from as fitted')
+    await expect(card.getByTestId('card-note')).toContainText('Δ view: only the dose response is drawn, as change from as fitted; your change, measured values and change points are not shown')
+    // your change, the measured values and the distance (residuals) are not drawn
+    await expect(card.locator('path.changed')).toHaveCount(0)
+    await expect(card.locator('circle.meas')).toHaveCount(0)
+    await expect(card.getByTestId('distance')).toHaveCount(0)
+    // the labels never overlap here either
+    const boxes = await card.getByTestId('dose-label').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).map((r) => ({ l: r.left, r: r.right, t: r.top, b: r.bottom })))
+    for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+      const [a, b] = [boxes[i], boxes[j]]
+      expect(a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b).toBe(false)
+    }
+    // off again: the fan as it is
+    await dd.uncheck()
+    await expect.poll(() => link(page)).not.toContain('dd=1')
+    await expect(card.locator('path.changed')).toHaveCount(1)
+    // Δ is of the dose response: with it off, Δ cannot be ticked and leaves the link
+    await dd.check()
+    await expect.poll(() => link(page)).toContain('dd=1')
+    await options.getByRole('switch', { name: 'Dose response' }).click()
+    await expect.poll(() => link(page)).not.toContain('dd=1')
+    await expect(dd).toBeDisabled()
+    await expect(card.getByTestId('delta-axis')).toHaveCount(0)
+  })
 })
 
 test.describe('the knobs, with a slow solver', () => {

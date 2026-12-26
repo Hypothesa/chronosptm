@@ -4,9 +4,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Entity, Measurement, Trajectory } from '../../src/lib/data/types'
 import type { Knobs, ModelHandle, Parity, SimResult } from '../../src/lib/engine/types'
 import { buildGraph } from '../../src/lib/explore/graph'
-import { DEFAULT_STATE, readState, writeState, type ExploreState } from '../../src/lib/explore/url'
+import { DEFAULT_STATE, readState, withDelta, writeState, type ExploreState } from '../../src/lib/explore/url'
 import { clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } from '../../src/lib/explore/panels'
-import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, solverAtol, storedResult, type CardContext } from '../../src/lib/explore/cards'
+import { cardCurves, cardNodes, curvesCsv, deltaLines, modelEntities, resolveEntity, solverAtol, storedResult, type CardContext } from '../../src/lib/explore/cards'
 import { openSafely, simulateHeld } from '../../src/lib/explore/model'
 import { IntegrityError } from '../../src/lib/data/snapshot'
 import { WasmRefused } from '../../src/lib/wasm/load'
@@ -19,11 +19,11 @@ describe('the page state in the URL', () => {
   })
 
   it('every field round-trips', () => {
-    const s: ExploreState = { style: 'sbgn', net: 'open', plots: 'closed', knobs: 'closed', t: 47.5, cp: true, entity: 'P10001-S-5-phospho', sim: { k: 7, pool: 'model' }, zen: true, x: '[["knockout","K10001"]]' }
+    const s: ExploreState = { style: 'sbgn', net: 'open', plots: 'closed', knobs: 'closed', t: 47.5, cp: true, dd: true, entity: 'P10001-S-5-phospho', sim: { k: 7, pool: 'model' }, zen: true, x: '[["dose",["knockout","K10001"]]]' }
     const q = writeState(s)
     expect(readState(Object.fromEntries(new URLSearchParams(q)))).toEqual(s)
     // a fixed order, so one view is one link
-    expect(q.split('&').map((kv) => kv.split('=')[0])).toEqual(['entity', 'style', 'net', 'plots', 'knobs', 't', 'cp', 'sim', 'zen', 'x'])
+    expect(q.split('&').map((kv) => kv.split('=')[0])).toEqual(['entity', 'style', 'net', 'plots', 'knobs', 't', 'cp', 'dd', 'sim', 'zen', 'x'])
   })
 
   it('a tampered value is dropped and named; k is clamped to 1–20', () => {
@@ -41,6 +41,21 @@ describe('the page state in the URL', () => {
     expect(readState({ sim: 'abc' }, (dropped.length = 0, dropped)).sim).toBeNull()
     expect(dropped).toEqual(['sim=abc (not k or k:pool)'])
     expect(readState({ sim: '0' }).sim).toEqual({ k: 1, pool: 'both' })
+  })
+
+  it('dd round-trips and drops without a dose response', () => {
+    const on: ExploreState = { ...DEFAULT_STATE, dd: true, x: '[["dose",["inhibit","K10001",0.8]]]' }
+    expect(writeState(on)).toBe(`dd=1&x=${encodeURIComponent(on.x!)}`)
+    expect(readState(Object.fromEntries(new URLSearchParams(writeState(on))))).toEqual(on)
+    expect(readState({ dd: 'yes', x: on.x! }).dd).toBe(false)
+    // no change at all: no dose response, so no Δ, and the link says why it was dropped
+    const dropped: string[] = []
+    expect(readState({ dd: '1' }, dropped).dd).toBe(false)
+    expect(dropped).toEqual(['dd=1 (no dose response is on)'])
+    // a change without a dose response (the page decodes the change): Δ is dropped from the view and its link
+    expect(withDelta(on, false)).toEqual({ ...on, dd: false })
+    expect(writeState(withDelta(on, false))).not.toContain('dd=')
+    expect(withDelta(on, true)).toBe(on)
   })
 
   it('the band and the curves are never both closed: a link that closes both shows the curves', () => {
@@ -356,6 +371,68 @@ describe('the curve cards', () => {
     const c = cardCurves(node('site:P1_S_5'), ctx({ measured: [meas('P1-S-5-phospho', 'ptm_site', 0, 0), meas('P1-S-5-phospho', 'ptm_site', 30, Number.NaN), meas('P1-S-5-phospho', 'ptm_site', 30, Infinity, 'r2'), meas('P1-S-5-phospho', 'ptm_site', 60, null)] }))
     expect(c.measuredLeftOut).toEqual([{ reason: 'the measured value is not finite', count: 2 }, { reason: 'the measured value is null (missing)', count: 1 }])
     expect(c.entityKind).toBe('ptm_site')
+  })
+
+  it('the Δ view draws only the dose lines, as fitted at zero, in dose order', () => {
+    // as fitted 0.5 → 1 → 2; each dose lower than the one before, so Δ stacks from top to bottom as the dose grows
+    const doses = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - fraction * 0.4, 2 - fraction] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses, delta: true }))
+    expect(c.deltas!.map((d) => d.pct)).toEqual([25, 50, 75, 100])
+    // on log2 fold change, the difference of the log2 values: log2(dose / as fitted) at each time
+    for (const [i, f] of [0.25, 0.5, 0.75, 1].entries()) {
+      expect(c.deltas![i].pts.map((p) => p.t)).toEqual([0, 30, 60])
+      expect(c.deltas![i].pts[0].y).toBe(0)
+      expect(c.deltas![i].pts[1].y).toBeCloseTo(Math.log2((1 - f * 0.4) / 1), 12)
+      expect(c.deltas![i].pts[2].y).toBeCloseTo(Math.log2((2 - f) / 2), 12)
+    }
+    for (let i = 1; i < 4; i++) expect(c.deltas![i].pts[2].y!).toBeLessThan(c.deltas![i - 1].pts[2].y!)
+    // the axis, the line on the card and the CSV say so, in words; the dose lines themselves are kept
+    expect(c.deltaAxis).toBe('Δ log2 fold change from as fitted (computed by the atlas)')
+    expect(c.deltaNote).toBe('Δ view: only the dose response is drawn, as change from as fitted; your change, measured values and change points are not shown')
+    expect(c.doses!.map((d) => d.pct)).toEqual([25, 50, 75, 100])
+    const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
+    for (const p of [25, 50, 75, 100]) expect(header).toContain(`${c.long} · your change, dose ${p} %, Δ log2 fold change from as fitted (computed by the atlas)`)
+    // off: no Δ
+    const off = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
+    expect([off.deltas, off.deltaAxis, off.deltaNote, off.deltaStill]).toEqual([null, null, null, null])
+    // on, without a dose response: nothing to draw as Δ
+    expect(cardCurves(node('site:P1_S_5'), ctx({ delta: true })).deltas).toBeNull()
+  })
+
+  it('the Δ view says when no dose moves a curve beyond the engine’s tolerance', () => {
+    const tol = { atol: 1e-9, rtol: 1e-6, factor: 10 }
+    // every dose within 1e-7 of as fitted (0.5, 1, 2): solver noise, not a dose response
+    const still = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 + 1e-7 * fraction, 2 - 1e-7] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ doses: still, delta: true, tol }))
+    expect(c.deltaStill).toBe('no dose moves this curve beyond the engine’s tolerance (atol 1e-9, rtol 0.000001, factor 10)')
+    // the values themselves are kept (never set to zero)
+    expect(c.deltas![3].pts[1].y).toBeCloseTo(Math.log2(1 + 1e-7), 15)
+    expect(c.deltas![3].pts[1].y).not.toBe(0)
+    // one dose that moves it: no such line
+    const moved = [...still.slice(0, 3), { fraction: 1, result: sim({ X_P1_S_5: [0.5, 0.8, 1.5] }) }]
+    expect(cardCurves(node('site:P1_S_5'), ctx({ doses: moved, delta: true, tol })).deltaStill).toBeNull()
+    // no tolerance to judge by: no such line
+    expect(cardCurves(node('site:P1_S_5'), ctx({ doses: still, delta: true })).deltaStill).toBeNull()
+  })
+
+  it('a missing value on either side is a gap in Δ', () => {
+    const fitted = [{ t: 0, y: 0 }, { t: 30, y: null }, { t: 60, y: 1 }, { t: 90, y: 2 }]
+    const dose = { label: 'your change, dose 50 %', pct: 50, pts: [{ t: 0, y: 0 }, { t: 30, y: 0.5 }, { t: 60, y: null }, { t: 90, y: 2 }], below: [], noFold: null }
+    expect(deltaLines(fitted, [dose])[0].pts).toEqual([{ t: 0, y: 0 }, { t: 30, y: null }, { t: 60, y: null }, { t: 90, y: 0 }])
+    // a time as fitted does not have, or a value that is not finite: a gap, never zero
+    expect(deltaLines([{ t: 0, y: 1 }], [{ ...dose, pts: [{ t: 0, y: Infinity }, { t: 5, y: 1 }] }])[0].pts).toEqual([{ t: 0, y: null }, { t: 5, y: null }])
+    expect(deltaLines(null, [dose])[0].pts.every((p) => p.y === null)).toBe(true)
+  })
+
+  it('Δ on fold change is FC_dose − FC_fitted', () => {
+    // on a card whose lines are fold changes: the difference of the fold changes, at each time
+    const fitted = [{ t: 0, y: 1 }, { t: 30, y: 2 }, { t: 60, y: 4 }]
+    const dose = (pct: number, ys: number[]) => ({ label: `your change, dose ${pct} %`, pct, pts: ys.map((y, i) => ({ t: fitted[i].t, y })), below: [], noFold: null })
+    const d = deltaLines(fitted, [dose(25, [1, 1.75, 3.5]), dose(100, [1, 1, 1.5])])
+    expect(d.map((x) => x.pts.map((p) => p.y))).toEqual([[0, -0.25, -0.5], [0, -1, -2.5]])
+    // on log2 fold change the same arithmetic is the difference of the log2 values
+    const log = deltaLines(fitted.map((p) => ({ t: p.t, y: Math.log2(p.y) })), [dose(100, [1, 1, 1.5].map(Math.log2))])
+    expect(log[0].pts.map((p) => p.y)).toEqual([0, Math.log2(1) - Math.log2(2), Math.log2(1.5) - Math.log2(4)])
   })
 
   it('the dose fan draws no 0 % line and says why', () => {

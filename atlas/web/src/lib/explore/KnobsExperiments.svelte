@@ -1,20 +1,24 @@
 <script lang="ts">
   // The Experiments tab: PhosKinTime's experiments on the run's fitted model (knobrows.ts experimentGroups) in the
   // knob rows. An inhibition's ⋯ holds its time window (the boxes show the run's own window, 0 to its end, until one is
-  // typed; an entry the model cannot take is refused in words and the box goes back) and the dose response; a
-  // knockdown's, the dose response.
+  // typed; an entry the model cannot take is refused in words and the box goes back) and the dose response with its Δ
+  // (each dose as its change from as fitted); a knockdown's, the dose response and Δ.
   import type { Knobs } from '../engine/types'
   import KnobRows from './KnobRows.svelte'
   import { doseOf, editExperiment, experimentGroups, keyOf, windowRefusal, withDose, withWindow, type KnobRow } from './knobrows'
   import { toValues, type Experiment, type Scenario } from './scenario'
 
-  let { knobs, scenario, name, disabled = null, onscenario }: {
+  let { knobs, scenario, name, disabled = null, onscenario, delta = false, ondelta = () => {} }: {
     knobs: Knobs
     scenario: Scenario
     name: (id: string) => string
     disabled?: string | null
     onscenario: (next: Scenario, commit: boolean) => void
+    /** the Δ view of the dose response (the link's dd=1) */
+    delta?: boolean
+    ondelta?: (on: boolean) => void
   } = $props()
+  const DELTA = 'Δ: each dose as its change from the model as fitted'
 
   const groups = $derived(experimentGroups(knobs, scenario, name))
   const unit = $derived(knobs.time_unit ? ` ${knobs.time_unit}` : '')
@@ -76,6 +80,11 @@
   <div class="orow">
     <button type="button" class="tog" class:on={dosed(r.id)} role="switch" aria-checked={dosed(r.id)} aria-label="Dose response" onclick={() => onscenario(withDose(scenario, r.id, !dosed(r.id)), true)}></button>
     <span>Dose response</span>
+    <!-- Δ: only while this row's dose response is on -->
+    <label class="dd" title={DELTA}>
+      <input type="checkbox" checked={delta && dosed(r.id)} disabled={!dosed(r.id)} aria-label={DELTA} onchange={(ev) => ondelta(ev.currentTarget.checked)} />
+      <span aria-hidden="true">Δ</span>
+    </label>
   </div>
   <p class="fan">This row alone on the model as fitted at 25, 50, 75 and 100 % (0 % is the model as fitted), each drawn on the cards as a dotted line, light to full, labelled at its end; one dose response at a time.</p>
 {/snippet}
@@ -88,6 +97,9 @@
 
 <style>
   .orow { display: flex; align-items: center; gap: 7px; white-space: nowrap; flex-wrap: wrap; }
+  .dd { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-weight: 600; cursor: pointer; }
+  .dd input { margin: 0; accent-color: var(--atlas-accent); }
+  .dd:has(input:disabled) { color: var(--atlas-ink-3); cursor: default; }
   .num { width: 64px; background: var(--atlas-surface); color: var(--atlas-ink); border: 0; border-radius: 6px; box-shadow: inset 0 0 0 1px var(--atlas-border-strong); padding: 1px 7px; font: inherit; font-variant-numeric: tabular-nums; }
   .fan { margin: 0; color: var(--atlas-ink-3); font-size: 11.5px; line-height: 1.35; white-space: normal; }
   .refused { margin: 0; color: var(--atlas-ink); font-size: 11.5px; line-height: 1.35; white-space: normal; }

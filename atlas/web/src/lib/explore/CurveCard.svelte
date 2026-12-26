@@ -40,16 +40,25 @@
   const plotH = $derived(Math.max(60, boxH))
   const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
 
-  /** the y axis: measured, as fitted, your change and derived; each dose line unless it would make the span more than
-   *  3× wider (that line runs off the chart) */
+  /** the Δ view (cards.ts deltaLines): only the dose lines, as change from as fitted, which is the zero line */
+  const dview = $derived(card.deltas !== null)
+  /** the dose lines drawn: as they are, or in the Δ view as change from as fitted */
+  const lines = $derived(card.deltas ?? card.doses)
+  /** as fitted in the Δ view: 0 wherever as fitted has a value (a gap where it has none) */
+  const zero = $derived(dview ? (card.fitted ?? []).map((p) => ({ t: p.t, y: finite(p.y) ? 0 : null })) : null)
+  /** the y axis: measured, as fitted, your change and derived (in the Δ view, as fitted's zero line); each dose line
+   *  unless it would make the span more than 3× wider (that line runs off the chart) */
   const fan = $derived.by(() => {
-    const base = [...card.measured.map((p) => p.y), ...[card.fitted, card.changed, card.derived].flatMap((c) => (c ?? []).map((p) => p.y))].filter(finite)
-    const doses = (card.doses ?? []).map((d) => d.pts.map((p) => p.y))
-    return { any: base.length > 0 || doses.some((ys) => ys.some(finite)), ...fanDomain(base, doses) }
+    const drawn = dview ? [zero] : [card.measured, card.fitted, card.changed, card.derived]
+    const base = drawn.flatMap((c) => (c ?? []).map((p) => p.y)).filter(finite)
+    const doses = (lines ?? []).map((d) => d.pts.map((p) => p.y))
+    // no dose moves the curve beyond the engine's tolerance: the axis is the zero line's own, not solver noise blown up
+    const d = fanDomain(base, card.deltaStill ? [] : doses)
+    return { any: base.length > 0 || doses.some((ys) => ys.some(finite)), lo: d.lo, hi: d.hi, off: doses.map((_, i) => d.off[i] ?? false) }
   })
   /** the dose lines that run off the chart, and where they go, in words */
   const offs = $derived(
-    (card.doses ?? []).flatMap((d, i) => (fan.off[i] ? [{ pct: d.pct, ...offWords(d.pct, d.pts.map((p) => p.t), d.pts.map((p) => p.y), { lo: fan.lo, hi: fan.hi }, timeUnit) }] : [])),
+    (lines ?? []).flatMap((d, i) => (fan.off[i] ? [{ pct: d.pct, ...offWords(d.pct, d.pts.map((p) => p.t), d.pts.map((p) => p.y), { lo: fan.lo, hi: fan.hi }, timeUnit) }] : [])),
   )
   // each has its own row of words outside the plot: above it for a line that goes up, below the time axis for one
   // that goes down
@@ -71,8 +80,8 @@
   /** the dose lines' labels in the right column: at their line ends, shared where lines end within a pixel, spread
    *  apart with leaders (dosefan.ts); a line that runs off the chart is labelled where it leaves instead */
   const column = $derived.by(() => {
-    if (!card.doses || !domain) return []
-    const ends = card.doses.flatMap((d, i) => {
+    if (!lines || !domain) return []
+    const ends = lines.flatMap((d, i) => {
       const last = fan.off[i] ? undefined : d.pts.findLast((p) => finite(p.y))
       return last ? [{ y: y(last.y!), pct: d.pct, t: last.t }] : []
     })
@@ -85,7 +94,7 @@
       return { ...p, leaders: members.filter((e) => Math.abs(e.y - p.y) > 0.5 || members.length > 1).map((e) => ({ t: e.t, y: e.y })) }
     })
   })
-  const MR = $derived(card.doses ? Math.max(14, 12 + Math.max(0, ...column.map((c) => c.text.length)) * line.ch) : 14)
+  const MR = $derived(lines ? Math.max(14, 12 + Math.max(0, ...column.map((c) => c.text.length)) * line.ch) : 14)
   const iw = $derived(Math.max(10, width - ML - MR))
   const x = (v: number) => ML + ((v - t0) / (t1 - t0 || 1)) * iw
   /** the words of the lines that run off the chart, in their rows outside the plot (clear of the lines, the playhead and
@@ -126,6 +135,8 @@
     return out
   })
   const xTicks = $derived([t0, (t0 + t1) / 2, t1])
+  /** a y tick: round values, so an exponent needs two digits (it fits the axis) */
+  const tick = (v: number) => (v !== 0 && (Math.abs(v) >= 1e4 || Math.abs(v) < 1e-3) ? v.toExponential(1) : fmtNum(v))
   const rss = (d: Distance | null) => (d ? fmtDistance(d.rss) : '–')
   const chipTitle = $derived.by(() => {
     if (!chip?.fitted) return ''
@@ -133,46 +144,71 @@
     return [`Σ (measured − model)² at the measured times, on the measured scale, computed by the atlas`, part('as fitted', chip.fitted), part('your change', chip.changed)].filter(Boolean).join('. ')
   })
   const head = $derived(Math.min(Math.max(t, t0), t1))
+  /** "N %" kept on one line */
+  const nb = (s: string | null) => (s ?? '').replace(/ %/g, '\u00a0%')
+  const doseWords = $derived(nb(card.labels.doses))
+  /** the line under the legend: in the Δ view what it leaves out first, and nothing about what it does not draw */
+  const notes = $derived(
+    dview
+      ? [card.deltaNote, card.deltaStill, card.note, ...card.foldNotes, ...card.floorNotes].filter((n): n is string => !!n)
+      : [card.note, card.derivedWhy, ...card.foldNotes, ...card.floorNotes, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`)].filter((n): n is string => !!n),
+  )
+  const plotLabel = $derived(
+    dview
+      ? `${card.long}, ${card.deltaAxis}: ${card.labels.doses} (${card.doseNote}); as fitted is the zero line; over time`
+      : `${card.long}: ${[card.measured.length ? card.labels.measured : '', card.fitted ? card.labels.fitted : '', card.changed ? card.labels.changed : '', card.doses ? `${card.labels.doses} (${card.doseNote})` : '', card.derived ? card.labels.derived : ''].filter(Boolean).join('; ')}, over time`,
+  )
 </script>
 
 <article class="card" data-testid="card" style:height="{height}px" aria-labelledby="card-{card.key}">
   <header>
     <h3 id="card-{card.key}">{card.title}</h3>
-    <span class="scale">{card.scale}</span>
-    {#if chip?.fitted}
-      <span class="chip" data-testid="distance" title={chipTitle}>distance {rss(chip.fitted)}{chip.changed ? ' → ' : ''}{#if chip.changed}<b>{rss(chip.changed)}</b>{/if}</span>
+    {#if dview}
+      <span class="scale" data-testid="delta-axis">{card.deltaAxis}</span>
+    {:else}
+      <span class="scale">{card.scale}</span>
+      {#if chip?.fitted}
+        <span class="chip" data-testid="distance" title={chipTitle}>distance {rss(chip.fitted)}{chip.changed ? ' → ' : ''}{#if chip.changed}<b>{rss(chip.changed)}</b>{/if}</span>
+      {/if}
     {/if}
   </header>
   <ul class="legend" data-testid="legend">
-    {#if card.measured.length}<li><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="3" class="meas" /></svg>{card.labels.measured}</li>{/if}
-    {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg>{card.labels.fitted}</li>{/if}
-    {#if card.changed}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="changed" /></svg>{card.labels.changed}</li>{/if}
-    {#if card.doses}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{card.labels.doses?.replace(/ %/g, '\u00a0%')} <span class="dnote">· {card.doseNote?.replace(/ %/g, '\u00a0%')}</span></span></li>{/if}
-    {#if card.derived}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="derived" /></svg>{card.labels.derived}</li>{/if}
+    {#if dview}
+      {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg>{card.labels.fitted}: the zero line</li>{/if}
+      <li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{doseWords}, as change from as fitted <span class="dnote">· {nb(card.doseNote)}</span></span></li>
+    {:else}
+      {#if card.measured.length}<li><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="3" class="meas" /></svg>{card.labels.measured}</li>{/if}
+      {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg>{card.labels.fitted}</li>{/if}
+      {#if card.changed}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="changed" /></svg>{card.labels.changed}</li>{/if}
+      {#if card.doses}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{doseWords} <span class="dnote">· {nb(card.doseNote)}</span></span></li>{/if}
+      {#if card.derived}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="derived" /></svg>{card.labels.derived}</li>{/if}
+    {/if}
   </ul>
-  {#if card.note || card.derivedWhy || card.floorNotes.length || card.foldNotes.length || card.measuredLeftOut.length}
-    <p class="note" data-testid="card-note">
-      {[card.note, card.derivedWhy, ...card.foldNotes, ...card.floorNotes, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`)].filter(Boolean).join(' · ')}
-    </p>
+  {#if notes.length}
+    <p class="note" data-testid="card-note">{notes.join(' · ')}</p>
   {/if}
   <div class="plot" bind:clientWidth={width} bind:clientHeight={boxH}>
     {#if !domain}
       <p class="empty-card">{card.empty ?? 'No value to draw.'}</p>
     {:else if width > 0}
-      <svg {width} height={plotH} role="img" aria-label="{card.long}: {[card.measured.length ? card.labels.measured : '', card.fitted ? card.labels.fitted : '', card.changed ? card.labels.changed : '', card.doses ? `${card.labels.doses} (${card.doseNote})` : '', card.derived ? card.labels.derived : ''].filter(Boolean).join('; ')}, over time">
+      <svg {width} height={plotH} role="img" aria-label={plotLabel}>
         {#each yTicks as v (v)}
           <line class="grid" x1={ML} x2={ML + iw} y1={y(v)} y2={y(v)} />
-          <text class="tick" x={ML - 6} y={y(v) + 3} text-anchor="end">{fmtNum(v)}</text>
+          <text class="tick" x={ML - 6} y={y(v) + 3} text-anchor="end">{tick(v)}</text>
         {/each}
         {#each xTicks as v, i (i)}
           <text class="tick" x={x(v)} y={MTd + ih + 15} text-anchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>{fmtNum(v)}{i === 2 && timeUnit ? ` ${timeUnit}` : ''}</text>
         {/each}
-        <path class="derived" d={path(card.derived)} />
-        <path class="fitted" d={path(card.fitted)} />
-        {#if card.doses}
+        {#if dview}
+          <path class="fitted" data-testid="zero-line" d={path(zero)} />
+        {:else}
+          <path class="derived" d={path(card.derived)} />
+          <path class="fitted" d={path(card.fitted)} />
+        {/if}
+        {#if lines}
           <defs><clipPath id={clipId}><rect x={ML} y={MTd} width={iw} height={ih} /></clipPath></defs>
           <g clip-path="url(#{clipId})">
-            {#each card.doses as d (d.pct)}<path class="dose" data-pct={d.pct} d={path(d.pts)} style:stroke-opacity={grade(d.pct)}><title>{d.label}</title></path>{/each}
+            {#each lines as d (d.pct)}<path class="dose" data-pct={d.pct} d={path(d.pts)} style:stroke-opacity={grade(d.pct)}><title>{d.label}{dview ? ', as change from as fitted' : ''}</title></path>{/each}
           </g>
           {#each column as c (c.text)}
             {#each c.leaders as l, k (k)}<line class="leader" x1={x(l.t) + 2} y1={l.y} x2={ML + iw + 3} y2={c.y} />{/each}
@@ -181,8 +217,10 @@
           {#each offLabels as o (o.pct)}<text class="dose-label off" data-testid="dose-label" x={o.x} y={o.y} dominant-baseline="central">{o.text}</text>{/each}
           <text class="dose-label" bind:this={probe} x="0" y="0" visibility="hidden" aria-hidden="true">100 % ↓ to −20.3 by 240 min</text>
         {/if}
-        <path class="changed" d={path(card.changed)} />
-        {#each card.measured as p, i (i)}<circle class="meas" cx={x(p.t)} cy={y(p.y)} r="3"><title>{card.labels.measured}{p.replicate ? `, replicate ${p.replicate}` : ''}: {fmtNum(p.y)} at {fmtNum(p.t)}{timeUnit ? ` ${timeUnit}` : ''}</title></circle>{/each}
+        {#if !dview}
+          <path class="changed" d={path(card.changed)} />
+          {#each card.measured as p, i (i)}<circle class="meas" cx={x(p.t)} cy={y(p.y)} r="3"><title>{card.labels.measured}{p.replicate ? `, replicate ${p.replicate}` : ''}: {fmtNum(p.y)} at {fmtNum(p.t)}{timeUnit ? ` ${timeUnit}` : ''}</title></circle>{/each}
+        {/if}
         <line class="playhead" data-testid="playhead" x1={x(head)} x2={x(head)} y1={MTd} y2={MTd + ih} />
       </svg>
     {/if}
