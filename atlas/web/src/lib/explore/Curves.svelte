@@ -4,9 +4,10 @@
   import { ENGINE_LABEL } from '../engine/engine'
   import { searchEntities, type CardCurves, type CurveView, type ModelEntity } from './cards'
   import CurveCard from './CurveCard.svelte'
+  import type { Distance } from './distance'
   import { PANEL } from './panels'
 
-  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase }: {
+  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase, chips = null, drawn = '' }: {
     open: boolean
     ontoggle: () => void
     entities: ModelEntity[]
@@ -26,6 +27,10 @@
     onptm: (on: boolean) => void
     /** the model is opening, runs here (your change is simulated), or does not run here (stored curves only) */
     phase: 'opening' | 'runs' | 'unavailable'
+    /** each card's distance chip (distance.ts), by the card's key */
+    chips?: ((card: CardCurves) => { fitted: Distance | null; changed: Distance | null } | null) | null
+    /** the scenario whose simulation the cards draw (its share-link text; empty: none) */
+    drawn?: string
   } = $props()
 
   let picking = $state(false)
@@ -68,7 +73,7 @@
 
 <svelte:window onpointerdown={outside} />
 
-<section class="curves" class:folded={!open} data-testid="curves" aria-label="Curves" id="explore-curves" style:--bar="{PANEL.bar}px">
+<section class="curves" class:folded={!open} data-testid="curves" data-drawn={drawn} aria-label="Curves" id="explore-curves" style:--bar="{PANEL.bar}px">
   {#if !open}
     <div class="bar">
       <button type="button" class="fold ghost" aria-expanded="false" aria-controls="explore-curves" data-testid="plots-toggle" onclick={ontoggle}>▸ Curves</button>
@@ -117,7 +122,7 @@
     </div>
     <div class="cards" data-scroll-panel bind:clientHeight={areaH} style:grid-auto-rows="{rowH}px">
       {#each cards as card (card.key)}
-        <CurveCard {card} {t} {t0} {t1} {timeUnit} height={rowH} />
+        <CurveCard {card} {t} {t0} {t1} {timeUnit} height={rowH} chip={chips?.(card) ?? null} />
       {:else}
         <p class="empty" role="status">{empty}</p>
       {/each}

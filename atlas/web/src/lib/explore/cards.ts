@@ -9,7 +9,9 @@
 //   by its own value at that time, as engine.py compared it), the stored unit, or the model's own amounts for a
 //   species parity did not compare (a kinase's activity).
 // - A model amount at or below the solver's absolute tolerance (solverAtol) is the solver's noise: on a log2 scale it
-//   has no point (the line breaks there, and the card says from when); on a linear scale it is drawn as it is.
+//   has no point (the line breaks there, and the card names the interval(s)); on a linear scale it is drawn as it is.
+// - A fold change needs an amount at the baseline time above the solver's tolerance: where it is 0 or at or below
+//   atol, that line has no fold change at all, and the card and the CSV say so.
 // As fitted is the engine's simulation of the fitted model, which parity.json showed reproduces the stored fit; where
 // the model does not run here, it is the stored trajectories themselves. Nothing is interpolated or filled in: a null
 // stays a gap, and a measured value the card cannot place is counted with its reason.
@@ -161,6 +163,22 @@ export interface Pt {
   y: number | null
 }
 
+/** Samples of a model line one after another at or below the solver's tolerance: from t … to t; `end` when the run
+ *  ends there. */
+export interface Low {
+  from: number
+  to: number
+  end: boolean
+}
+
+/** A line of the dose response (the dose's fraction of the experiment, in %), on the card's scale. */
+export interface DoseLine {
+  label: string
+  pct: number
+  pts: Pt[]
+  below: Low[]
+}
+
 export interface CardCurves {
   /** the node's key */
   key: string
@@ -169,6 +187,8 @@ export interface CardCurves {
   long: string
   /** the export entity id of the node's species, null where it has none */
   entityId: string | null
+  /** its kind (ptm_site, protein, transcript), as the measured rows and the distances name it */
+  entityKind: string | null
   /** the y axis in words (the measured value type where measured values are drawn) */
   scale: string
   /** the model lines' scale in words: the axis's, or "log2 of <the model's scale>, computed by the atlas" */
@@ -177,16 +197,22 @@ export interface CardCurves {
   note: string | null
   /** the solver's absolute tolerance (solverAtol); null where the run states none */
   atol: number | null
-  /** the first time each model line is at or below atol where it is drawn on a log2 scale (no point from there) */
-  below: { fitted: number | null; changed: number | null }
+  /** where each model line is at or below atol where it is drawn on a log2 scale (no point there) */
+  below: { fitted: Low[]; changed: Low[] }
   /** those, in words, for the card */
   floorNotes: string[]
+  /** why a model line has no fold change at all (its amount at the baseline time), null where it has one */
+  noFold: { fitted: string | null; changed: string | null }
+  /** those, in words, for the card */
+  foldNotes: string[]
   measured: { t: number; y: number; replicate: string | null }[]
   /** measured values of the node not drawn, by reason */
   measuredLeftOut: { reason: string; count: number }[]
   fitted: Pt[] | null
   changed: Pt[] | null
   derived: Pt[] | null
+  /** the dose response's lines (0, 25, 50, 75, 100 %), when it is on */
+  doses: DoseLine[] | null
   /** why there is no derived curve, when it was asked for */
   derivedWhy: string | null
   /** each curve named in words, as the legend and the CSV name it */
@@ -208,6 +234,8 @@ export interface CardContext {
   fitted: SimResult | null
   fittedFrom: 'simulated' | 'stored'
   changed: SimResult | null
+  /** the dose response: a simulation per dose, when it is on */
+  doses?: { fraction: number; result: SimResult }[] | null
   /** the stored unit of each species (storedUnits) */
   units: Record<string, string | null>
   /** when the derived (ptmcurve) chip is on: the rows read (derived/curves.parquet) and the sources (their value type) */
@@ -218,10 +246,10 @@ const TITLE: Record<string, string> = { kinase: 'Kinase activity', tf: 'TF activ
 
 /** The absolute tolerance the engine's solver runs with: parity.json's `settings` (the request engine.ts sends), as a
  *  number or { scalar }, else knobs.json's solver; null where neither states one. */
-export function solverAtol(parity: Parity | null, knobs: Knobs): number | null {
+export function solverAtol(parity: Parity | null, knobs: Knobs | null): number | null {
   const a = parity?.settings?.absolute_tolerance as unknown
   const set = typeof a === 'number' ? a : typeof a === 'object' && a !== null ? (a as { scalar?: unknown }).scalar : undefined
-  const v = typeof set === 'number' ? set : (knobs.solver?.atol ?? null)
+  const v = typeof set === 'number' ? set : (knobs?.solver?.atol ?? null)
   return finite(v) && v >= 0 ? v : null
 }
 
@@ -258,9 +286,9 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
   let note: string | null = null
   const atol = solverAtol(c.parity, c.knobs)
 
-  /** a result's series on the model's scale (a simulation over its own value at the baseline time), and where the
-   *  simulated amount itself is at or below the solver's tolerance */
-  const onModel = (r: SimResult | null, simulated: boolean): { pts: Pt[]; low: boolean[] } | null => {
+  /** a result's series on the model's scale (a simulation over its own value at the baseline time), where the
+   *  simulated amount itself is at or below the solver's tolerance, and why it has no fold change at all */
+  const onModel = (r: SimResult | null, simulated: boolean): { pts: Pt[]; low: boolean[]; noFold: string | null } | null => {
     const v = r && sbml !== null ? r.series.get(sbml) : undefined
     if (!r || !v) return null
     const low = Array.from(v, (x) => simulated && atol !== null && finite(x) && x <= atol)
@@ -268,19 +296,23 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
     if (simulated && base !== null && Number.isFinite(base)) {
       const i = nearest(r.times, base)
       const b = Math.abs(r.times[i] - base) <= 1e-9 * Math.max(1, Math.abs(base)) ? v[i] : NaN
-      if (!finite(b) || b === 0) {
-        note = `the model has no value other than 0 at the baseline time t = ${base}, so it has no fold change`
-        return { pts: Array.from(r.times, (t) => ({ t, y: null })), low: low.fill(false) }
-      }
+      const at = `the baseline time t = ${base}`
+      const why = !finite(b) ? `it has no value at ${at}`
+        : b === 0 ? `its amount at ${at} is 0`
+          : atol !== null && b <= atol ? `its amount at ${at} is at or below the solver's tolerance (atol ${atol})`
+            : b < 0 ? `its amount at ${at} is ${b}, below 0` : null
+      if (why) return { pts: Array.from(r.times, (t) => ({ t, y: null })), low: low.fill(false), noFold: why }
       by = b
     }
-    return { pts: Array.from(r.times, (t, i) => ({ t, y: finite(v[i]) ? v[i] / by : null })), low }
+    return { pts: Array.from(r.times, (t, i) => ({ t, y: finite(v[i]) ? v[i] / by : null })), low, noFold: null }
   }
   const fittedLine = onModel(c.fitted, c.fittedFrom === 'simulated')
   const changedLine = onModel(c.changed, true)
+  const doseLines = c.doses?.length ? c.doses.map((d) => ({ pct: Math.round(d.fraction * 100), line: onModel(d.result, true) })) : null
   let fitted = fittedLine?.pts ?? null
   let changed = changedLine?.pts ?? null
-  const below: CardCurves['below'] = { fitted: null, changed: null }
+  let doses: DoseLine[] | null = doseLines?.map((d) => ({ label: `your change, dose ${d.pct} %`, pct: d.pct, pts: d.line?.pts ?? [], below: [] })) ?? null
+  const below: CardCurves['below'] = { fitted: [], changed: [] }
 
   // the measured values of this species in the run's study
   const left = new Map<string, number>()
@@ -291,7 +323,8 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
   if (entityId && kind) {
     for (const m of c.measured) {
       if (m.entity_id !== entityId || m.entity_kind !== kind || m.study_key !== c.studyKey) continue
-      if (!finite(m.value)) out('the measured value is null (missing)')
+      if (m.value === null) out('the measured value is null (missing)')
+      else if (!Number.isFinite(m.value)) out('the measured value is not finite')
       else if (!isMinutes(m.time_unit)) out(`the measured time unit is ${m.time_unit ?? 'not stated'}, not minutes`)
       else if (!isMinutes(c.knobs.time_unit)) out(`the run's time unit is ${c.knobs.time_unit ?? 'not stated'}, not minutes`)
       else {
@@ -309,14 +342,12 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
       // a conversion the atlas computes (log2): an amount at or below the solver's tolerance gets no point
       const log = sc.assumption !== null
       const put = (line: typeof fittedLine) => line?.pts.map((p, i) => ({ t: p.t, y: p.y === null || (log && line.low[i]) ? null : sc.convert(p.y) })) ?? null
-      const first = (line: typeof fittedLine) => {
-        const i = log && line ? line.low.indexOf(true) : -1
-        return i < 0 ? null : line!.pts[i].t
-      }
-      below.fitted = first(fittedLine)
-      below.changed = first(changedLine)
+      const lows = (line: typeof fittedLine) => (log && line ? intervals(line.pts, line.low) : [])
+      below.fitted = lows(fittedLine)
+      below.changed = lows(changedLine)
       fitted = put(fittedLine)
       changed = put(changedLine)
+      if (doses) doses = doses.map((d, i) => ({ ...d, pts: put(doseLines![i].line) ?? [], below: lows(doseLines![i].line) }))
       lineScale = log ? `log2 of ${modelWords}, computed by the atlas` : scale
       if (log) note = `model lines: log2 of their ${modelWords} (computed by the atlas)`
     } else {
@@ -346,14 +377,38 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
   const stores = c.fittedFrom === 'stored'
   const empty = fitted || changed ? null : stores ? 'The run stores no curve for this node, and the model does not run here.' : 'The model has no value for this node.'
   const unit = c.knobs.time_unit ? ` ${c.knobs.time_unit}` : ''
-  const floorNotes = (['fitted', 'changed'] as const)
-    .filter((k) => below[k] !== null)
-    .map((k) => `${k === 'fitted' ? 'as fitted' : 'your change'} falls below the solver's tolerance (atol ${atol}) from t ≈ ${+below[k]!.toPrecision(3)}${unit}: no log2 drawn`)
+  const who = { fitted: 'as fitted', changed: 'your change' }
+  const floorNotes = [
+    ...(['fitted', 'changed'] as const).filter((k) => below[k].length).map((k) => ({ who: who[k], lows: below[k] })),
+    ...(doses ?? []).filter((d) => d.below.length).map((d) => ({ who: d.label, lows: d.below })),
+  ].map((l) => `${l.who} is at or below the solver's tolerance (atol ${atol}) ${lowWords(l.lows, unit)}: no log2 drawn there`)
+  const noFold = { fitted: fittedLine?.noFold ?? null, changed: changedLine?.noFold ?? null }
+  const foldNotes = (['fitted', 'changed'] as const).filter((k) => noFold[k] !== null).map((k) => `${who[k]} has no fold change: ${noFold[k]}`)
   return {
-    key: n.key, title, long: `${ownerName(n, c)} ${title}`, entityId, scale, lineScale, note, atol, below, floorNotes, measured,
+    key: n.key, title, long: `${ownerName(n, c)} ${title}`, entityId, entityKind: kind ?? null, scale, lineScale, note, atol, below, floorNotes, noFold, foldNotes, measured,
     measuredLeftOut: [...left].map(([reason, count]) => ({ reason, count })),
-    fitted, changed, derived, derivedWhy, labels, empty,
+    fitted, changed, derived, doses, derivedWhy, labels, empty,
   }
+}
+
+/** The runs of samples flagged low, as intervals of time. */
+function intervals(pts: Pt[], low: boolean[]): Low[] {
+  const out: Low[] = []
+  for (let i = 0; i < low.length; i++) {
+    if (!low[i]) continue
+    let j = i
+    while (j + 1 < low.length && low[j + 1]) j++
+    out.push({ from: pts[i].t, to: pts[j].t, end: j === low.length - 1 })
+    i = j
+  }
+  return out
+}
+
+/** Intervals in words: "from t ≈ 15 to 30 min and at t ≈ 60 min", "from t ≈ 30 min on". */
+export function lowWords(lows: Low[], unit: string): string {
+  const t = (x: number) => +x.toPrecision(3)
+  const words = lows.map((l) => (l.from === l.to ? `at t ≈ ${t(l.from)}${unit}` : l.end ? `from t ≈ ${t(l.from)}${unit} on` : `from t ≈ ${t(l.from)} to ${t(l.to)}${unit}`))
+  return words.length < 2 ? (words[0] ?? '') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`
 }
 
 // ------------------------------------------------------------------ the CSV
@@ -378,12 +433,14 @@ export function curvesCsv(cards: CardCurves[], o: { timeUnit: string; header: st
     cols.push(col)
     values.set(col, m)
   }
-  const floor = (card: CardCurves, t: number | null) => (t === null ? '' : ` · empty from t ≈ ${+t.toPrecision(3)} ${o.timeUnit}: at or below the solver's tolerance (atol ${card.atol})`)
+  const floor = (card: CardCurves, lows: Low[], noFold: string | null = null) =>
+    noFold !== null ? ` · empty: no fold change (${noFold})` : lows.length ? ` · empty ${lowWords(lows, ` ${o.timeUnit}`)}: at or below the solver's tolerance (atol ${card.atol})` : ''
   for (const card of cards) {
     for (const r of [...new Set(card.measured.map((p) => p.replicate))])
       add(`${card.long} · ${card.labels.measured}${r === null ? '' : `, replicate ${r}`} · ${card.scale}`, card.measured.filter((p) => p.replicate === r))
-    if (card.fitted) add(`${card.long} · ${card.labels.fitted} · ${card.lineScale}${floor(card, card.below.fitted)}`, card.fitted)
-    if (card.changed) add(`${card.long} · ${card.labels.changed} · ${card.lineScale}${floor(card, card.below.changed)}`, card.changed)
+    if (card.fitted) add(`${card.long} · ${card.labels.fitted} · ${card.lineScale}${floor(card, card.below.fitted, card.noFold.fitted)}`, card.fitted)
+    if (card.changed) add(`${card.long} · ${card.labels.changed} · ${card.lineScale}${floor(card, card.below.changed, card.noFold.changed)}`, card.changed)
+    for (const d of card.doses ?? []) add(`${card.long} · ${d.label}, ${ENGINE_LABEL} · ${card.lineScale}${floor(card, d.below)}`, d.pts)
     if (card.derived) add(`${card.long} · ${card.labels.derived} · ${card.scale}`, card.derived)
   }
   const rows = [...times].sort((a, b) => a - b).map((t) => Object.fromEntries(cols.map((col) => [col, col === timeCol ? t : (values.get(col)!.get(t) ?? null)])))

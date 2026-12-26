@@ -43,8 +43,8 @@ function fitted(k: Knobs): Map<string, number> {
 
 /**
  * The value of every parameter the engine may set, always the same keys in the same order. Parameters apply first,
- * clamped to their bounds, then the experiments in order. What the run's model has no parameter for changes nothing
- * (decode names it).
+ * clamped to their bounds, then the experiments in order. What the run's model has no parameter for changes nothing:
+ * decode names it for a change of a link, and d5Misses names the kinases and genes D5 cannot change.
  */
 export function toValues(s: Scenario, k: Knobs): Map<string, number> {
   const values = fitted(k)
@@ -92,6 +92,14 @@ export function toValues(s: Scenario, k: Knobs): Map<string, number> {
   }
   s.experiments.forEach(apply)
   return values
+}
+
+/** What D5 cannot change in this model, never skipped silently: the kinases without an inhibition parameter and the
+ *  genes without a fitted A (by id, in knobs.json order). */
+export function d5Misses(k: Knobs): { kinases: string[]; genes: string[] } {
+  const values = fitted(k)
+  const has = (id: string | null) => id !== null && values.has(id)
+  return { kinases: k.kinases.filter((x) => !has(x.inh)).map((x) => x.id), genes: k.genes.filter((g) => !has(g.A)).map((g) => g.id) }
 }
 
 /** One scenario per dose of an inhibition or knockdown (or of the dose wrapping it); none for another experiment. */
@@ -206,7 +214,8 @@ function experiment([kind, ...args]: [string, ...unknown[]], k: Knobs, values: M
   }
 }
 
-/** The scenario of a share link's text, and in words what of it the run's model cannot take. Never throws. */
+/** The scenario of a share link's text, and in words what of it the run's model cannot take (and a parameter set more
+ *  than once: the last value counts). Never throws. */
 export function decode(text: string, k: Knobs): { scenario: Scenario; dropped: string[] } {
   const scenario: Scenario = { experiments: [], params: {} }
   const dropped: string[] = []
@@ -219,6 +228,7 @@ export function decode(text: string, k: Knobs): { scenario: Scenario; dropped: s
   }
   if (!Array.isArray(list)) return { scenario, dropped: ['the changes in the link cannot be read'] }
   const values = fitted(k)
+  const sets = new Map<string, number>()
   for (const entry of list) {
     try {
       const change = parts(entry)
@@ -230,10 +240,12 @@ export function decode(text: string, k: Knobs): { scenario: Scenario; dropped: s
       const p = k.parameters.find((x) => x.sbml_id === id) ?? drop(`"${id}" is not a parameter of this model`)
       if (!values.has(id)) drop(`${id} has no fitted value`)
       scenario.params[id] = within(change[2], p.lower, p.upper, id)
+      sets.set(id, (sets.get(id) ?? 0) + 1)
     } catch (error) {
       if (!(error instanceof Dropped)) throw error
       dropped.push(error.message)
     }
   }
+  for (const [id, n] of sets) if (n > 1) dropped.push(`set ${id} is given ${n} times: the last value, ${scenario.params[id]}, is kept`)
   return { scenario, dropped }
 }

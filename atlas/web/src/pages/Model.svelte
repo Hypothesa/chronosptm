@@ -1,9 +1,11 @@
 <script lang="ts">
   // The Model page (#/model/<run_id>): the Explorer of a run's fitted model. The header; the network band over the
-  // curves, split by a splitter; the knobs panel (F6) at the right; the transport at the foot. What is shown lives in
-  // the link (lib/explore/url.ts), panel sizes in this browser (panels.ts). The model is simulated in the browser
-  // (lib/engine/engine.ts) when it runs here; otherwise the page says why and draws the run's stored trajectories,
-  // with no knobs.
+  // curves, split by a splitter; the knobs panel at the right (Experiments, Parameters and Changes in one row layout);
+  // the transport at the foot. What is shown lives in the link (lib/explore/url.ts), panel sizes in this browser
+  // (panels.ts). The model is simulated in the browser (lib/engine/engine.ts) when it runs here; otherwise the page
+  // says why and draws the run's stored trajectories, with no knobs. While a slider is dragged, the scenario is kept
+  // here and simulated at each move; it is written to the link when the slider is let go.
+  import { untrack } from 'svelte'
   import type { Atlas } from '../lib/data/atlas'
   import { P } from '../lib/data/atlas'
   import type { CurveRow, DerivedSource } from '../lib/data/types'
@@ -12,13 +14,18 @@
   import { parseHash, router } from '../lib/route.svelte'
   import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, storedResult, storedUnits, type CurveView } from '../lib/explore/cards'
   import Curves from '../lib/explore/Curves.svelte'
+  import { distance, entityDistance, simulatedRows, type Distances } from '../lib/explore/distance'
   import { evidenceLookup } from '../lib/explore/evidence'
   import ExploreHeader from '../lib/explore/ExploreHeader.svelte'
   import { buildGraph } from '../lib/explore/graph'
   import { engineDown, isAbort, isHandle, isResult, loadModel, simulateHeld, type ModelData } from '../lib/explore/model'
+  import { doseOf, keyOf } from '../lib/explore/knobrows'
+  import KnobsChanges from '../lib/explore/KnobsChanges.svelte'
+  import KnobsExperiments from '../lib/explore/KnobsExperiments.svelte'
+  import KnobsParameters from '../lib/explore/KnobsParameters.svelte'
   import NetBand from '../lib/explore/NetBand.svelte'
   import { bandLimits, clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } from '../lib/explore/panels'
-  import { decode, type Scenario } from '../lib/explore/scenario'
+  import { decode, doseScenarios, encode, type Experiment, type Scenario } from '../lib/explore/scenario'
   import Splitter from '../lib/explore/Splitter.svelte'
   import Transport from '../lib/explore/Transport.svelte'
   import { readState, writeState, type ExploreState } from '../lib/explore/url'
@@ -57,6 +64,10 @@
   let unavailable = $state<string | null>(null)
   let fittedSim = $state.raw<SimResult | null>(null)
   let changedSim = $state.raw<SimResult | null>(null)
+  /** the scenario (its share-link text) whose simulation changedSim is */
+  let changedKey = $state('')
+  /** the dose response's simulations, one per dose, and the row they are of (knobrows.ts keyOf) */
+  let doseSims = $state.raw<{ of: string; list: { fraction: number; result: SimResult }[] } | null>(null)
   let simFailure = $state<string | null>(null)
   let simMs = $state<number | null>(null)
 
@@ -88,35 +99,73 @@
   const knobs = $derived(data?.knobs ?? null)
   const graph = $derived(knobs ? buildGraph(knobs) : null)
   const decoded = $derived(knobs && xText ? decode(xText, knobs) : { scenario: FIT, dropped: [] as string[] })
-  const changes = $derived(decoded.scenario.experiments.length + Object.keys(decoded.scenario.params).length)
+  /** the scenario of a slider being dragged, until it is let go and written to the link */
+  let draft = $state.raw<Scenario | null>(null)
+  const scenario = $derived(draft ?? decoded.scenario)
+  const key = $derived(encode(scenario))
+  const changes = $derived(scenario.experiments.length + Object.keys(scenario.params).length)
+  function onscenario(next: Scenario, commit: boolean) {
+    draft = next
+    if (!commit) return
+    setState({ x: next.experiments.length || Object.keys(next.params).length ? encode(next) : null })
+    draft = null
+  }
   /** opening (the model is read and its fitted curve simulated), runs, or unavailable (the stored curves only) */
   const phase = $derived<'opening' | 'runs' | 'unavailable'>(unavailable !== null ? 'unavailable' : fittedSim !== null ? 'runs' : 'opening')
   const simulates = $derived(phase === 'runs')
 
-  // your change: a newer change aborts the older; a solver stop keeps the last curve it finished
+  // your change, then its dose response: a newer change aborts the older (its result is never drawn); a solver stop
+  // keeps the last curve it finished
   $effect(() => {
-    const sc = decoded.scenario
+    const k = key
     if (!simulates || !held) return
-    if (changes === 0) {
+    const sc = untrack(() => scenario)
+    const kn = untrack(() => knobs)!
+    if (k === encode(FIT)) {
       changedSim = null
+      changedKey = ''
+      doseSims = null
       simFailure = null
       return
     }
     const ac = new AbortController()
+    const h = held
     const start = performance.now()
-    simulateHeld(held, sc, ac.signal)
-      .then((r) => {
+    ;(async () => {
+      const r = await simulateHeld(h, sc, ac.signal)
+      if (ac.signal.aborted) return
+      simMs = performance.now() - start
+      if (!isResult(r)) {
+        simFailure = r.message
+        return
+      }
+      changedSim = r
+      changedKey = k
+      simFailure = null
+      const dose = doseOf(sc)
+      if (!dose) {
+        doseSims = null
+        return
+      }
+      // each dose in the place of the dose response, the rest of the scenario as it is; one after another (a newer
+      // simulation of a run replaces the older)
+      const out: { fraction: number; result: SimResult }[] = []
+      for (const d of doseScenarios(dose, kn)) {
+        const fraction = (d.experiments[0] as { fraction: number }).fraction
+        const x = await simulateHeld(h, { experiments: sc.experiments.map((e): Experiment => (e === dose ? d.experiments[0] : e)), params: sc.params }, ac.signal)
         if (ac.signal.aborted) return
-        simMs = performance.now() - start
-        if (isResult(r)) {
-          changedSim = r
-          simFailure = null
-        } else simFailure = r.message
-      })
-      .catch((e) => {
-        if (isAbort(e) || ac.signal.aborted) return
-        unavailable = engineDown(e, 'run').detail
-      })
+        if (!isResult(x)) {
+          simFailure = `The dose response at ${Math.round(fraction * 100)} % could not be simulated: ${x.message}`
+          doseSims = null
+          return
+        }
+        out.push({ fraction, result: x })
+      }
+      doseSims = { of: keyOf(dose), list: out }
+    })().catch((e) => {
+      if (isAbort(e) || ac.signal.aborted) return
+      unavailable = engineDown(e, 'run').detail
+    })
     return () => ac.abort()
   })
 
@@ -126,6 +175,11 @@
   const fitted = $derived(phase === 'runs' ? fittedSim : phase === 'unavailable' ? stored : null)
   const fittedFrom = $derived<'simulated' | 'stored'>(phase === 'unavailable' ? 'stored' : 'simulated')
   const changed = $derived(simulates ? changedSim : null)
+  /** the dose lines of the row whose dose response is on (never another row's, while its own are simulated) */
+  const doses = $derived.by(() => {
+    const d = simulates ? doseOf(scenario) : null
+    return d && doseSims && doseSims.of === keyOf(d) ? doseSims.list : null
+  })
   /** the engine's comparison tolerance; without parity.json nothing is simulated, so nothing is compared */
   const tolerance = $derived(data?.parity ?? { atol: 0, rtol: 0, factor: 0 })
   const evidence = $derived(graph && knobs ? evidenceLookup(atlas, graph, knobs) : async () => [])
@@ -153,7 +207,7 @@
       ? nodes.map((n) =>
           cardCurves(n, {
             knobs, parity: data!.parity, graph, entities: data!.entities, studyKey: data!.run.study_key, measured: data!.measured,
-            fitted, fittedFrom, changed, units, derived: derivedOn ? ptm : null,
+            fitted, fittedFrom, changed, doses, units, derived: derivedOn ? ptm : null,
           }),
         )
       : [],
@@ -161,6 +215,62 @@
   const emptyCards = $derived(
     view === 'changed' ? (changes === 0 ? 'No change yet: every node is as fitted.' : changed ? 'Your change moves no node beyond the engine’s tolerance.' : 'Your change is being simulated…') : 'The model has no node to show.',
   )
+
+  // ---------------------------------------------------------------- the distance to the measured data
+  let fittedDist = $state.raw<Distances | null>(null)
+  let changedDist = $state.raw<Distances | null>(null)
+  let distWhy = $state<string | null>(null)
+  const distRun = $derived(data ? { runId: data.run.run_id, studyKey: data.run.study_key, baselines: data.baselines } : null)
+  // as fitted: the simulation in the place of the stored fit where the model runs here, else the stored fit itself
+  $effect(() => {
+    const d = data, run = distRun, sim = fittedSim
+    if (!d || !run || phase === 'opening') return
+    const rows = phase === 'runs' && sim && d.parity ? simulatedRows(sim, d.stored, d.parity) : d.stored
+    let gone = false
+    distance(d.measured, rows, run)
+      .then((x) => !gone && ((fittedDist = x), (distWhy = null)))
+      .catch((e) => !gone && ((fittedDist = null), (distWhy = `The distance could not be computed in this browser: ${(e as Error).message}`)))
+    return () => (gone = true)
+  })
+  $effect(() => {
+    const d = data, run = distRun, sim = changed
+    if (!d || !run || !sim || !d.parity) {
+      changedDist = null
+      return
+    }
+    let gone = false
+    distance(d.measured, simulatedRows(sim, d.stored, d.parity), run)
+      .then((x) => !gone && (changedDist = x))
+      .catch(() => !gone && (changedDist = null))
+    return () => (gone = true)
+  })
+  const chipOf = (card: { entityId: string | null; entityKind: string | null }) => {
+    const f = entityDistance(fittedDist, card.entityId, card.entityKind)
+    return f ? { fitted: f, changed: entityDistance(changedDist, card.entityId, card.entityKind) } : null
+  }
+  /** a gene's or kinase's name in words: the export's gene name, else knobs.json's label, else the id */
+  const nameOf = (id: string) => entities.find((e) => e.id === id)?.name ?? id
+  const entityName = (entityId: string, kind: string) => {
+    const e = entities.find((x) => x.key === entityId || entityId in x.aliases)
+    const node = e?.aliases[entityId]
+    const what = kind === 'ptm_site' ? (knobs?.sites.find((x) => `site:${x.id}` === node)?.label ?? entityId) : kind === 'transcript' ? 'mRNA' : kind
+    return e ? `${e.name} ${what}` : entityId
+  }
+
+  // ---------------------------------------------------------------- the knobs
+  let tab = $state<'experiments' | 'parameters' | 'changes'>('experiments')
+  const TABS = [['experiments', 'Experiments'], ['parameters', 'Parameters'], ['changes', 'Changes']] as const
+  /** the tabs' keys: arrows move between them, Home and End to the first and the last */
+  function tabKeys(e: KeyboardEvent) {
+    const i = TABS.findIndex(([v]) => v === tab)
+    const j = e.key === 'ArrowRight' ? (i + 1) % TABS.length : e.key === 'ArrowLeft' ? (i + TABS.length - 1) % TABS.length : e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : -1
+    if (j < 0) return
+    e.preventDefault()
+    tab = TABS[j][0]
+    document.getElementById(`knobs-tab-${tab}`)?.focus()
+  }
+  /** every knob disabled while the model opens */
+  const knobsBusy = $derived(phase === 'opening' ? 'opening the model…' : null)
 
   // ---------------------------------------------------------------- time
   const t0 = 0
@@ -246,6 +356,7 @@
       <Curves
         open={s.plots === 'open'} ontoggle={() => togglePanel('plots')} {entities} entity={chosen.entity} onentity={(entity) => setState({ entity })}
         {view} onview={(v) => (view = v)} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => (derivedOn = on)} {phase}
+        chips={chipOf} drawn={changed ? changedKey : ''}
       />
     </div>
     {#if s.knobs === 'open'}
@@ -260,10 +371,10 @@
       {:else}
         <div class="knobs-head">
           {#if phase !== 'unavailable'}
-            <div class="tabs" role="tablist" aria-label="Knobs">
-              <button type="button" role="tab" class="on" aria-selected="true">Experiments</button>
-              <button type="button" role="tab" aria-selected="false" disabled>Parameters</button>
-              <button type="button" role="tab" aria-selected="false" disabled>Changes{#if changes}<span class="badge">{changes}</span>{/if}</button>
+            <div class="tabs" role="tablist" aria-label="Knobs" tabindex="-1" onkeydown={tabKeys}>
+              {#each TABS as [v, label] (v)}
+                <button type="button" role="tab" id="knobs-tab-{v}" class:on={tab === v} aria-selected={tab === v} aria-controls="knobs-panel" tabindex={tab === v ? 0 : -1} onclick={() => (tab = v)}>{label}{#if v === 'changes' && changes}<span class="badge">{changes}</span>{/if}</button>
+              {/each}
             </div>
           {:else}
             <b>Knobs</b>
@@ -272,10 +383,19 @@
         </div>
         <div class="knobs-body" data-scroll-panel>
           {#if phase !== 'unavailable'}
-            <!-- F6: the experiments, parameters and changes -->
-            <div class="muted" role="tabpanel" aria-label="Experiments">{changes === 0 ? 'No change: the model as fitted.' : `${changes} change${changes === 1 ? '' : 's'} from the link.`} Changing the model here is not available yet.</div>
+            <div role="tabpanel" id="knobs-panel" aria-labelledby="knobs-tab-{tab}">
+              {#if !knobs}
+                <p class="muted">The run has no knobs.json, so nothing can be changed.</p>
+              {:else if tab === 'experiments'}
+                <KnobsExperiments {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} />
+              {:else if tab === 'parameters'}
+                <KnobsParameters {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} />
+              {:else}
+                <KnobsChanges {knobs} {scenario} name={nameOf} {entityName} fitted={fittedDist} changed={changedDist} why={distWhy} {onscenario} onshare={share} />
+              {/if}
+            </div>
           {:else}
-            <p class="muted">No knobs: the model does not run in this browser, so nothing can be changed. The curves are the run’s stored trajectories.</p>
+            <p class="muted">No knobs: the model does not run in this browser, so nothing can be changed. {unavailable} The curves are the run’s stored trajectories.</p>
           {/if}
         </div>
       {/if}

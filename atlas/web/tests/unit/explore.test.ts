@@ -272,26 +272,75 @@ describe('the curve cards', () => {
     expect(s5.fitted!.map((p) => p.y)).toEqual([0, 1, 2])
   })
 
-  it("a model amount at or below the solver's tolerance has no log2: the line breaks there and the card says from when", () => {
+  it("a model amount at or below the solver's tolerance has no log2: the line breaks there and the card names the interval", () => {
     // your change falls to 1e-12 (an invented knockout): its log2 would be about -39, the solver's noise
     const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 1e-12, 1e-12] }) }))
     expect(c.changed).toEqual([{ t: 0, y: 0 }, { t: 30, y: null }, { t: 60, y: null }])
-    expect(c.below).toEqual({ fitted: null, changed: 30 })
+    expect(c.below).toEqual({ fitted: [], changed: [{ from: 30, to: 60, end: true }] })
     expect(c.atol).toBe(1e-8)
-    expect(c.floorNotes).toEqual(["your change falls below the solver's tolerance (atol 1e-8) from t ≈ 30 min: no log2 drawn"])
-    // as fitted the same way, when it happens
+    expect(c.floorNotes).toEqual(["your change is at or below the solver's tolerance (atol 1e-8) from t ≈ 30 min on: no log2 drawn there"])
+    // as fitted the same way, when it happens; one sample is "at", not "from"
     const f = cardCurves(node('site:P1_S_5'), ctx({ fitted: sim({ X_P1_S_5: [0.5, 1, 5e-9] }) }))
     expect(f.fitted).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: null }])
-    expect(f.floorNotes).toEqual(["as fitted falls below the solver's tolerance (atol 1e-8) from t ≈ 60 min: no log2 drawn"])
+    expect(f.floorNotes).toEqual(["as fitted is at or below the solver's tolerance (atol 1e-8) at t ≈ 60 min: no log2 drawn there"])
+    // an amount that recovers (a windowed inhibition): only the low interval(s), never "from the first low sample on"
+    const times = [0, 15, 30, 45, 60]
+    const w = cardCurves(node('site:P1_S_5'), ctx({ fitted: sim({ X_P1_S_5: [0.5, 0.5, 1, 1, 1] }, times), changed: sim({ X_P1_S_5: [0.5, 1e-12, 1e-12, 2, 1e-9] }, times) }))
+    expect(w.below.changed).toEqual([{ from: 15, to: 30, end: false }, { from: 60, to: 60, end: true }])
+    expect(w.changed!.map((p) => p.y)).toEqual([0, null, null, 2, null])
+    expect(w.floorNotes).toEqual(["your change is at or below the solver's tolerance (atol 1e-8) from t ≈ 15 to 30 min and at t ≈ 60 min: no log2 drawn there"])
     // on the model's own scale (no measured values, no log2) a small amount is drawn as it is
     const t9 = cardCurves(node('site:P1_T_9'), ctx({ changed: sim({ X_P1_T_9: [2, 1e-12, 1e-12] }) }))
     expect(t9.changed!.map((p) => p.y)).toEqual([1, 5e-13, 5e-13])
     expect(t9.floorNotes).toEqual([])
-    expect(t9.below).toEqual({ fitted: null, changed: null })
-    // the CSV: the cells are empty there and the column's name says so
+    expect(t9.below).toEqual({ fitted: [], changed: [] })
+    // the CSV: the cells are empty there and the column's name says where
     const lines = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')
-    expect(lines[1]).toContain(`"GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty from t ≈ 30 min: at or below the solver's tolerance (atol 1e-8)"`)
+    expect(lines[1]).toContain(`"GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty from t ≈ 30 min on: at or below the solver's tolerance (atol 1e-8)"`)
     expect(lines.slice(2).map((l) => l.split(',').at(-1))).toEqual(['0', '', ''])
+    const wl = curvesCsv([w], { timeUnit: 'min', header: [] }).trimEnd().split('\n')
+    expect(wl[1]).toContain("your change, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty from t ≈ 15 to 30 min and at t ≈ 60 min: at or below the solver's tolerance (atol 1e-8)")
+  })
+
+  it('a baseline amount of 0, or at or below atol, gives that line no fold change, and the card and the CSV say so', () => {
+    for (const [b, why] of [[0, 'its amount at the baseline time t = 0 is 0'], [5e-9, "its amount at the baseline time t = 0 is at or below the solver's tolerance (atol 1e-8)"], [-1e-9, "its amount at the baseline time t = 0 is at or below the solver's tolerance (atol 1e-8)"]] as const) {
+      const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [b, 1, 2] }) }))
+      expect(c.changed, String(b)).toEqual([{ t: 0, y: null }, { t: 30, y: null }, { t: 60, y: null }])
+      expect(c.noFold).toEqual({ fitted: null, changed: why })
+      expect(c.foldNotes).toEqual([`your change has no fold change: ${why}`])
+      // the log2 note of the card stays (it is not overwritten), and no interval is claimed for a line without values
+      expect(c.note).toBe('model lines: log2 of their fold change over t = 0 (computed by the atlas)')
+      expect(c.floorNotes).toEqual([])
+      const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
+      expect(header).toContain(`"GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (${why})"`)
+    }
+    // the same for as fitted, on the model's own scale too
+    const t9 = cardCurves(node('site:P1_T_9'), ctx({ fitted: sim({ X_P1_T_9: [0, 1, 2] }) }))
+    expect(t9.fitted!.map((p) => p.y)).toEqual([null, null, null])
+    expect(t9.foldNotes).toEqual(['as fitted has no fold change: its amount at the baseline time t = 0 is 0'])
+  })
+
+  it('a measured value that is not finite is counted with its own reason, as the distances count it', () => {
+    const c = cardCurves(node('site:P1_S_5'), ctx({ measured: [meas('P1-S-5-phospho', 'ptm_site', 0, 0), meas('P1-S-5-phospho', 'ptm_site', 30, Number.NaN), meas('P1-S-5-phospho', 'ptm_site', 30, Infinity, 'r2'), meas('P1-S-5-phospho', 'ptm_site', 60, null)] }))
+    expect(c.measuredLeftOut).toEqual([{ reason: 'the measured value is not finite', count: 2 }, { reason: 'the measured value is null (missing)', count: 1 }])
+    expect(c.entityKind).toBe('ptm_site')
+  })
+
+  it('the dose response: five dashed lines on the card’s scale, each named in words, and one CSV column each', () => {
+    const doses = [0, 0.25, 0.5, 0.75, 1].map((fraction, i) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - i * 0.1, 2 - i * 0.3] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
+    expect(c.doses!.map((d) => [d.label, d.pct])).toEqual([0, 25, 50, 75, 100].map((p) => [`your change, dose ${p} %`, p]))
+    // on the measured scale, as your change is: over the value at t = 0, then log2
+    expect(c.doses![0].pts).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: 2 }])
+    expect(c.doses![4].pts.map((p) => p.y)).toEqual([0, Math.log2(0.6 / 0.5), Math.log2(0.8 / 0.5)])
+    const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
+    for (const p of [0, 25, 50, 75, 100]) expect(header).toContain(`"GENEA S5 phospho · your change, dose ${p} %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas"`)
+    expect(cardCurves(node('site:P1_S_5'), ctx()).doses).toBeNull()
+    // a dose line at or below the solver's tolerance has no log2 there, and the card says so as for your change
+    const low = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses: [...doses.slice(0, 4), { fraction: 1, result: sim({ X_P1_S_5: [0.5, 0.2, 1e-12] }) }] }))
+    expect(low.doses![4].pts.map((p) => p.y)).toEqual([0, Math.log2(0.4), null])
+    expect(low.doses![4].below).toEqual([{ from: 60, to: 60, end: true }])
+    expect(low.floorNotes).toEqual(["your change, dose 100 % is at or below the solver's tolerance (atol 1e-8) at t ≈ 60 min: no log2 drawn there"])
   })
 
   it("the solver's atol is parity.json's setting the engine runs with, else knobs.json's", () => {
@@ -317,7 +366,7 @@ describe('the curve cards', () => {
       'time (min)',
       'GENEA S5 phospho · measured, replicate r1 · log2_fc', 'GENEA S5 phospho · measured, replicate r2 · log2_fc',
       `GENEA S5 phospho · as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · ${log2}`,
-      `GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0) · ${log2} · empty from t ≈ 30 min: at or below the solver's tolerance (atol 1e-8)`,
+      `GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0) · ${log2} · empty at t ≈ 30 min: at or below the solver's tolerance (atol 1e-8)`,
       'GENEA T9 phospho · as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · fold change over t = 0', 'GENEA T9 phospho · derived (ptmcurve) · fold change over t = 0',
     ])
     expect(lines.slice(4)).toEqual([

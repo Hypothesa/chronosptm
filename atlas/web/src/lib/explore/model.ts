@@ -1,7 +1,8 @@
 // What the Model page reads of a run, once: its entry and its study's runs, its compiled model (openModel) or why it
 // cannot run here, its knobs.json and parity.json (read from the snapshot when the model does not run, so the band
-// and the stored curves can still be drawn), its stored trajectories and its study's measured values. And a held
-// model's simulation that survives the engine closing it.
+// and the stored curves can still be drawn), its stored trajectories, its study's measured values and the baselines
+// they are compared over. And a held model's simulation that survives the engine closing it.
+import { baselinesOf, type Baselines } from '../compute/residuals'
 import { P, type Atlas } from '../data/atlas'
 import { IntegrityError } from '../data/snapshot'
 import type { Entity, Measurement, RunEntry, Trajectory } from '../data/types'
@@ -22,6 +23,8 @@ export interface ModelData {
   /** the run's study's rows of export/measurements.parquet */
   measured: Measurement[]
   entities: Entity[]
+  /** the baselines the run and its study state (baselinesOf), as the distances compare over them */
+  baselines: Baselines
 }
 
 export const isHandle = (h: ModelHandle | Unavailable): h is ModelHandle => 'knobs' in h
@@ -33,11 +36,12 @@ export async function loadModel(atlas: Atlas, runId: string): Promise<ModelData 
   const runs = (await atlas.runs()).runs
   const run = runs.find((r) => r.run_id === runId)
   if (!run) return null
-  const [opened, stored, measured, entities] = await Promise.all([
+  const [opened, stored, measured, entities, study] = await Promise.all([
     openSafely(runId, atlas),
     atlas.snap.has(P.trajectories) ? atlas.trajectoriesOfRun(runId) : Promise.resolve([]),
     atlas.snap.has(P.measurements) ? atlas.measurementsOfStudy(run.study_key) : Promise.resolve([]),
     atlas.snap.has(P.entities) ? atlas.entities() : Promise.resolve([]),
+    atlas.snap.has(P.studies) ? atlas.study(run.study_key) : Promise.resolve(undefined),
   ])
   let knobs: Knobs | null = null
   let parity: Parity | null = null
@@ -49,7 +53,8 @@ export async function loadModel(atlas: Atlas, runId: string): Promise<ModelData 
       atlas.snap.has(file('parity.json')) ? atlas.snap.json<Parity>(file('parity.json')) : null,
     ])
   }
-  return { run, siblings: runs.filter((r) => r.study_key === run.study_key), opened, knobs, parity, stored, measured, entities }
+  const baselines = baselinesOf(run, study?.baseline_time ?? null)
+  return { run, siblings: runs.filter((r) => r.study_key === run.study_key), opened, knobs, parity, stored, measured, entities, baselines }
 }
 
 /** Why the engine stopped, as one sentence: it did not start (its worker, or the model in it), or it stopped later. */

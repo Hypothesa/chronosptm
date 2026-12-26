@@ -305,6 +305,180 @@ test.describe('a model that cannot run here', () => {
   })
 })
 
+// The knobs panel: Experiments, Parameters and Changes in one row layout; the reference fixture's kinase is K10001.
+test.describe('the knobs', () => {
+  const status = (page: Page, row: string) => page.getByTestId('knobs').locator(`[data-row="${row}"]`).getByTestId('knob-status')
+  const link = (page: Page) => decodeURIComponent(new URL(page.url()).hash)
+
+  test('inhibit K10001 80 % changes the curves and the band; Changes lists it', async ({ page, go }) => {
+    await go(`${MODEL}?net=open`)
+    await answered(page)
+    const knobs = page.getByTestId('knobs')
+    await expect(knobs.getByRole('tab', { name: 'Experiments' })).toHaveAttribute('aria-selected', 'true')
+    await expect(status(page, 'inhibit:K10001')).toHaveText('no change')
+    const card = page.getByTestId('card').first()
+    await expect(card.getByTestId('distance')).toHaveText(/^distance [0-9.]+$/)
+    await knobs.getByRole('slider', { name: 'Inhibit K10001' }).fill('80')
+    await expect(status(page, 'inhibit:K10001')).toHaveText('80 %')
+    await expect.poll(() => link(page)).toContain('x=[["inhibit","K10001",0.8]]')
+    // the curves: your change drawn and named
+    await expect(card.getByTestId('legend')).toContainText(`your change, ${LABEL}`)
+    await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
+    // the band: one change, and a halo on a node it moves
+    await expect(page.getByTestId('net-changes')).toHaveText('1 change')
+    await expect(page.locator('[data-testid=net-cascade] .net-halo[visibility=visible]').first()).toBeAttached()
+    // the distance chip: as fitted → your change, computed by the atlas
+    await expect(card.getByTestId('distance')).toHaveText(/^distance [0-9.]+ → [0-9.]+$/)
+    await expect(card.getByTestId('distance')).toHaveAttribute('title', /computed by the atlas/)
+    // Changes lists it, with the distance per entity and in total
+    await knobs.getByRole('tab', { name: /^Changes/ }).click()
+    await expect(knobs.getByTestId('change-text')).toHaveText(['Inhibit K10001 · 80 %'])
+    const total = knobs.getByTestId('distance-total')
+    await expect(total).toContainText('all 7 entities')
+    await expect(total).toContainText('76')
+    await expect(knobs.getByTestId('distances')).toContainText('computed by the atlas')
+    await expect(knobs.getByRole('button', { name: 'Copy link' })).toBeEnabled()
+  })
+
+  test('a parameter drag re-simulates within 100 ms of the last input', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    const knobs = page.getByTestId('knobs')
+    await knobs.getByRole('tab', { name: 'Parameters' }).click()
+    const slider = knobs.getByRole('slider', { name: 'Dp_i[P10001_S_5]' })
+    await slider.scrollIntoViewIfNeeded()
+    await page.evaluate(() => {
+      const w = window as unknown as { drag: { input: number[]; drawn: number[] } }
+      w.drag = { input: [], drawn: [] }
+      document.addEventListener('input', (e) => (e.target as Element).matches('[data-testid=knobs] input[type=range]') && w.drag.input.push(performance.now()), true)
+      new MutationObserver(() => w.drag.drawn.push(performance.now())).observe(document.querySelector('[data-testid=card] path.changed')!, { attributes: true, attributeFilter: ['d'] })
+    })
+    // from the fitted value (the ◆) leftwards in small steps, the button held
+    const b = (await slider.boundingBox())!
+    const at = b.x + 8 + ((b.width - 16) * Number(await slider.inputValue())) / 1000, y = b.y + b.height / 2
+    await page.mouse.move(at, y)
+    await page.mouse.down()
+    for (let i = 1; i <= 8; i++) {
+      await page.mouse.move(at - 6 * i, y)
+      await page.waitForTimeout(40)
+    }
+    await page.mouse.up()
+    await expect.poll(() => link(page)).toContain('["set","Dp_P10001_S_5",')
+    await page.waitForTimeout(400)
+    const t = await page.evaluate(() => (window as unknown as { drag: { input: number[]; drawn: number[] } }).drag)
+    expect(t.input.length).toBeGreaterThan(3)
+    const last = t.input.at(-1)!
+    const after = t.drawn.filter((d) => d >= last)
+    expect(after.length, 'a curve drawn after the last input').toBeGreaterThan(0)
+    expect(after[0] - last).toBeLessThan(100)
+  })
+
+  test('reset all restores the fitted curves', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    const card = page.getByTestId('card').first()
+    const asFitted = await card.locator('path.fitted').getAttribute('d')
+    const knobs = page.getByTestId('knobs')
+    await knobs.getByRole('slider', { name: 'Inhibit K10001' }).fill('80')
+    await knobs.getByRole('slider', { name: 'Knock down GENEP1' }).fill('50')
+    await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
+    await expect(page.getByTestId('net-changes')).toHaveText('2 changes')
+    await knobs.getByRole('tab', { name: /^Changes/ }).click()
+    await expect(knobs.getByTestId('change-text')).toHaveText(['Inhibit K10001 · 80 %', 'Knock down GENEP1 · 50 %'])
+    // reset one, then all
+    await knobs.getByRole('button', { name: 'Reset: Knock down GENEP1 · 50 %' }).click()
+    await expect(knobs.getByTestId('change-text')).toHaveText(['Inhibit K10001 · 80 %'])
+    await knobs.getByRole('button', { name: 'Reset all' }).click()
+    await expect(page).not.toHaveURL(/x=/)
+    await expect(knobs.getByTestId('change-text')).toHaveCount(0)
+    await expect(page.getByTestId('net-changes')).toHaveText('no change')
+    await expect(card.getByTestId('legend')).not.toContainText('your change')
+    await expect(card.locator('path.changed')).toHaveAttribute('d', '')
+    await expect(card.locator('path.fitted')).toHaveAttribute('d', asFitted!)
+    await knobs.getByRole('tab', { name: 'Experiments' }).click()
+    await expect(status(page, 'inhibit:K10001')).toHaveText('no change')
+  })
+
+  test('dose response draws five labelled lines', async ({ page, go }) => {
+    await go(`${MODEL}?x=${x(['inhibit', 'K10001', 0.8])}`)
+    await answered(page)
+    const knobs = page.getByTestId('knobs')
+    await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
+    const options = knobs.getByTestId('knob-options')
+    await expect(options).toContainText('Time window')
+    await options.getByRole('switch', { name: 'Dose response' }).click()
+    await expect.poll(() => link(page)).toContain('x=[["dose",["inhibit","K10001",0.8]]]')
+    await expect(status(page, 'inhibit:K10001')).toHaveText('80 %, dose')
+    const card = page.getByTestId('card').first()
+    await expect(card.locator('path.dose')).toHaveCount(5)
+    for (const p of await card.locator('path.dose').all()) await expect(p).toHaveAttribute('d', /^M.+L/)
+    await expect(card.locator('text.dose-label')).toHaveText(['0 %', '25 %', '50 %', '75 %', '100 %'])
+    await expect(card.getByTestId('legend')).toContainText('your change, dose 0 %, 25 %, 50 %, 75 %, 100 %')
+    // the row's own fraction is still your change
+    await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
+  })
+})
+
+test.describe('the knobs, with a slow solver', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  test('an in-flight simulation is aborted by a newer one', async ({ page, go }) => {
+    // every simulatePrepared job posted to a worker, and every job a worker answered, by id
+    await page.addInitScript(() => {
+      const w = window as unknown as { jobs: { posted: number[]; answered: number[] } }
+      w.jobs = { posted: [], answered: [] }
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (this: Worker, m: unknown, t?: Transferable[] | StructuredSerializeOptions) {
+        if ((m as { type?: string } | null)?.type === 'simulatePrepared') w.jobs.posted.push((m as { id: number }).id)
+        return post.call(this, m, t as StructuredSerializeOptions)
+      } as typeof post
+      const add = Worker.prototype.addEventListener
+      Worker.prototype.addEventListener = function (this: Worker, type: string, fn: EventListenerOrEventListenerObject, o?: boolean | AddEventListenerOptions) {
+        if (type !== 'message') return add.call(this, type, fn, o)
+        return add.call(this, type, (e: Event) => {
+          const d = (e as MessageEvent).data
+          if (d?.type === 'result' || d?.type === 'error') w.jobs.answered.push(d.id)
+          return typeof fn === 'function' ? fn.call(this, e) : fn.handleEvent(e)
+        }, o)
+      } as typeof add
+    })
+    // the solver held to small steps: each simulation takes about a second in a worker, so the older is still running
+    // when the newer starts
+    await patchParity(page, (p) => Object.assign(p.settings, { maximum_time_step: 2e-4, maximum_num_steps: 10_000_000 }))
+    await go(MODEL)
+    await answered(page)
+    const card = page.getByTestId('card').first()
+    // the scenario whose result the cards draw, each time it changes
+    await page.evaluate(() => {
+      const w = window as unknown as { drawn: string[] }
+      w.drawn = []
+      const curves = document.querySelector('[data-testid=curves]')!
+      new MutationObserver(() => w.drawn.push(curves.getAttribute('data-drawn') ?? '')).observe(curves, { attributes: true, attributeFilter: ['data-drawn'] })
+    })
+    const jobs = () => page.evaluate(() => (window as unknown as { jobs: { posted: number[]; answered: number[] } }).jobs)
+    const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
+    const before = (await jobs()).posted.length
+    await slider.fill('100')
+    await expect.poll(async () => (await jobs()).posted.length).toBeGreaterThan(before)
+    const older = (await jobs()).posted.at(-1)!
+    // the older is in a worker and not answered when the newer starts
+    expect((await jobs()).answered).not.toContain(older)
+    await slider.fill('30')
+    await expect(page.getByTestId('curves')).toHaveAttribute('data-drawn', '[["inhibit","K10001",0.3]]')
+    await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
+    // every job answered, the older's too (its result discarded)
+    await expect.poll(async () => (await jobs()).answered).toContain(older)
+    await expect.poll(async () => { const j = await jobs(); return j.posted.every((id) => j.answered.includes(id)) }).toBe(true)
+    await page.waitForTimeout(200)
+    const drawn = await page.evaluate(() => (window as unknown as { drawn: string[] }).drawn)
+    expect(drawn, 'only the newer simulation is drawn').toEqual(['[["inhibit","K10001",0.3]]'])
+    await expect(page.getByTestId('curves')).toHaveAttribute('data-drawn', '[["inhibit","K10001",0.3]]')
+    await expect(status(page, 'inhibit:K10001')).toHaveText('30 %')
+  })
+
+  const status = (page: Page, row: string) => page.getByTestId('knobs').locator(`[data-row="${row}"]`).getByTestId('knob-status')
+})
+
 // Moved here from F4: the renderers in a real page.
 test.describe('the network band', () => {
   test('applyFrame writes attributes only (a MutationObserver sees no childList change over 100 frames)', async ({ page, go }) => {
@@ -417,7 +591,7 @@ test('export downloads the cards’ curves as CSV, each column named in words wi
   const card = page.getByTestId('card').first()
   await expect(card.locator('path.changed')).toHaveAttribute('d', /^M/)
   // the knockout drives the site's amount to the solver's noise: no log2 is drawn from there, and the card says so
-  await expect(card.getByTestId('card-note')).toContainText(/your change falls below the solver's tolerance \(atol 1e-8\) from t ≈ [0-9.]+ min: no log2 drawn/)
+  await expect(card.getByTestId('card-note')).toContainText(/your change is at or below the solver's tolerance \(atol 1e-8\) (from t ≈ [0-9.]+ min on|from t ≈ [0-9.]+ to [0-9.]+ min|at t ≈ [0-9.]+ min)( and .+)?: no log2 drawn there/)
   const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
   expect(csv.suggestedFilename()).toBe('run-open-1-P10001-curves.csv')
   const text = readFileSync(await csv.path(), 'utf8')
@@ -429,7 +603,7 @@ test('export downloads the cards’ curves as CSV, each column named in words wi
   const log2 = 'log2 of fold change over t = 0, computed by the atlas'
   for (const name of ['GENEP1 S5 phospho · measured, replicate r1 · log2_fc', `GENEP1 S5 phospho · as fitted, ${LABEL} · ${log2}`, `GENEP1 Protein · as fitted, ${LABEL} · ${log2}`])
     expect(header).toContain(`"${name}"`)
-  expect(header).toMatch(new RegExp(`"GENEP1 S5 phospho · your change, simulated by the atlas \\(sbmlsim-core 0\\.106\\.0\\) · ${log2} · empty from t ≈ [0-9.]+ min: at or below the solver's tolerance \\(atol 1e-8\\)"`))
+  expect(header).toMatch(new RegExp(`"GENEP1 S5 phospho · your change, simulated by the atlas \\(sbmlsim-core 0\\.106\\.0\\) · ${log2} · empty (from t ≈ [0-9.]+ min on|from t ≈ [0-9.]+ to [0-9.]+ min|at t ≈ [0-9.]+ min)[^"]*: at or below the solver's tolerance \\(atol 1e-8\\)"`))
   const rows = lines.slice(lines.indexOf(header) + 1)
   expect(rows.length).toBeGreaterThan(200)
   for (const row of rows) expect(row).toMatch(/^[0-9.e+-]+(,[0-9.e+-]*)+$/)
