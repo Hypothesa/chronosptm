@@ -1,8 +1,9 @@
 // COMPUTED BY THE ATLAS (a fourth kind of value, never mixed with measured, derived or model values).
 // Residuals of a model run against a study's measured values: measured minus model, at the measured times only, where
 // the run's trajectory has a value at exactly that time (never interpolated: neither the measured values nor the
-// model's). Nothing is imputed: a null on either side leaves that point out, and every point left out is counted with
-// its reason.
+// model's). Nothing is imputed: a null or a value that is not finite (NaN, ±infinity) on either side leaves that point
+// out, and every point left out is counted with its reason (the gather's atlas/build/residuals.py follows the same
+// rules, in the same words).
 import type { Measurement, Trajectory } from '../data/types'
 
 export const ATLAS_KIND = 'computed by the atlas'
@@ -111,7 +112,7 @@ export function residuals(runId: string, studyKey: string, measured: Measurement
   const left = new Map<string, number>()
   const out = (r: string, n = 1) => left.set(r, (left.get(r) ?? 0) + n)
   // model values by entity, kind, condition and time
-  const model = new Map<string, { vals: Set<number>; unit: string | null; layer: string; nulls: number }>()
+  const model = new Map<string, { vals: Set<number>; unit: string | null; layer: string; nulls: number; notFinite: number }>()
   for (const t of fittedTrajectories(traj.filter((x) => x.run_id === runId))) {
     if (t.role && t.role !== 'observed') continue
     if (!t.entity_id || !t.layer) continue
@@ -119,8 +120,9 @@ export function residuals(runId: string, studyKey: string, measured: Measurement
     if (!kind) continue
     const k = `${t.entity_id}\u0000${kind}\u0000${ckey(t.condition)}\u0000${tkey(t.time_min)}`
     let m = model.get(k)
-    if (!m) model.set(k, (m = { vals: new Set(), unit: t.unit, layer: t.layer, nulls: 0 }))
-    if (t.value_pred === null || t.value_pred === undefined || Number.isNaN(t.value_pred)) m.nulls++
+    if (!m) model.set(k, (m = { vals: new Set(), unit: t.unit, layer: t.layer, nulls: 0, notFinite: 0 }))
+    if (t.value_pred === null || t.value_pred === undefined) m.nulls++
+    else if (!Number.isFinite(t.value_pred)) m.notFinite++
     else m.vals.add(t.value_pred)
   }
   const points: ResidualPoint[] = []
@@ -134,6 +136,10 @@ export function residuals(runId: string, studyKey: string, measured: Measurement
       out('the measured value is null (missing)')
       continue
     }
+    if (!Number.isFinite(r.value)) {
+      out('the measured value is not finite')
+      continue
+    }
     if (!isMinutes(r.time_unit)) {
       out(`the measured time unit is ${r.time_unit ?? 'not stated'}, not minutes`)
       continue
@@ -143,8 +149,12 @@ export function residuals(runId: string, studyKey: string, measured: Measurement
       out('the run has no fitted value at this entity, condition and measured time')
       continue
     }
-    if (m.vals.size === 0) {
+    if (m.vals.size === 0 && m.notFinite === 0) {
       out('the run’s value at this time is null')
+      continue
+    }
+    if (m.notFinite > 0) {
+      out('the run’s value at this time is not finite')
       continue
     }
     if (m.vals.size > 1) {

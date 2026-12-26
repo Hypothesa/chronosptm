@@ -14,7 +14,7 @@ import pytest
 
 import invented
 from atlas.build.__main__ import main
-from atlas.build.common import GatherError, write_json
+from atlas.build.common import GatherError, clean, write_json
 from atlas.build.gather import changepoints_input, distances_input, gather
 from atlas.build.release import pack
 from atlas.build.seal import kind_of, seal
@@ -601,3 +601,34 @@ def test_distances_json_is_sealed_and_listed(snapshot, tmp_path):
                                                                      ).hexdigest()
     assert verify(out) == []
     assert kind_of("runs/distances.json") == "computed by the atlas (distance to measured)"
+
+
+def _fixture_numbers(rows: list[dict], key: str) -> list[dict]:
+    """The shared fixture's rows with "NaN", "Infinity" and "-Infinity" read as the numbers they stand for."""
+    return [{**r, key: float(r[key]) if isinstance(r[key], str) else r[key]} for r in rows]
+
+
+def test_the_shared_pairing_fixture_names_every_reason_and_lists_nothing_non_finite():
+    # atlas/web/tests/unit/compute.test.ts checks residuals() against the same expectation
+    fx = json.loads((Path(__file__).parent / "fixtures" / "residuals-pairing.json").read_text())
+    got = distances_input(_fixture_numbers(fx["measured"], "value"), fx["studies"], fx["runs"],
+                          _fixture_numbers(fx["trajectories"], "value_pred"))
+    assert [r["run_id"] for r in got["runs"]] == list(fx["expected"])
+    for run in got["runs"]:
+        want = fx["expected"][run["run_id"]]
+        assert {x["reason"]: x["count"] for x in run["left_out"]} == want["left_out"]
+        assert [x["reason"] for x in run["left_out"]] == sorted(want["left_out"])
+        assert [f"{e['entity_id']}\t{e['entity_kind']}" for e in run["entities"]] == want["entities"]
+        for e in run["entities"]:
+            pairs = [[e["entity_id"], e["entity_kind"], t, a, b]
+                     for t, a, b in zip(e["times"], e["measured"], e["model"], strict=True) if b is not None]
+            assert pairs == [p for p in want["points"] if p[:2] == [e["entity_id"], e["entity_kind"]]]
+            # every listed number is finite: nothing changes when the file is written (JSON has no NaN or infinity)
+            assert all(math.isfinite(x) for x in e["measured"] + e["times"])
+            assert all(x is None or math.isfinite(x) for x in e["model"])
+        assert clean(run) == run
+        listed = sum(len(e["measured"]) for e in run["entities"])
+        with_null_model = sum(want["left_out"].get(r, 0) for r in (
+            "the run’s value at this time is null", "the run’s value at this time is not finite",
+            "the model value is ≤ 0, so it has no log2"))
+        assert listed == len(want["points"]) + with_null_model

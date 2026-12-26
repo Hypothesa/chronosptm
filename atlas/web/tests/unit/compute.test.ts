@@ -1,7 +1,8 @@
 // Tests of every value the atlas computes itself ("computed by the atlas"), with expected numbers worked out by hand
 // or by an independent implementation written here. Data: hand-made rows and the demo snapshot of INVENTED data.
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { residuals, sharedPoints, fitSummaries, entityFits, layerFits, signPatterns, comparisonScale } from '../../src/lib/compute/residuals'
+import { baselinesOf, residuals, sharedPoints, fitSummaries, entityFits, layerFits, signPatterns, comparisonScale } from '../../src/lib/compute/residuals'
 import { fittedParameterCount } from '../../src/lib/compute/params'
 import { checkAdditivity, removeRegulator, ADDITIVITY_BOUND } from '../../src/lib/compute/additivity'
 import { Snapshot } from '../../src/lib/data/snapshot'
@@ -80,6 +81,36 @@ describe('residuals (computed by the atlas)', () => {
     expect(e.n).toBe(5)
     expect(e.rmse).toBeCloseTo(Math.sqrt(rs.reduce((a, r) => a + r * r, 0) / 5), 15)
     expect(layerFits(pts)[0].layer).toBe('phospho')
+  })
+})
+
+// INVENTED rows shared with the gather's test (atlas/tests/test_gather.py): residuals() and atlas/build/residuals.py
+// are checked against the same expectation, every reason of the pairing rules included. "NaN", "Infinity" and
+// "-Infinity" in value and value_pred stand for the numbers JSON cannot hold.
+interface PairingFixture {
+  studies: { study_key: string; baseline_time: number | null }[]
+  runs: { run_id: string; study_key: string; layers: unknown }[]
+  measured: (Omit<Partial<Measurement>, 'value'> & { value: number | string | null })[]
+  trajectories: (Omit<Partial<Trajectory>, 'value_pred'> & { value_pred: number | string | null })[]
+  expected: Record<string, { left_out: Record<string, number>; points: [string, string, number, number, number][] }>
+}
+const fixture: PairingFixture = JSON.parse(readFileSync('../tests/fixtures/residuals-pairing.json', 'utf8'))
+const num = (v: number | string | null) => (typeof v === 'string' ? Number(v) : v)
+
+describe('the shared pairing fixture (residuals.ts and the gather, invented rows)', () => {
+  it('residuals() names every reason, and pairs only finite values', () => {
+    const meas = fixture.measured.map((r) => M({ ...r, value: num(r.value) }))
+    const traj = fixture.trajectories.map((t) => T({ ...t, value_pred: num(t.value_pred) }))
+    expect(meas.some((r) => r.value !== null && !Number.isFinite(r.value))).toBe(true)
+    expect(traj.some((t) => t.value_pred !== null && !Number.isFinite(t.value_pred))).toBe(true)
+    for (const run of fixture.runs) {
+      const study = fixture.studies.find((s) => s.study_key === run.study_key)!
+      const r = residuals(run.run_id, run.study_key, meas, traj, baselinesOf(run, study.baseline_time))
+      const want = fixture.expected[run.run_id]
+      expect(Object.fromEntries(r.leftOut.map((l) => [l.reason, l.count]))).toEqual(want.left_out)
+      expect(r.points.map((p) => [p.entity_id, p.entity_kind, p.time_min, p.measured, p.model_on_measured_scale])).toEqual(want.points)
+      expect(r.points.every((p) => Number.isFinite(p.measured) && Number.isFinite(p.model_on_measured_scale) && Number.isFinite(p.residual))).toBe(true)
+    }
   })
 })
 

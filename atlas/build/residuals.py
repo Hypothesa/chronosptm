@@ -4,12 +4,16 @@ runs/distances-input.json. COMPUTED BY THE ATLAS.
 A measured value of a run's study is paired with the run's stored fitted value at exactly its time (never
 interpolated), entity and condition, on the comparison scale: the same quantity as stored, or a log2 fold change
 against log2 of the model's fold change (a value <= 0 has no log2). Only the fitted trajectory is used: scenario
-"fit" (or none), the run's best sample, role "observed". Nothing is imputed: every value left out is counted with the
-reason residuals.ts gives, in its words and in its order of checks.
+"fit" (or none), the run's best sample, role "observed". Nothing is imputed: a null or a value that is not finite (NaN,
+±infinity) on either side is never paired, and every value left out is counted with the reason residuals.ts gives, in
+its words and in its order of checks. So every number this module lists is finite, and writing it as JSON changes
+nothing.
 
-The two must not drift apart: atlas/web/tests/unit/rss.test.ts checks that runs/distances.json of the demo snapshot
-equals residuals() through the browser's rssBatch, per entity and in total. Where JavaScript and Python differ (number
-formatting, rounding, -0 in a Set) this module does what the JavaScript does.
+The two must not drift apart. atlas/tests/fixtures/residuals-pairing.json (invented rows, every reason) is checked
+against one expectation by atlas/tests/test_gather.py and atlas/web/tests/unit/compute.test.ts, and
+atlas/web/tests/unit/rss.test.ts checks that runs/distances.json of the demo snapshot equals residuals() through the
+browser's rssBatch, per entity and in total. Where JavaScript and Python differ (number formatting, rounding, -0 in a
+Set) this module does what the JavaScript does.
 """
 from __future__ import annotations
 
@@ -25,8 +29,10 @@ _MINUTES = {"minutes", "minute", "min", "m"}
 _SEPARATORS = re.compile(r"[\s_-]+")
 
 MISSING = "the measured value is null (missing)"
+NOT_FINITE = "the measured value is not finite"
 NO_VALUE = "the run has no fitted value at this entity, condition and measured time"
 NULL = "the run’s value at this time is null"
+MODEL_NOT_FINITE = "the run’s value at this time is not finite"
 MANY = "the run stores more than one value at this time (not compared)"
 NO_LOG2 = "the model value is ≤ 0, so it has no log2"
 _ASSUMPTION = ("the model’s fold change and the study’s log2 fold change are relative to the same baseline (the "
@@ -160,23 +166,23 @@ class Pairing:
     held: set = field(default_factory=set)  # the (entity_id, entity_kind) of the run's fitted, observed states
 
 
-def _missing(v: Any) -> bool:
-    return v is None or (isinstance(v, float) and math.isnan(v))
-
-
 def _one(r: dict, model: dict, baselines: dict | None) -> tuple[str | None, bool, float | None]:
     """One measured value against the model, in residuals()' order of checks: (why it is left out or None, whether
     it is a pair, the model value on the measured scale or None)."""
-    if _missing(r.get("value")):
+    if r.get("value") is None:
         return MISSING, False, None
+    if not math.isfinite(r["value"]):
+        return NOT_FINITE, False, None
     if not is_minutes(r.get("time_unit")):
         unit = r.get("time_unit")
         return f"the measured time unit is {'not stated' if unit is None else unit}, not minutes", False, None
     m = model.get((r["entity_id"], r["entity_kind"], _ckey(r.get("condition")), tkey(r.get("time"))))
     if m is None:
         return NO_VALUE, False, None
-    if not m["vals"]:
+    if not m["vals"] and not m["not_finite"]:
         return NULL, True, None
+    if m["not_finite"]:
+        return MODEL_NOT_FINITE, True, None
     if len(m["vals"]) > 1:
         return MANY, False, None
     sc = comparison_scale(r.get("value_type"), m["unit"])
@@ -196,8 +202,9 @@ def _one(r: dict, model: dict, baselines: dict | None) -> tuple[str | None, bool
 def pair(run_id: str, study_key: str, measured: list[dict], traj: list[dict], baselines: dict | None = None
          ) -> Pairing:
     """measured − model for one run, as residuals() pairs it. Each paired point is (time, measured, model on the
-    measured scale); the model side is None where the stored value is null or has no log2 (those are left out and
-    counted). A measured NaN is missing, as a null is. `traj` may hold other runs' rows: only run_id's are used."""
+    measured scale); the model side is None where the stored value is null, is not finite or has no log2 (those are
+    left out and counted). A measured value that is null or not finite is not listed (it is counted). `traj` may hold
+    other runs' rows: only run_id's are used."""
     model: dict = {}
     for t in fitted_trajectories([x for x in traj if x.get("run_id") == run_id]):
         role = t.get("role")
@@ -207,9 +214,13 @@ def pair(run_id: str, study_key: str, measured: list[dict], traj: list[dict], ba
         if not entity or not layer or not LAYER_KIND.get(layer):
             continue
         k = (entity, LAYER_KIND[layer], _ckey(t.get("condition")), tkey(t.get("time_min")))
-        m = model.setdefault(k, {"vals": [], "unit": t.get("unit"), "layer": layer})
+        m = model.setdefault(k, {"vals": [], "not_finite": 0, "unit": t.get("unit"), "layer": layer})
         v = t.get("value_pred")
-        if not _missing(v) and v not in m["vals"]:
+        if v is None:
+            continue
+        if not math.isfinite(v):
+            m["not_finite"] += 1
+        elif v not in m["vals"]:
             m["vals"].append(v + 0.0)  # a JavaScript Set stores -0 as +0
     out = Pairing(held={(e, kind) for e, kind, _, _ in model})
     for r in measured:

@@ -406,10 +406,11 @@ pub unsafe extern "C" fn atlas_rss_batch(
 ) -> i32 {
     let run = || -> Result<i32, i32> {
         let too_many = Error::TooMany(n_series).code();
-        // no buffer may be larger than isize::MAX bytes
+        // no buffer may be larger than isize::MAX bytes: neither the inputs (n_series × n_points float64) nor the
+        // outputs (n_series float64, even with no points)
         let cells = n_series
             .checked_mul(n_points)
-            .filter(|&c| c <= isize::MAX as usize / 8)
+            .filter(|&c| c <= isize::MAX as usize / 8 && n_series <= isize::MAX as usize / 8)
             .ok_or(too_many)?;
         // SAFETY: by the caller.
         let (m, s, rss, n) = unsafe {
@@ -601,8 +602,13 @@ mod tests {
     #[test]
     fn rss_abi_errors_write_nothing() {
         let (m, s) = two_series();
-        // more values than a usize counts; more bytes than one buffer may hold
-        for (n_series, n_points) in [(usize::MAX / 2, 3), (isize::MAX as usize / 8 + 1, 1)] {
+        // more values than a usize counts; more bytes than one buffer may hold (the inputs, or with no points
+        // the outputs alone)
+        for (n_series, n_points) in [
+            (usize::MAX / 2, 3),
+            (isize::MAX as usize / 8 + 1, 1),
+            (isize::MAX as usize / 8 + 1, 0),
+        ] {
             let (rc, rss, n) = call_rss(&m, &s, n_series, n_points);
             assert_eq!(rc, 8, "{n_series} x {n_points}");
             assert!(

@@ -279,18 +279,20 @@ distances, and that is not an error.
 Every run of `runs/runs.json` is listed, in its order. The pairs follow the site's residual rules
 (`atlas/web/src/lib/compute/residuals.ts`; the gather's `atlas/build/residuals.py` is the same rules in Python, and a
 test of the site checks the two give the same numbers on the demo snapshot). A measured value of the run's study
-(`export/measurements.parquet`) is paired with the run's stored value (`runs/trajectories.parquet`) of the same
-entity, condition and time exactly (minutes, to 1e-9; never interpolated), from the fitted trajectory only: scenario
-`fit` (or none), the run's best sample, role `observed`, the layer joined to the entity kind (phospho to ptm_site,
-protein to protein, rna to transcript). They are compared on the measured scale: the same quantity as stored, or a
-log2 fold change against log2 of the model's fold change, when the run's baseline (`fold_change_baseline` of its layer
-in `runs.json`) and the study's (`baseline_time`) are not stated to differ. `measured` is the measured value and
-`model` the model's on that scale, the two of equal length, in the order of the measured rows; `times` are the measured
-times in minutes. A point whose model side is missing (the stored value is null, or a fold change of 0 or less has no
-log2) has `model` null: it is listed, left out of the sum and counted. A measured value that cannot be paired is not
-listed and is counted with its reason, in residuals.ts's words: the measured value is null; its time unit is not
-minutes; the run has no fitted value there; the run stores more than one value there; the two are not a pair of scales
-the atlas compares; the two baselines differ. `left_out` (of a run and of each entity) counts the reasons, sorted by
+(`export/measurements.parquet`) is paired with the run's stored value (`runs/trajectories.parquet`) of the same entity,
+condition and time exactly (minutes, to 1e-9; never interpolated), from the fitted trajectory only: scenario `fit` (or
+none), the run's best sample, role `observed`, the layer joined to the entity kind (phospho to ptm_site, protein to
+protein, rna and mrna to transcript). They are compared on the measured scale: the same quantity as stored, or a log2
+fold change against log2 of the model's fold change, when the run's baseline (`fold_change_baseline` of its layer in
+`runs.json`) and the study's (`baseline_time`) are not stated to differ. `measured` is the measured value and `model`
+the model's on that scale, the two of equal length, in the order of the measured rows; `times` are the measured times in
+minutes. A point whose model side is missing (the stored value is null or not finite, or a fold change of 0 or less has
+no log2) has `model` null: it is listed, left out of the sum and counted. A measured value that cannot be paired is not
+listed and is counted with its reason, in residuals.ts's words: the measured value is null; it is not finite (NaN or an
+infinity); its time unit is not minutes; the run has no fitted value there; the run stores more than one value there;
+the two are not a pair of scales the atlas compares; the two baselines differ. Every number listed is finite. The rules,
+every reason among them, are checked in both languages against one invented fixture
+(`atlas/tests/fixtures/residuals-pairing.json`). `left_out` (of a run and of each entity) counts the reasons, sorted by
 reason. An entity is listed when the run's fitted, observed trajectories hold it and its study measured it; a measured
 value of an entity the run does not hold is counted in the run's `left_out` only.
 
