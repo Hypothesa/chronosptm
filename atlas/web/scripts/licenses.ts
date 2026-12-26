@@ -2,7 +2,7 @@
 // A minified bundle drops the header comments of the files it is made from, so the licence texts travel in this file:
 //   - the site's own licence (the repository's LICENSE);
 //   - the repositories COPIED.md copies or adapts from (atlas/LICENSES/<repo>.txt, verbatim at their tags), and
-//     coi-serviceworker (as quoted in alignwave's vendored copy);
+//     coi-serviceworker (as quoted in alignwave's vendored copy), and livegraph's viewer (src/vendor/livegraph);
 //   - PKV Sans (Noto Sans and Noto Sans Math, subset and renamed by phoskintime-vis): SIL Open Font License 1.1;
 //   - every npm package rollup bundled into dist/ (main build and workers), with name, version, licence and the
 //     licence files of its package in node_modules;
@@ -180,6 +180,9 @@ export function render(packages: BundledPackage[], web: string, version: string)
     part2 += `${sub}\n${r} ${tags[r] ?? ''} (LICENSE at that tag, from atlas/LICENSES/${r}.txt)\n${sub}\n${read(join(repoRoot, 'atlas/LICENSES', `${r}.txt`))}\n\n`
   }
   part2 += `${sub}\ncoi-serviceworker v0.1.7 (https://github.com/gzuidhof/coi-serviceworker), adapted in sw.js from the copy vendored in\nalignwave v0.1.0 (web/public/coi-serviceworker.js), whose banner reads "Guido Zuidhof and contributors, licensed under MIT"\n${sub}\n${read(join(web, 'licenses/coi-serviceworker.LICENSE'))}\n`
+  if (repos.has('livegraph')) {
+    part2 += `\n${sub}\nlivegraph 1.0.0 by Aditya Mishra, its viewer (src/vendor/livegraph; COPIED.md names the zip), MIT\n${sub}\n${read(join(web, 'src/vendor/livegraph/LICENSE'))}\n`
+  }
   out += section('2. Code copied or adapted from other repositories', part2)
   out += section(
     '3. PKV Sans (assets of phoskintime-vis v0.6.0): SIL Open Font License 1.1',

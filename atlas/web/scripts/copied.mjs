@@ -4,6 +4,8 @@
 //    header, is compared byte for byte with `git show <commit>:<path>` of its origin repository.
 //  - adapted: every other file whose header says "chronosptm atlas: adapted from" (or, for the service worker,
 //    "Adapted from"); these are changed by definition, and their header says how.
+//  - livegraph: the viewer of a zip the user supplied, not a repository: "changed" is computed against the sha256 of
+//    the zip's files.
 //  - built: the WebAssembly modules built from a released source tree (scripts/build-ptmcurve-wasm.sh).
 //   node scripts/copied.mjs            write COPIED.md
 //   node scripts/copied.mjs --check    exit 1 if COPIED.md is not what this would write
@@ -11,6 +13,7 @@ import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from '
 import { join, dirname, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { header, show } from './vendor.mjs'
+import { createHash } from 'node:crypto'
 
 const here = dirname(dirname(fileURLToPath(import.meta.url)))
 const vendor = JSON.parse(readFileSync(join(here, 'scripts/vendor.json'), 'utf8'))
@@ -43,6 +46,22 @@ for (const src of vendor.sources) {
     vendored.add(src.licenceFile.to)
     rows.push({ here: src.licenceFile.to, origin: `${src.name}:${src.licenceFile.from}`, tag: `${src.tag}, ${src.commit}`, licence: lic, changed: 'no' })
   }
+}
+
+// livegraph's viewer: the files of the zip's livegraph/viewer/, by sha256; later patches are listed in its CHANGES.md
+const LIVEGRAPH = {
+  origin: 'livegraph 1.0.0, zip supplied by the user on 2026-12-25, sha256 c619132138e3a9ade9527c8f3a037753169977d37338a3fe0e2a4ff1897cdd51',
+  licence: 'MIT, Copyright (c) 2026 Aditya Mishra',
+  files: {
+    'viewer.js': '3814c4f6470d1711177f4c074030c57d48e91c55a68531c824a64e3c620a02ce',
+    'viewer.css': 'bdb4ee010ea40fcb0f907b6723b8305a56c383b0bb1c36947e842609cfa21944',
+  },
+}
+for (const [file, sha] of Object.entries(LIVEGRAPH.files)) {
+  const to = `src/vendor/livegraph/${file}`
+  vendored.add(to)
+  const same = createHash('sha256').update(readFileSync(join(here, to))).digest('hex') === sha
+  rows.push({ here: to, origin: `livegraph:livegraph/viewer/${file}`, tag: LIVEGRAPH.origin, licence: LIVEGRAPH.licence, changed: same ? 'no' : 'yes (see src/vendor/livegraph/CHANGES.md)' })
 }
 
 // adapted files: parse their header (the first lines up to the first blank or code line)
@@ -114,6 +133,9 @@ ${built.map(([h, o]) => line({ here: h, origin: o, tag: `${REPOS.ptmcurve.tag}, 
 
 ## Notes
 
+- livegraph's viewer comes from a zip, not a repository: viewer.js and viewer.css carry no origin header, so that they
+  stay the zip's bytes; this file records the origin, and src/vendor/livegraph holds the licence (LICENSE), the patches
+  (CHANGES.md) and our types (livegraph.d.ts).
 - tfopt-vis v0.3.0 is commit ad20baaa6a244b830512a1838f59b5a20520c6af. No file of kinopt-vis or tfopt-vis is copied: the
   Run page offers their bundles for download and links their demos.
 - DuckDB-WASM (MIT), copied from node_modules/@duckdb/duckdb-wasm into public/wasm/duckdb by scripts/copy-assets.mjs at

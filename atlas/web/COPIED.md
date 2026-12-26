@@ -216,6 +216,8 @@ the About page and the footer of every page.
 | src/vendor/pkv/contracts/phoskintime/1.7/SOURCE.md | phoskintime-vis:contracts/phoskintime/1.7/SOURCE.md | v0.6.0, e6263a3b8163899a9e857c7a75c7bf3b79773404 | BSD-3-Clause, © 2026 BioVisForge | no |
 | src/vendor/pkv/THIRD_PARTY.md | phoskintime-vis:THIRD_PARTY.md | v0.6.0, e6263a3b8163899a9e857c7a75c7bf3b79773404 | BSD-3-Clause, © 2026 BioVisForge | no |
 | src/vendor/pkv/LICENSE | phoskintime-vis:LICENSE | v0.6.0, e6263a3b8163899a9e857c7a75c7bf3b79773404 | BSD-3-Clause, © 2026 BioVisForge | no |
+| src/vendor/livegraph/viewer.js | livegraph:livegraph/viewer/viewer.js | livegraph 1.0.0, zip supplied by the user on 2026-12-25, sha256 c619132138e3a9ade9527c8f3a037753169977d37338a3fe0e2a4ff1897cdd51 | MIT, Copyright (c) 2026 Aditya Mishra | no |
+| src/vendor/livegraph/viewer.css | livegraph:livegraph/viewer/viewer.css | livegraph 1.0.0, zip supplied by the user on 2026-12-25, sha256 c619132138e3a9ade9527c8f3a037753169977d37338a3fe0e2a4ff1897cdd51 | MIT, Copyright (c) 2026 Aditya Mishra | no |
 
 ## Adapted
 
@@ -241,6 +243,9 @@ the About page and the footer of every page.
 
 ## Notes
 
+- livegraph's viewer comes from a zip, not a repository: viewer.js and viewer.css carry no origin header, so that they
+  stay the zip's bytes; this file records the origin, and src/vendor/livegraph holds the licence (LICENSE), the patches
+  (CHANGES.md) and our types (livegraph.d.ts).
 - tfopt-vis v0.3.0 is commit ad20baaa6a244b830512a1838f59b5a20520c6af. No file of kinopt-vis or tfopt-vis is copied: the
   Run page offers their bundles for download and links their demos.
 - DuckDB-WASM (MIT), copied from node_modules/@duckdb/duckdb-wasm into public/wasm/duckdb by scripts/copy-assets.mjs at
