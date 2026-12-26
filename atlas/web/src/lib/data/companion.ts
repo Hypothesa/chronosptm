@@ -1,9 +1,7 @@
 // A companion bundle of a run (.kinopt.zip, .tfopt.zip) or the run's own .pkt.zip, read from the snapshot: the zip is
 // checked against its sha256 in atlas.json (Snapshot.bytes), then its Parquet tables are read as rows. Nothing is
-// computed here.
-import { parquetMetadataAsync, parquetReadObjects } from 'hyparquet'
+// computed here. The Parquet decoder loads with the first table read, not with the page (the main chunk holds this).
 import { BundleZipSource } from '../../vendor/pkv/lib/sources/zip'
-import { compressors } from './parquet'
 import type { Snapshot } from './snapshot'
 
 export class Companion {
@@ -41,6 +39,7 @@ export class Companion {
     let p = this.cache.get(name)
     if (!p) {
       p = (async () => {
+        const [{ parquetMetadataAsync, parquetReadObjects }, { compressors }] = await Promise.all([import('hyparquet'), import('./parquet-decode')])
         const buf = await this.src.read(`tables/${name}.parquet`)
         const file = { byteLength: buf.byteLength, slice: (s: number, e?: number) => buf.slice(s, e) }
         const metadata = await parquetMetadataAsync(file)

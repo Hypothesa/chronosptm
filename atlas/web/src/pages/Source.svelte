@@ -6,7 +6,7 @@
   import SourcePlot from '../lib/plots/SourcePlot.svelte'
   import { Ptmcurve, kernelIndex, profileAt, ellRange } from '../lib/posterior/ptmcurve'
   import { wasmBytes } from '../lib/wasm/load'
-  import { SIMD_PROBE } from '../lib/platform/caps'
+  import { ptmcurveModule } from '../lib/platform/caps'
   import type { AtlasProvenance } from '../vendor/pkv/lib/export/settings'
   // A stored object (ptmcurve's warp, a licence record) as words: `key value, key value`; nothing stored is "not stated".
   const words = (v: unknown): string =>
@@ -41,7 +41,7 @@
       const r = ellRange(d.src.posterior.profile, d.src.posterior.hyper[0])
       k = Math.round((1000 * (Math.log(d.src.posterior.hyper[0]) - r.lo)) / (r.hi - r.lo))
     }
-    const v = WebAssembly.validate(SIMD_PROBE) ? 'simd128' : 'scalar'
+    const v = ptmcurveModule()
     moduleName = `ptmcurve v0.6.0 posterior, ${v}`
     wasmBytes(`ptmcurve/ptmcurve-${v}.wasm`).then(Ptmcurve.create).then((m) => (ptm = m), (e) => (ptmError = (e as Error).message))
   })

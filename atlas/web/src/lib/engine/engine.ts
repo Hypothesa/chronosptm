@@ -13,7 +13,7 @@
 import { createPool, type Pool, type PreparedPoolSimulation, type SimulationTable } from 'sbmlsim-core/pool'
 import type { Atlas } from '../data/atlas'
 import { scenarioKey, toValues, type Scenario } from '../explore/scenario'
-import { SIMD_PROBE } from '../platform/caps'
+import { wasmSimd } from '../platform/caps'
 import { site } from '../state.svelte'
 import { WasmRefused, wasmBytes, wasmManifest, type Fetcher } from '../wasm/load'
 import type { Knobs, ModelHandle, Parity, SimFailure, SimResult, Unavailable } from './types'
@@ -114,7 +114,7 @@ export function useHost(h: EngineHost): void {
  * thrown.
  */
 export async function openModel(runId: string, atlas: Atlas | null = site.atlas): Promise<ModelHandle | Unavailable> {
-  if (!(typeof WebAssembly === 'object' && WebAssembly.validate(SIMD_PROBE)))
+  if (!wasmSimd().simd)
     return unavailable('no-simd', `This browser cannot run the model: ${ENGINE} needs WebAssembly fixed-width SIMD (Chrome 91, Firefox 89, Safari 16.4 or newer)`)
   if (!atlas) throw new Error('openModel: the snapshot is not read yet')
   let of = opened.get(atlas)

@@ -65,9 +65,15 @@ function ask<T>(msg: Record<string, unknown>, fallback: T): Promise<T> {
   })
 }
 
-/** Ask the worker to keep these snapshot files (by sha256) for offline use; resolves with how many it holds. */
-export function precacheData(files: { path: string; sha256: string }[]): Promise<{ held: number; total: number }> {
-  return ask({ type: 'precache-data', files }, { held: 0, total: files.length })
+/** Ask the worker to keep atlas.json, these bytes as the page read them, for offline use (the worker does not hash
+ *  them; the page keeps the data files itself, by sha256: lib/data/opfs.ts). */
+export function keepAtlasJson(body: Uint8Array): Promise<{ held: number; total: number }> {
+  return ask({ type: 'keep-atlas', body }, { held: 0, total: 1 })
+}
+
+/** Ask the worker to keep the wasm variants this page validated (platform/caps.ts validatedVariants), and no other. */
+export function precacheVariants(files: string[]): Promise<{ held: number; total: number }> {
+  return ask({ type: 'precache-variants', files }, { held: 0, total: files.length })
 }
 
 /** Ask the worker to cache the app shell (dist/shell.json); resolves when done. */

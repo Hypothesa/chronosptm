@@ -3,7 +3,7 @@
 // (force_layout) and its entropy production rate σ (sigma_terms, sigma_total). A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed after each call. atlasCore() is the page's one instance: the best module this engine validates (relaxed, simd128,
 // scalar), checked against wasm/manifest.json; relaxed SIMD and then simd128 are each kept only if their results equal
 // the scalar kernels' bit for bit on a self-check (seeded INVENTED rows).
-import { SIMD_PROBE, RELAXED_SIMD_PROBE } from '../platform/caps'
+import { atlasCoreModule } from '../platform/caps'
 import { wasmBytes, WasmRefused } from './load'
 
 export type Isa = 'relaxed' | 'simd128' | 'scalar'
@@ -55,12 +55,11 @@ const check = (rc: number, what: string) => {
   if (rc !== 0) throw new KernelError(`${what}: atlas-core returned ${rc} (${CODES[rc] ?? 'unknown code'})`)
 }
 
-/** The best module this engine validates, in the order relaxed, simd128, scalar (WASM_ABI.md). */
+/** The best module this engine validates, in the order relaxed, simd128, scalar (WASM_ABI.md): the site's one SIMD
+ *  detection (platform/caps.ts). */
 export function bestIsa(): Isa {
   if (typeof WebAssembly !== 'object') throw new Error('no WebAssembly')
-  if (WebAssembly.validate(RELAXED_SIMD_PROBE)) return 'relaxed'
-  if (WebAssembly.validate(SIMD_PROBE)) return 'simd128'
-  return 'scalar'
+  return atlasCoreModule()
 }
 
 export interface CandidateSet {

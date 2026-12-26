@@ -15,6 +15,7 @@ import type { ModelHandle, Parity, SimFailure, SimResult, Unavailable } from '..
 import type { RunEntry } from '../../src/lib/data/types'
 import type { Scenario } from '../../src/lib/explore/scenario'
 import { SNAPSHOT, folderFetcher, haveSnapshot } from './helpers'
+import { detectAgain } from '../../src/lib/platform/caps'
 
 const RUN = 'run-open-1'
 const ENGINE = `runs/${RUN}/engine`
@@ -203,10 +204,12 @@ describe.skipIf(!haveSnapshot)('the engine: a run’s fitted model simulated in 
     }
 
     const validate = vi.spyOn(WebAssembly, 'validate').mockReturnValue(false)
+    detectAgain() // the site's one SIMD detection (platform/caps.ts), made again for a browser without SIMD
     try {
       expect(await openModel(RUN, atlas)).toEqual({ reason: 'no-simd', detail: expect.stringMatching(/^This browser .*SIMD.*\.$/) })
     } finally {
       validate.mockRestore()
+      detectAgain()
     }
 
     // a refused file is not a reason the model is unavailable: the snapshot's refusal is the answer

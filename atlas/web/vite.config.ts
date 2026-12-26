@@ -6,8 +6,10 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { thirdPartyLicences } from './scripts/licenses.ts'
+import { shellManifest } from './scripts/shell.ts'
 
-/** dist/shell.json: the files the service worker keeps for offline use (everything but the snapshot and DuckDB). */
+/** dist/shell.json: the files the service worker keeps for offline use (everything but the snapshot and DuckDB), the
+ *  wasm variants apart: the worker keeps only those the page validated (scripts/shell.ts). */
 function shellList(): Plugin {
   let outDir = ''
   let write = true
@@ -36,7 +38,7 @@ function shellList(): Plugin {
       files.sort()
       const h = createHash('sha256')
       for (const f of files) h.update(f).update(readFileSync(join(dist, f)))
-      writeFileSync(join(dist, 'shell.json'), JSON.stringify({ version: h.digest('hex').slice(0, 16), files: ['./', ...files] }, null, 1))
+      writeFileSync(join(dist, 'shell.json'), JSON.stringify(shellManifest(files, h.digest('hex').slice(0, 16)), null, 1))
     },
   }
 }

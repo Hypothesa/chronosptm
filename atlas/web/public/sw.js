@@ -25,11 +25,15 @@
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *
- * Changed from coi-serviceworker: the worker also keeps the site for offline use.
- *  - app shell: every file listed in ./shell.json (written by the build) is cached on install and on request; a page
- *    navigation is answered from the network when it can be, else from the cache.
- *  - data: a file under ./data/ is cached under its sha256 from atlas.json (key ./__sha256/<hex>), and only after this
- *    worker has checked that sha256 itself; the page checks it again before use. atlas.json is network-first.
+ * Changed from coi-serviceworker: the worker also keeps the site for offline use, and hashes nothing.
+ *  - app shell: the files ./shell.json (written by the build) lists under `files` are cached on install and on
+ *    request; of its `variants` (the instruction-set builds of atlas-core and ptmcurve) only those the page names, the
+ *    ones it validated (precache-variants). A page navigation is answered from the network when it can be, else from
+ *    the cache.
+ *  - data: the page checks each file's sha256 once and keeps it itself, by sha256 (OPFS, or this worker's data cache
+ *    under ./__sha256/<hex> where OPFS cannot be written: src/lib/data/opfs.ts); this worker never writes a data file
+ *    under a sha256. It answers a data request from such a copy when atlas.json lists that sha256 for the path, else
+ *    passes it to the network. atlas.json is network-first, and kept as the page read it (keep-atlas).
  *  - `sw.js?coi=0` keeps the caches but adds no COOP/COEP headers (the "not isolated" mode).
  *  - the worker answers only same-origin GET requests; the site makes no other.
  */
@@ -41,13 +45,6 @@ const DATA = 'atlas-data';
 const scope = new URL(self.registration ? self.registration.scope : './', self.location.href).href;
 const dataBase = new URL('data/', scope).href;
 let manifest = null; // path -> sha256, from the latest atlas.json seen
-
-async function hex(buf) {
-    const d = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
-    let s = '';
-    for (const b of d) s += b.toString(16).padStart(2, '0');
-    return s;
-}
 
 function shaKey(sha) {
     return new URL('__sha256/' + sha, scope).href;
@@ -70,18 +67,29 @@ async function currentManifest() {
     return manifest || new Map();
 }
 
-async function precacheShell() {
+// shell.json: fresh from the network (on install), or the copy kept then (cached = true, for the variants)
+async function shellList(cached) {
     const cache = await caches.open(SHELL);
-    let list;
-    try {
-        const res = await fetch(new URL('shell.json', scope).href, { cache: 'no-cache' });
-        list = await res.json();
-        await cache.put(new URL('shell.json', scope).href, new Response(JSON.stringify(list), { headers: { 'Content-Type': 'application/json' } }));
-    } catch (e) {
-        return { held: 0, total: 0 };
+    const url = new URL('shell.json', scope).href;
+    if (cached) {
+        const hit = await cache.match(url);
+        if (hit) return hit.json();
     }
+    try {
+        const res = await fetch(url, { cache: 'no-cache' });
+        const list = await res.json();
+        await cache.put(url, new Response(JSON.stringify(list), { headers: { 'Content-Type': 'application/json' } }));
+        return list;
+    } catch (e) {
+        const hit = await cache.match(url);
+        return hit ? hit.json() : null;
+    }
+}
+
+async function keepShellFiles(files) {
+    const cache = await caches.open(SHELL);
     let held = 0;
-    for (const f of list.files || []) {
+    for (const f of files) {
         const url = new URL(f, scope).href;
         if (await cache.match(url)) { held++; continue; }
         try {
@@ -89,39 +97,28 @@ async function precacheShell() {
             if (res.ok) { await cache.put(url, res); held++; }
         } catch (e) { /* offline: try again next time */ }
     }
-    return { held, total: (list.files || []).length };
+    return { held, total: files.length };
 }
 
-async function precacheData(files) {
+async function precacheShell() {
+    const list = await shellList();
+    return list ? keepShellFiles(list.files || []) : { held: 0, total: 0 };
+}
+
+// the wasm variants the page validated: only those shell.json lists as variants
+async function precacheVariants(files) {
+    const list = await shellList(true);
+    const known = new Set((list && list.variants) || []);
+    return keepShellFiles((files || []).filter((f) => known.has(f)));
+}
+
+// atlas.json as the page read it (the page hashed it; this worker does not): kept under its URL for offline use
+async function keepAtlas(body) {
     const cache = await caches.open(DATA);
-    let held = 0;
-    for (const f of files) {
-        if (f.path === 'atlas.json') {
-            // atlas.json is kept under its URL (network-first on every load); checked against the sha256 the page read
-            try {
-                const res = await fetch(new URL('atlas.json', dataBase).href, { cache: 'no-cache' });
-                const buf = await res.arrayBuffer();
-                if (res.ok && (await hex(buf)) === f.sha256) {
-                    const keep = new Response(buf, { headers: { 'Content-Type': 'application/json' } });
-                    await cache.put(new URL('atlas.json', dataBase).href, keep.clone());
-                    await readManifest(keep);
-                    held++;
-                }
-            } catch (e) { /* offline */ }
-            continue;
-        }
-        const key = shaKey(f.sha256);
-        if (await cache.match(key)) { held++; continue; }
-        try {
-            const res = await fetch(new URL(f.path, dataBase).href, { cache: 'no-cache' });
-            if (!res.ok) continue;
-            const buf = await res.arrayBuffer();
-            if ((await hex(buf)) !== f.sha256) continue; // never keep a file under a sha256 it does not have
-            await cache.put(key, new Response(buf, { headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' } }));
-            held++;
-        } catch (e) { /* offline */ }
-    }
-    return { held, total: files.length };
+    const keep = new Response(body, { headers: { 'Content-Type': 'application/json' } });
+    await cache.put(new URL('atlas.json', dataBase).href, keep.clone());
+    await readManifest(keep);
+    return { held: 1, total: 1 };
 }
 
 function withHeaders(response) {
@@ -160,17 +157,13 @@ async function dataResponse(request) {
             throw e;
         }
     }
+    // a copy the page stored under the sha256 atlas.json lists for this path (the page verified it); else the network
     const sha = (await currentManifest()).get(path);
     if (sha && !request.headers.has('range')) {
         const hit = await cache.match(shaKey(sha));
         if (hit) return hit;
     }
-    const res = await fetch(request);
-    if (sha && res.ok && res.status === 200 && !request.headers.has('range')) {
-        const buf = await res.clone().arrayBuffer();
-        if ((await hex(buf)) === sha) await cache.put(shaKey(sha), new Response(buf, { headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' } }));
-    }
-    return res;
+    return fetch(request);
 }
 
 async function shellResponse(request) {
@@ -215,9 +208,12 @@ if (typeof window === 'undefined') {
                 });
         } else if (ev.data.type === "coepCredentialless") {
             coepCredentialless = ev.data.value;
-        } else if (ev.data.type === "precache-data") {
+        } else if (ev.data.type === "keep-atlas") {
             const port = ev.ports[0];
-            ev.waitUntil(precacheData(ev.data.files || []).then((r) => port && port.postMessage(r)));
+            ev.waitUntil(keepAtlas(ev.data.body).then((r) => port && port.postMessage(r)));
+        } else if (ev.data.type === "precache-variants") {
+            const port = ev.ports[0];
+            ev.waitUntil(precacheVariants(ev.data.files).then((r) => port && port.postMessage(r)));
         } else if (ev.data.type === "precache-shell") {
             const port = ev.ports[0];
             ev.waitUntil(precacheShell().then((r) => port && port.postMessage(r)));

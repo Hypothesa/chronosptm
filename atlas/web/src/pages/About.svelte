@@ -3,7 +3,6 @@
   import Table, { type Col } from '../lib/ui/Table.svelte'
   import { href } from '../lib/route.svelte'
   import { site } from '../lib/state.svelte'
-  import { precacheData } from '../lib/platform/sw-register'
   let { atlas }: { atlas: Atlas } = $props()
   const a = $derived(atlas.json)
   const srcRows = $derived(Object.entries(a.sources).map(([name, s]) => ({ name, version: (s.version ?? s.api_version ?? null) as string | null, tag: (s.tag ?? null) as string | null, commit: (s.commit ?? null) as string | null, what: (s.what ?? null) as string | null, sha256: (s.sha256 ?? null) as string | null })))
@@ -14,9 +13,9 @@
   const viewers = $derived(Object.entries(a.viewers ?? {}))
   let offline = $state<string | null>(null)
   async function keepAll() {
-    offline = 'Asking the service worker to keep every file…'
-    const r = await precacheData(a.files.map((f) => ({ path: f.path, sha256: f.sha256 })))
-    offline = `${r.held} of ${r.total} files are kept for offline use (each under its sha256, checked by the service worker and again by the page).`
+    offline = 'Reading and checking every file…'
+    const r = await atlas.snap.keep(a.files.map((f) => f.path))
+    offline = `${r.held} of ${r.total} files are kept for offline use (each checked once against its sha256 by the page, and kept under it).`
   }
   const citation = $derived(atlas.snap.has('CITATION.cff') ? atlas.snap.text('CITATION.cff') : Promise.resolve(null))
 </script>

@@ -4,8 +4,8 @@ import './vendor/pkv/app.css'
 import './atlas.css'
 import { fontFaceCss } from './vendor/pkv/lib/export/fonts'
 import { site } from './lib/state.svelte'
-import { capabilities } from './lib/platform/caps'
-import { registerServiceWorker, precacheData } from './lib/platform/sw-register'
+import { capabilities, validatedVariants } from './lib/platform/caps'
+import { registerServiceWorker, keepAtlasJson, precacheVariants } from './lib/platform/sw-register'
 
 // bundled UI/export font, PKV Sans (OFL; src/vendor/pkv/THIRD_PARTY.md): no network
 const style = document.createElement('style')
@@ -15,20 +15,23 @@ document.head.appendChild(style)
 const app = mount(App, { target: document.getElementById('app')! })
 
 capabilities().then((c) => (site.caps = c))
+const controlledAtStart = !!navigator.serviceWorker?.controller
+const loaded = site.load()
 if (import.meta.env.PROD)
   registerServiceWorker().then(async (s) => {
     site.sw = s
     if (!s.registered) return
-    // offline after the first load: once the worker controls this page, it keeps atlas.json and every file this page
-    // read before that (later reads pass through the worker and are kept as they come)
+    // offline after the first load: once the worker controls this page, it keeps the wasm variants this page
+    // validated, and atlas.json as this page read it unless it already saw it on its way in (it controlled the page
+    // from the start). The data files this page reads are kept by the page itself, by sha256 (lib/data/opfs.ts), as
+    // they are verified.
     const keep = () => {
-      const a = site.atlas
-      if (a) void precacheData([{ path: 'atlas.json', sha256: a.snap.atlasSha256 }, ...a.snap.held()])
+      void precacheVariants(validatedVariants())
+      if (!controlledAtStart) void loaded.then(() => site.atlas && keepAtlasJson(site.atlas.snap.atlasBytes))
     }
     await navigator.serviceWorker.ready
     if (navigator.serviceWorker.controller) keep()
     else navigator.serviceWorker.addEventListener('controllerchange', keep, { once: true })
   })
-void site.load()
 
 export default app
