@@ -16,8 +16,9 @@
   import { PAD, type NetProps, type NetStyle, type ScaledCurves, type Tolerance } from './netFrame'
   import NetSbgn from './NetSbgn.svelte'
   import { PANEL } from './panels'
+  import { contentRegion, fit, pan, pathBoxes, STEP, wheelFactor, zoomAt, type View } from './zoom'
 
-  let { open, height, fill, style, changes, graph, fitted, fittedFrom, changed, scaled = null, t, tolerance, evidence, timeUnit, measuredAt, waiting, ontoggle, onstyle, cp = false, oncp = () => {}, changepoints = null, dim, dimWords = null }: {
+  let { open, height, fill, style, changes, graph, fitted, fittedFrom, changed, scaled = null, t, tolerance, evidence, timeUnit, measuredAt, waiting, ontoggle, onstyle, cp = false, oncp = () => {}, changepoints = null, dim, dimWords = null, onpick = undefined }: {
     open: boolean
     /** the open band's height in px, its bar included (ignored when `fill`) */
     height: number
@@ -51,6 +52,8 @@
     dim?: ReadonlySet<string>
     /** what the dimming means, for the legend */
     dimWords?: string | null
+    /** a node picked in the drawing (a click, or Enter on it): the curves show it */
+    onpick?: (nodeKeys: readonly string[]) => void
   } = $props()
 
   let bodyW = $state(0)
@@ -64,6 +67,83 @@
   /** the page's scale in the legend's words: where a curve is a fold change, it is on this */
   const scaleName = $derived(scaled?.name ?? '')
   const count = $derived(changes === 0 ? 'no change' : `${changes} change${changes === 1 ? '' : 's'}`)
+
+  // ---------------------------------------------------------------- the view: fitted and centred, zoom and pan (zoom.ts)
+  /** what is fitted: Cascade its whole drawing (with its row of lane titles), SBGN its glyphs */
+  const region = $derived(layout ? contentRegion([...layout.nodes.values(), ...layout.edges.flatMap((e) => pathBoxes(e.d))], { x: 0, y: 0, w: layout.width + 2 * PAD, h: layout.height + 2 * PAD + (style === 'cascade' ? LANE_ROW : 0) }, PAD, style === 'cascade') : null)
+  /** the visitor's own view; null: fitted (on load, a resize, another style or layout, and the fit button) */
+  let own = $state<View | null>(null)
+  const fitted0 = $derived(region ? fit(region, bodyW, bodyH) : { k: 1, x: 0, y: 0 })
+  const view = $derived(own ?? fitted0)
+  // another style or another graph: fitted again
+  $effect(() => {
+    void style
+    void graph
+    own = null
+  })
+  let body: HTMLDivElement | undefined = $state()
+  const at = (e: { clientX: number; clientY: number }) => {
+    const r = body!.getBoundingClientRect()
+    return [e.clientX - r.left, e.clientY - r.top] as const
+  }
+  function onwheel(e: WheelEvent) {
+    if (!layout) return
+    e.preventDefault()
+    const [px, py] = at(e)
+    own = zoomAt(view, wheelFactor(e.deltaY, e.deltaMode), px, py)
+  }
+  const step = (f: number) => (own = zoomAt(view, f, bodyW / 2, bodyH / 2))
+  /** the pointers down on the body: one drags (past 3 px, so a click on a node stays a click), two pinch */
+  const down = new Map<number, { x: number; y: number }>()
+  let dragged = false
+  let pinch: { d: number; v: View; cx: number; cy: number } | null = null
+  function onpointerdown(e: PointerEvent) {
+    if (e.button !== 0 || (e.target as Element).closest('button, a, input')) return
+    down.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    dragged = false
+    if (down.size === 2) {
+      const [a, b] = [...down.values()]
+      const [cx, cy] = at({ clientX: (a.x + b.x) / 2, clientY: (a.y + b.y) / 2 })
+      pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), v: view, cx, cy }
+    }
+  }
+  function onpointermove(e: PointerEvent) {
+    const last = down.get(e.pointerId)
+    if (!last) return
+    if (pinch && down.size === 2) {
+      down.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      const [a, b] = [...down.values()]
+      own = zoomAt(pinch.v, Math.hypot(a.x - b.x, a.y - b.y) / (pinch.d || 1), pinch.cx, pinch.cy)
+      return
+    }
+    const dx = e.clientX - last.x, dy = e.clientY - last.y
+    if (!dragged && Math.hypot(dx, dy) < 3) return
+    if (!dragged) {
+      dragged = true
+      body?.setPointerCapture(e.pointerId)
+    }
+    down.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    own = pan(view, dx, dy)
+  }
+  function onpointerup(e: PointerEvent) {
+    down.delete(e.pointerId)
+    if (down.size < 2) pinch = null
+  }
+  /** a drag is not a click: the click that ends one picks nothing */
+  function onclickcapture(e: MouseEvent) {
+    if (!dragged) return
+    e.stopPropagation()
+    e.preventDefault()
+    dragged = false
+  }
+  function onkey(e: KeyboardEvent) {
+    if ((e.target as Element).closest('input, textarea, select')) return
+    if (e.key === '+' || e.key === '=') step(STEP)
+    else if (e.key === '-' || e.key === '_') step(1 / STEP)
+    else if (e.key === '0') own = null
+    else return
+    e.preventDefault()
+  }
 </script>
 
 <section class="band" class:open class:fill={open && fill} style:height={open && !fill ? `${height}px` : undefined} style:--bar="{PANEL.bar}px" data-testid="net-band" id="explore-band" aria-label="Network">
@@ -104,13 +184,23 @@
     {/if}
   </div>
   {#if open}
-    <div class="body" data-testid="net-scroll" data-scroll-panel bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
+    <!-- the drawing, fitted and centred; wheel or pinch zooms, a drag pans, + − 0 on the keyboard; the buttons at its foot -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div class="body" data-testid="net-scroll" role="region" aria-label="Network drawing: wheel or pinch to zoom, drag to pan, + − 0 on the keyboard" tabindex="0" bind:this={body} bind:clientWidth={bodyW} bind:clientHeight={bodyH}
+      {onwheel} {onpointerdown} {onpointermove} {onpointerup} onpointercancel={onpointerup} onclickcapture={onclickcapture} onkeydown={onkey}>
       {#if layout && graph && fitted}
-        {#if style === 'cascade'}
-          <NetCascade {graph} {layout} {fitted} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {dim} changepoints={cp ? (changepoints ?? undefined) : undefined} />
-        {:else}
-          <NetSbgn {graph} {layout} {fitted} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {dim} />
-        {/if}
+        <div class="zoomer" data-testid="net-zoomer" data-k={view.k.toFixed(3)} style:transform="translate({view.x}px, {view.y}px) scale({view.k})">
+          {#if style === 'cascade'}
+            <NetCascade {graph} {layout} {fitted} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {dim} zoom={view.k} {onpick} changepoints={cp ? (changepoints ?? undefined) : undefined} />
+          {:else}
+            <NetSbgn {graph} {layout} {fitted} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {dim} zoom={view.k} {onpick} />
+          {/if}
+        </div>
+        <span class="zoom" role="group" aria-label="Zoom the network">
+          <button type="button" class="ghost" aria-label="Zoom in" title="Zoom in (+)" data-testid="net-zoom-in" onclick={() => step(STEP)}>+</button>
+          <button type="button" class="ghost" aria-label="Zoom out" title="Zoom out (−)" data-testid="net-zoom-out" onclick={() => step(1 / STEP)}>−</button>
+          <button type="button" class="ghost" aria-label="Fit the network to the band" title="Fit (0)" aria-pressed={own === null} data-testid="net-zoom-fit" onclick={() => (own = null)}>⤢</button>
+        </span>
       {:else}
         <p class="wait muted" role="status">{waiting}</p>
       {/if}
@@ -144,6 +234,12 @@
   .l-head { stroke: var(--atlas-accent); stroke-width: 1.2; }
   .up { color: var(--atlas-up); }
   .down { color: var(--atlas-down); }
-  .body { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; background: var(--atlas-net-bg); }
+  .body { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--atlas-net-bg); touch-action: none; cursor: grab; }
+  .body:active { cursor: grabbing; }
+  .zoomer { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+  .zoom { position: absolute; right: 8px; bottom: 8px; display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--atlas-surface); border: 1px solid var(--atlas-border); }
+  .zoom > button { min-width: 26px; padding: 2px 6px; font-size: 0.95rem; line-height: 1; }
+  .zoom > button[aria-pressed] { background: transparent; color: var(--atlas-ink-2); }
+  .zoom > button[aria-pressed='true'] { color: var(--atlas-accent); }
   .wait { margin: 12px; }
 </style>

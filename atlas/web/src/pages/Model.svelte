@@ -252,7 +252,17 @@
   const view = $derived<CurveView>(s.view)
   const derivedOn = $derived(s.derived)
   let ptm = $state.raw<{ rows: CurveRow[]; sources: DerivedSource[] } | null>(null)
-  const nodes = $derived(graph && !zen ? cardNodes(view, chosen.entity, chosen.focus, graph, fitted, changed, tolerance) : [])
+  /** what the network's pick shows in the curves (a node, or an edge's two ends), over the view until it is cleared;
+   *  this page's alone (not in the link): clearing it gives back the cards there were */
+  let picked = $state.raw<readonly string[] | null>(null)
+  const pickedNodes = $derived(graph && picked ? picked.map((k) => graph!.nodes.find((n) => n.key === k)).filter((n): n is NonNullable<typeof n> => !!n) : null)
+  const pickedWords = $derived(pickedNodes?.length ? pickedNodes.map((n) => n.label ?? n.id).join(' → ') : null)
+  /** a second pick of the same thing clears it */
+  function pick(keys: readonly string[]) {
+    picked = picked && picked.length === keys.length && picked.every((k, i) => k === keys[i]) ? null : keys
+    if (picked && s.plots !== 'open') setState({ plots: 'open' })
+  }
+  const nodes = $derived(graph && !zen ? (pickedNodes?.length ? pickedNodes : cardNodes(view, chosen.entity, chosen.focus, graph, fitted, changed, tolerance)) : [])
   // the derived (ptmcurve) rows of the cards' entities, read when the chip is on
   $effect(() => {
     if (!derivedOn || !graph || !knobs || !atlas.snap.has(P.curves)) {
@@ -589,14 +599,14 @@
         open={s.net === 'open'} height={bandShown} fill={s.plots === 'closed'} style={s.style} {changes}
         {graph} {fitted} {fittedFrom} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {waiting}
         ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })} {cp} oncp={(on) => setState({ cp: on })} changepoints={marks}
-        dim={simDim} dimWords={simDimWords}
+        dim={simDim} dimWords={simDimWords} onpick={pick}
       />
       {#if s.net === 'open' && s.plots === 'open'}
         <Splitter orientation="horizontal" bind:value={() => bandShown, (v) => (band = v)} min={limits.min} max={limits.max} initial={DEFAULT_SIZES.bandHeight} label="Network band height" testid="split-band" controls="explore-band" oncommit={keepSizes} />
       {/if}
       <Curves
-        open={s.plots === 'open'} ontoggle={() => togglePanel('plots')} {entities} entity={chosen.entity} onentity={(entity) => setState({ entity })}
-        {view} onview={(v) => setState({ view: v })} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => setState({ derived: on })} {phase}
+        open={s.plots === 'open'} ontoggle={() => togglePanel('plots')} {entities} entity={chosen.entity} onentity={(entity) => { picked = null; setState({ entity }) }}
+        {view} onview={(v) => { picked = null; setState({ view: v }) }} picked={pickedWords} onunpick={() => (picked = null)} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => setState({ derived: on })} {phase}
         chips={chipOf} drawn={changed ? changedKey : ''} {cp} oncp={(on) => setState({ cp: on })} {marks} {delta} {cpWhy} {similar}
         logUnit={s.lx ? logUnit : null} logy={s.ly && scale === 'fc'}
       />

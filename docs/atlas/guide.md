@@ -63,7 +63,10 @@ offers no knobs.
   floor (below its tolerance the solver returns noise, down to 1e-47 or a little below 0); each card counts both. The
   simulation's output grid has points evenly spaced on log time as well, so log x has early times.
 - **Network.** A band above the curves, closed to one bar until you open it, drawn as **Cascade** (lanes: Kinases,
-  Sites, TF activity, mRNA, Protein) or **SBGN**. A changed node is marked ▲ or ▼. A node's hover card gives its
+  Sites, TF activity, mRNA, Protein) or **SBGN**. Either is fitted to the band and centred, on opening and on a resize; the wheel or a
+  pinch zooms, a drag pans, and **+**, **−** and **⤢** (fit) sit at its foot (+, − and 0 on the keyboard). A click on a
+  node shows its curves in the cards, a click on an edge its two ends; the cards' **×** (or a second click) gives back
+  the cards there were. A changed node is marked ▲ or ▼. A node's hover card gives its
   values as fitted and with your change, and the measured values nearest in time on the cards' scale, each with its
   replicate (and condition) and its time ("not drawn" with the card's reason where the card draws none); an edge's
   gives its weight and the evidence rows of the snapshot's networks, with source, licence and reference. A hover card

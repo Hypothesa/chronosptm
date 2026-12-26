@@ -5,6 +5,7 @@
   // and version, reference and licence, as stored. A field the row leaves empty says so; nothing is filled in. The card
   // is no taller than the band has room for (netFrame.ts cardStyle): it shows the rows that fit whole and ends with
   // "N more" for the rest (rowsThatFit), measured once the rows are laid out, never cut without a word.
+  import { portal } from '../ui/portal'
   import type { Edge as NetEdge } from '../data/types'
   import { fmtNum } from '../plots/segments'
   import type { Edge, Node } from './graph'
@@ -58,7 +59,7 @@
   const visible = $derived(found ? found.slice(0, shown ?? found.length) : [])
 </script>
 
-<div class="net-card" role="tooltip" {id} style={place} data-testid="net-edge-card" bind:this={card}>
+<div class="net-card" use:portal role="tooltip" {id} style={place} data-testid="net-edge-card" bind:this={card}>
   <h5>{name(from, edge.from)} → {name(to, edge.to)} <span class="kind">{KIND[edge.kind]}</span></h5>
   <table>
     <tbody>

@@ -81,9 +81,10 @@
     {#if view.nodeHover}
       <NetNodeCard card={view.nodeHover.card} place={view.nodeHover.place} id={view.cardId} />
     {/if}
-    {#if view.edgeHover}
-      <NetEdgeCard edge={view.edgeHover.edge} from={view.edgeHover.from} to={view.edgeHover.to} rows={view.edgeHover.rows} place={view.edgeHover.place} />
-    {/if}
+    <!-- the hover held as it was (each, not if): a card being taken away never reads a hover that is gone -->
+    {#each view.edgeHover ? [view.edgeHover] : [] as h (h.edge)}
+      <NetEdgeCard edge={h.edge} from={h.from} to={h.to} rows={h.rows} place={h.place} />
+    {/each}
   </div>
 </div>
 

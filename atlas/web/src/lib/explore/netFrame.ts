@@ -82,7 +82,10 @@ export interface NetProps {
    *  converts it */
   measuredAt?: (nodeKey: string, t: number) => MeasuredAt | null
   onhover?: (h: NetHover) => void
-  onpick?: (nodeKey: string) => void
+  /** a node picked (its key), or an edge (its two ends): the curves show them */
+  onpick?: (nodeKeys: readonly string[]) => void
+  /** the band's zoom (zoom.ts): the drawing is shown at this scale, so its cards and the pointer are placed by it */
+  zoom?: number
 }
 
 export interface FrameOptions {

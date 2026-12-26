@@ -36,7 +36,8 @@ export class NetView {
   #place(a: Area): string {
     const r = this.stage?.getBoundingClientRect()
     const doc = typeof document === 'undefined' ? null : document.documentElement
-    return cardStyle({ ...a, x: a.x + (r?.left ?? 0), y: a.y + (r?.top ?? 0) }, doc?.clientWidth ?? this.W, doc?.clientHeight ?? this.H)
+    const k = this.props.zoom ?? 1
+    return cardStyle({ x: a.x * k + (r?.left ?? 0), y: a.y * k + (r?.top ?? 0), w: a.w * k, h: a.h * k }, doc?.clientWidth ?? this.W, doc?.clientHeight ?? this.H)
   }
 
   /** the renderer's props, as they are now */
@@ -97,12 +98,20 @@ export class NetView {
     const at = (e.target as Element).getAttribute('data-edge')
     if (at === null || !this.stage || this.hoveredEdge === +at) return
     const r = this.stage.getBoundingClientRect()
-    this.hover = { edge: +at, x: e.clientX - r.left, y: e.clientY - r.top }
+    const k = this.props.zoom ?? 1
+    this.hover = { edge: +at, x: (e.clientX - r.left) / k, y: (e.clientY - r.top) / k }
     const edge = this.edges[+at]?.edge
     if (edge) this.props.onhover?.({ edge })
   }
 
-  pick = (key: string) => this.props.onpick?.(key)
+  pick = (key: string) => this.props.onpick?.([key])
+
+  /** a click on an edge: its two ends */
+  edgeClick = (e: MouseEvent) => {
+    const at = (e.target as Element).getAttribute('data-edge')
+    const edge = at === null ? undefined : this.edges[+at]?.edge
+    if (edge) this.props.onpick?.([edge.from, edge.to])
+  }
 
   pickKey = (e: KeyboardEvent, key: string) => {
     if (e.key !== 'Enter' && e.key !== ' ') return

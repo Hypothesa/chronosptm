@@ -17,7 +17,7 @@
   import type { MatchSource } from './url'
   import type { SimPool } from './url'
 
-  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase: _phase, chips = null, drawn = '', cp = false, oncp = () => {}, marks = null, delta = false, cpWhy = null, similar = null, logUnit = null, logy = false }: {
+  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase: _phase, chips = null, drawn = '', cp = false, oncp = () => {}, marks = null, delta = false, cpWhy = null, similar = null, logUnit = null, logy = false, picked = null, onunpick = () => {} }: {
     open: boolean
     ontoggle: () => void
     entities: ModelEntity[]
@@ -25,6 +25,9 @@
     onentity: (key: string) => void
     view: CurveView
     onview: (v: CurveView) => void
+    /** what the network's pick shows, in words (a node, or an edge's ends); null: the view's cards */
+    picked?: string | null
+    onunpick?: () => void
     cards: CardCurves[]
     /** why there is no card */
     empty: string
@@ -175,9 +178,13 @@
         {#if similar}<SimilarControls sim={similar.sim} onsim={similar.onsim} />{/if}
         <label class="cp-toggle"><input type="checkbox" checked={cp} onchange={(e) => oncp(e.currentTarget.checked)} data-testid="cp-toggle" /> Show where the dynamics change</label>
       </span>
+      {#if picked}
+        <span class="picked" data-testid="picked" role="status">from the network: <b>{picked}</b>
+          <button type="button" class="ghost" aria-label="Clear the network's pick: back to the cards there were" title="Clear (Escape)" data-testid="unpick" onclick={onunpick}>×</button></span>
+      {/if}
       <span class="seg views" role="group" aria-label="Cards">
         {#each [['chosen', 'Chosen'], ['changed', 'Changed'], ['all', 'All']] as const as [v, label] (v)}
-          <button type="button" aria-pressed={view === v} onclick={() => onview(v)}>{label}</button>
+          <button type="button" aria-pressed={!picked && view === v} onclick={() => onview(v)}>{label}</button>
         {/each}
       </span>
     </div>
@@ -245,4 +252,7 @@
      take what the panel has left and cut a taller card off under the next */
   .cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 10px 12px 12px; align-content: start; }
   .cards .empty { grid-column: 1 / -1; }
+  .picked { display: inline-flex; align-items: center; gap: 4px; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); border: 1px solid var(--atlas-accent); border-radius: 999px; padding: 0 2px 0 8px; }
+  .picked b { color: var(--atlas-accent); }
+  .picked button { padding: 0 6px; line-height: 1.2; }
 </style>

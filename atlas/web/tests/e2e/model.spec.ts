@@ -2253,3 +2253,98 @@ test.describe('similar curves, top k', () => {
     await expect(page.getByTestId('sim-why')).toHaveCount(0)
   })
 })
+
+// The network band's view (zoom.ts): fitted and centred in Cascade and SBGN, zoomed by its buttons, the wheel and the
+// keyboard, panned by a drag; fit gives the fitted view back. A pick (a node, an edge's two ends) shows its curves;
+// the × gives back the cards there were.
+test.describe('the network band: fit, zoom, pan and pick', () => {
+  /** the drawing's box and the band body's box, in the window */
+  const boxes = (page: Page, style: string) => page.evaluate((s) => {
+    const body = document.querySelector('[data-testid=net-scroll]')!.getBoundingClientRect()
+    const nodes = [...document.querySelectorAll(`[data-testid=net-${s}] g.net-node`)].map((n) => n.getBoundingClientRect())
+    const x0 = Math.min(...nodes.map((r) => r.left)), x1 = Math.max(...nodes.map((r) => r.right))
+    const y0 = Math.min(...nodes.map((r) => r.top)), y1 = Math.max(...nodes.map((r) => r.bottom))
+    return { body: { l: body.left, r: body.right, t: body.top, b: body.bottom }, nodes: { l: x0, r: x1, t: y0, b: y1 } }
+  }, style)
+
+  for (const style of ['cascade', 'sbgn'] as const)
+    test(`${style}: every node inside the band and the drawing centred, on load and after a resize`, async ({ page, go }) => {
+      await go(`${MODEL}?net=open&style=${style}`)
+      await answered(page)
+      for (const size of [{ width: 1440, height: 900 }, { width: 1100, height: 760 }]) {
+        await page.setViewportSize(size)
+        await expect(page.getByTestId('net-zoom-fit')).toHaveAttribute('aria-pressed', 'true')
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+        const { body, nodes } = await boxes(page, style)
+        expect(nodes.l, `${style} ${size.width}`).toBeGreaterThanOrEqual(body.l - 1)
+        expect(nodes.r).toBeLessThanOrEqual(body.r + 1)
+        expect(nodes.t).toBeGreaterThanOrEqual(body.t - 1)
+        expect(nodes.b).toBeLessThanOrEqual(body.b + 1)
+        if (style === 'sbgn') {
+          // centred: the glyphs' margins left and right (and top and bottom) within a few px of each other
+          expect(Math.abs((nodes.l - body.l) - (body.r - nodes.r))).toBeLessThan(40)
+          expect(Math.abs((nodes.t - body.t) - (body.b - nodes.b))).toBeLessThan(40)
+        }
+      }
+    })
+
+  test('the buttons, the wheel and the keyboard zoom; a drag pans and picks nothing; fit gives the fitted view back', async ({ page, go }) => {
+    await go(`${MODEL}?net=open&style=sbgn`)
+    await answered(page)
+    const zoomer = page.getByTestId('net-zoomer')
+    const k = async () => Number(await zoomer.getAttribute('data-k'))
+    const k0 = await k()
+    await page.getByTestId('net-zoom-in').click()
+    expect(await k()).toBeCloseTo(k0 * 1.25, 2)
+    await expect(page.getByTestId('net-zoom-fit')).toHaveAttribute('aria-pressed', 'false')
+    await page.getByTestId('net-zoom-out').click()
+    await page.getByTestId('net-zoom-out').click()
+    expect(await k()).toBeCloseTo(k0 / 1.25, 2)
+    const body = (await page.getByTestId('net-scroll').boundingBox())!
+    await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2)
+    await page.mouse.wheel(0, -300)
+    await expect.poll(k).toBeGreaterThan(k0 / 1.25)
+    await page.getByTestId('net-scroll').focus()
+    const before = await k()
+    await page.keyboard.press('+')
+    expect(await k()).toBeCloseTo(before * 1.25, 2)
+    // a drag from empty ground: the drawing moves with it, no node is picked
+    const t0 = await zoomer.evaluate((e) => getComputedStyle(e).transform)
+    await page.mouse.move(body.x + 12, body.y + body.height - 12)
+    await page.mouse.down()
+    await page.mouse.move(body.x + 112, body.y + body.height - 52, { steps: 5 })
+    await page.mouse.up()
+    expect(await zoomer.evaluate((e) => getComputedStyle(e).transform)).not.toBe(t0)
+    await expect(page.getByTestId('picked')).toHaveCount(0)
+    await page.keyboard.press('0')
+    await expect(page.getByTestId('net-zoom-fit')).toHaveAttribute('aria-pressed', 'true')
+    expect(await k()).toBeCloseTo(k0, 3)
+  })
+
+  test('a node picked shows its curves, an edge its two ends; × gives back the cards there were', async ({ page, go }) => {
+    await go(`${MODEL}?net=open`)
+    await answered(page)
+    const titles = () => page.getByTestId('card').locator('h3').allTextContents()
+    const before = await titles()
+    expect(before).toEqual(['S5 phospho', 'T9 phospho', 'mRNA', 'Protein'])
+    await page.locator('[data-testid=net-cascade] g.net-node[aria-label="K10001, kinase"]').click()
+    await expect(page.getByTestId('picked')).toContainText('from the network: K10001')
+    await expect.poll(titles).toEqual(['Kinase activity'])
+    // the view's buttons say none of them is shown
+    await expect(page.getByTestId('curves').getByRole('button', { name: 'Chosen', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    // the same node again: cleared
+    await page.locator('[data-testid=net-cascade] g.net-node[aria-label="K10001, kinase"]').click()
+    await expect(page.getByTestId('picked')).toHaveCount(0)
+    await expect.poll(titles).toEqual(before)
+    // an edge: its two ends, source first
+    const hit = page.locator('[data-testid=net-cascade] path.net-hit').first()
+    await hit.click({ force: true })
+    await expect(page.getByTestId('picked')).toContainText('→')
+    await expect.poll(async () => (await titles()).length).toBe(2)
+    await page.getByTestId('unpick').click()
+    await expect(page.getByTestId('picked')).toHaveCount(0)
+    await expect.poll(titles).toEqual(before)
+    // the pick is this page's: the link does not keep it
+    expect(page.url()).not.toContain('K10001')
+  })
+})
