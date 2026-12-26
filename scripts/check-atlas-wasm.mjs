@@ -7,7 +7,10 @@
 //   modules also with atlas_set_isa(0) (forced scalar): resample, distances, Frechet, top-k, on valid curves and
 //   on invalid values (NaN, infinities, huge values, reversed ranges);
 // - the same 200 series give identical change points (out and counts) in all of these, with both penalties;
-// - the error codes of invalid arguments, and that a refused change-point call writes nothing.
+// - the same seeded series (lengths 0 to 1000, NaN on either side, padding, infinities, huge values) give
+//   bit-identical residual sums of squares and counts (atlas_rss_batch) in all of these, equal to a JavaScript
+//   reading of the canonical order (four accumulators by point index mod 4, (a0 + a1) + (a2 + a3), then the tail);
+// - the error codes of invalid arguments, and that a refused change-point or rss call writes nothing.
 //
 // usage: node scripts/check-atlas-wasm.mjs DIR [--bench]
 // Exit status 1 on any difference.
@@ -22,7 +25,7 @@ const VARIANTS = { scalar: 0, simd128: 3, relaxed: 4 };
 const EXPORTS = [
   "memory", "atlas_abi_version", "atlas_alloc_f32", "atlas_free_f32", "atlas_alloc_u32", "atlas_free_u32",
   "atlas_isa", "atlas_set_isa", "atlas_resample", "atlas_distances", "atlas_frechet", "atlas_top_k",
-  "atlas_alloc_f64", "atlas_free_f64", "atlas_cp_detect_batch",
+  "atlas_alloc_f64", "atlas_free_f64", "atlas_cp_detect_batch", "atlas_rss_batch",
 ];
 
 let failures = 0;
@@ -71,7 +74,7 @@ for (const [name, code] of Object.entries(VARIANTS)) {
   const names = WebAssembly.Module.exports(mod).map((e) => e.name).sort();
   if (JSON.stringify(names) !== JSON.stringify([...EXPORTS].sort())) fail(`${name}: exports ${names}`);
   const x = new WebAssembly.Instance(mod, {}).exports;
-  if (x.atlas_abi_version() !== 2) fail(`${name}: abi ${x.atlas_abi_version()}`);
+  if (x.atlas_abi_version() !== 3) fail(`${name}: abi ${x.atlas_abi_version()}`);
   if (x.atlas_isa() !== code) fail(`${name}: atlas_isa() = ${x.atlas_isa()}, expected ${code}`);
   for (const other of [1, 2, 3, 4, 5, 99]) {
     const has = other === code || (other === 3 && code === 4);
@@ -355,6 +358,98 @@ const cpErrs = same("change point error codes", runs((x) => {
     x.atlas_cp_detect_batch(0, 1, 6, 0, 0.1, 0, 0)];
 }));
 if (JSON.stringify(cpErrs) !== JSON.stringify([-10, -11, -11, -11, -8, -9])) fail(`change point error codes ${cpErrs}`);
+
+// ---------------------------------------------------------------- distance to measured (rss)
+// what a call did not write shows as UNTOUCHED (counts) or as the bits of UNTOUCHED_F64 (sums)
+const UNTOUCHED_F64 = new Float64Array(new BigUint64Array([0xdeadbeefdeadbeefn]).buffer)[0];
+
+function rss(x, m, s, nSeries, nPoints) {
+  const cells = nSeries * nPoints;
+  const [pm, ps] = [x.atlas_alloc_f64(cells), x.atlas_alloc_f64(cells)];
+  const [pr, pn] = [x.atlas_alloc_f64(nSeries), putU32(x, new Array(nSeries).fill(UNTOUCHED))];
+  new Float64Array(x.memory.buffer, pm, cells).set(m);
+  new Float64Array(x.memory.buffer, ps, cells).set(s);
+  new Float64Array(x.memory.buffer, pr, nSeries).fill(UNTOUCHED_F64);
+  const rc = x.atlas_rss_batch(pm, ps, nSeries, nPoints, pr, pn);
+  const sums = Array.from(new BigUint64Array(x.memory.buffer, pr, nSeries), (b) => b.toString(16));
+  const n = bits(x, pn, nSeries);
+  x.atlas_free_f64(pm, cells);
+  x.atlas_free_f64(ps, cells);
+  x.atlas_free_f64(pr, nSeries);
+  x.atlas_free_u32(pn, nSeries);
+  return { rc, sums, n };
+}
+
+// the canonical order in JavaScript doubles (IEEE float64, no fused multiply-add); a NaN sum as 0x7ff8000000000000
+function rssReference(m, s) {
+  const n = m.length;
+  const full = n - (n % 4);
+  const a = [0, 0, 0, 0];
+  let count = 0;
+  for (let j = 0; j < full; j++) {
+    if (Number.isNaN(m[j]) || Number.isNaN(s[j])) continue;
+    const d = m[j] - s[j];
+    a[j % 4] = a[j % 4] + d * d;
+    count++;
+  }
+  let total = a[0] + a[1] + (a[2] + a[3]);
+  for (let j = full; j < n; j++) {
+    if (Number.isNaN(m[j]) || Number.isNaN(s[j])) continue;
+    const d = m[j] - s[j];
+    total = total + d * d;
+    count++;
+  }
+  const bitsOf = (v) => new BigUint64Array(new Float64Array([Number.isNaN(v) ? NaN : v]).buffer)[0].toString(16);
+  return { sum: bitsOf(total), count };
+}
+
+const rssRng = new Rng(0x7255_d157);
+const RSS_SPECIALS = [Infinity, -Infinity, 1.7976931348623157e308, 1e200, 2.2250738585072014e-308, 5e-324, -0, 0, NaN];
+function rssValue(rng) {
+  return [() => rng.pick([0, -0]), () => Math.round(rng.unit() * 8 - 4), () => rng.unit() * 1e-6,
+    () => rng.unit() * 1e6 - 5e5, () => rng.unit() * 6 - 3][rng.below(5)]();
+}
+const rssLengths = [...Array.from({ length: 41 }, (_, i) => i), 63, 64, 65, 127, 255, 256, 257, 511, 999, 1000];
+let rssCounted = 0;
+let rssLeftOut = 0;
+for (const [c, nPoints] of rssLengths.entries()) {
+  const nSeries = 1 + (nPoints % 5);
+  const cells = nSeries * nPoints;
+  const specials = c % 3 === 2;
+  const m = Array.from({ length: cells }, () => rssValue(rssRng));
+  const s = m.map((v) => v + rssValue(rssRng) * 0.1);
+  for (let i = 0; i < cells; i++) {
+    const w = rssRng.below(14);
+    if (w === 0) m[i] = NaN;
+    if (w === 1) s[i] = NaN;
+    if (w === 2) [m[i], s[i]] = [NaN, NaN];
+    if (specials && rssRng.below(4) === 0) m[i] = rssRng.pick(RSS_SPECIALS);
+    if (specials && rssRng.below(4) === 0) s[i] = rssRng.pick(RSS_SPECIALS);
+  }
+  // the last series is shorter: padded with NaN
+  if (nSeries > 1) for (let i = cells - rssRng.below(nPoints + 1); i < cells; i++) [m[i], s[i]] = [NaN, NaN];
+  const got = same(`rss ${nPoints} points`, runs((x) => rss(x, m, s, nSeries, nPoints)));
+  if (got.rc !== 0) fail(`rss ${nPoints} points: rc ${got.rc}`);
+  for (let i = 0; i < nSeries; i++) {
+    const want = rssReference(m.slice(i * nPoints, (i + 1) * nPoints), s.slice(i * nPoints, (i + 1) * nPoints));
+    if (got.sums[i] !== want.sum || got.n[i] !== want.count) {
+      fail(`rss ${nPoints} points, series ${i}: ${got.sums[i]} ${got.n[i]}, the canonical order gives ${want.sum} ${want.count}`);
+    }
+    rssCounted += want.count;
+    rssLeftOut += nPoints - want.count;
+  }
+}
+// a comparison that says something: many points of each kind
+if (!(rssLeftOut > 500 && rssCounted > rssLeftOut)) fail(`rss: ${rssCounted} counted, ${rssLeftOut} left out`);
+
+const rssErrs = same("rss error codes", runs((x) => {
+  // 2^16 series of 2^16 points do not fit the address space; null pointers for a batch that is not empty
+  const refused = [x.atlas_rss_batch(0, 0, 65536, 65536, 0, 0), x.atlas_rss_batch(0, 0, 1, 6, 0, 0)];
+  // series of no points: a sum of +0.0 and a count of 0 each
+  const empty = rss(x, [], [], 3, 0);
+  return [...refused, empty.rc, ...empty.sums, ...empty.n];
+}));
+if (JSON.stringify(rssErrs) !== JSON.stringify([8, 9, 0, "0", "0", "0", 0, 0, 0])) fail(`rss error codes ${rssErrs}`);
 
 // ---------------------------------------------------------------- optional timing
 if (bench) {

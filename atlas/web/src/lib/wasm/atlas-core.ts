@@ -1,5 +1,5 @@
-// atlas-core's WebAssembly kernels (crates/atlas-core/WASM_ABI.md, ABI version 2): resample, distances, Fréchet with
-// time, top-k, change points. A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed
+// atlas-core's WebAssembly kernels (crates/atlas-core/WASM_ABI.md, ABI version 3): resample, distances, Fréchet with
+// time, top-k, change points, and the distance to the measured data (rss_batch). A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed
 // after each call. atlasCore() is the page's one instance: the best module this engine validates (relaxed, simd128,
 // scalar), checked against wasm/manifest.json; relaxed SIMD and then simd128 are each kept only if their results equal
 // the scalar kernels' bit for bit on a self-check (seeded INVENTED rows).
@@ -25,6 +25,7 @@ interface Exports {
   atlas_frechet(r: number, q: number, q0: number, q1: number, qn: number, n: number, rows: number, t0: number, t1: number, noise: number, s: number, mo: number, scaled: number, ts: number, out: number): number
   atlas_top_k(n: number, d: number, k: number, ex: number, nex: number, outRows: number, outDist: number): number
   atlas_cp_detect_batch(ys: number, nSeries: number, n: number, pen: number, floor: number, out: number, counts: number): number
+  atlas_rss_batch(measured: number, simulated: number, nSeries: number, nPoints: number, outRss: number, outN: number): number
 }
 
 const CODES: Record<number, string> = {
@@ -35,12 +36,12 @@ const CODES: Record<number, string> = {
   5: 'the knot times are not finite and strictly increasing',
   6: 'time_scale is not a finite number above 0',
   7: 'the instruction set is unknown or not in this module',
-  8: 'too many candidates, or a change-point batch too large',
+  8: 'too many candidates, or a change-point or rss batch too large',
   9: 'a null or misaligned pointer',
   10: 'the penalty is neither MBIC nor BIC',
   11: 'the noise floor is not a finite number of at least 0',
 }
-const ABI = 2
+const ABI = 3
 export class KernelError extends Error {}
 const check = (rc: number, what: string) => {
   if (rc !== 0) throw new KernelError(`${what}: atlas-core returned ${rc} (${CODES[rc] ?? 'unknown code'})`)
@@ -197,6 +198,43 @@ export class AtlasCore {
       this.x.atlas_free_u32(pc, nSeries)
     }
   }
+
+  /** the residual sum of squares of nSeries series of nPoints values each (measured and simulated, row-major; a
+   *  shorter series padded with NaN): rss[i] = Σ (measured − simulated)² over the points of series i where neither
+   *  side is NaN, in atlas-core's fixed order, and n[i] how many points that is. A NaN is missing: left out and not
+   *  counted. */
+  rssBatch(measured: Float64Array, simulated: Float64Array, nSeries: number, nPoints: number): { rss: Float64Array; n: Uint32Array } {
+    if (!(Number.isSafeInteger(nSeries) && nSeries >= 0 && Number.isSafeInteger(nPoints) && nPoints >= 0)) throw new Error(`atlas-core: ${nSeries} series of ${nPoints} points`)
+    const cells = nSeries * nPoints
+    if (measured.length !== cells || simulated.length !== cells)
+      throw new Error(`atlas-core: ${measured.length} measured and ${simulated.length} simulated values are not ${nSeries} series of ${nPoints}`)
+    let pm = 0
+    let ps = 0
+    let pr = 0
+    let pn = 0
+    try {
+      if (cells) {
+        pm = this.x.atlas_alloc_f64(cells)
+        ps = this.x.atlas_alloc_f64(cells)
+      }
+      if (nSeries) {
+        pr = this.x.atlas_alloc_f64(nSeries)
+        pn = this.x.atlas_alloc_u32(nSeries)
+      }
+      const m = this.x.memory.buffer
+      new Float64Array(m, pm, cells).set(measured)
+      new Float64Array(m, ps, cells).set(simulated)
+      check(this.x.atlas_rss_batch(pm, ps, nSeries, nPoints, pr, pn), 'atlas_rss_batch')
+      const b = this.x.memory.buffer
+      return { rss: new Float64Array(b, pr, nSeries).slice(), n: new Uint32Array(b, pn, nSeries).slice() }
+    } finally {
+      // a pointer of 0 (no buffer) is left alone by the free exports
+      this.x.atlas_free_f64(pm, cells)
+      this.x.atlas_free_f64(ps, cells)
+      this.x.atlas_free_f64(pr, nSeries)
+      this.x.atlas_free_u32(pn, nSeries)
+    }
+  }
 }
 
 function rng(seed: number) {
@@ -208,8 +246,9 @@ function rng(seed: number) {
   }
 }
 
-/** true when the module's current kernels give the same bits as its scalar kernels on seeded invented rows, and the
- *  same change points on seeded invented series */
+/** true when the module's current kernels give the same bits as its scalar kernels on seeded invented rows, the
+ *  same change points on seeded invented series, and the same residual sums of squares on seeded invented series with
+ *  missing points */
 export function selfCheck(core: AtlasCore, code: number): boolean {
   const r = rng(7)
   const R = 64
@@ -224,10 +263,14 @@ export function selfCheck(core: AtlasCore, code: number): boolean {
   const nSeries = 12
   const len = 80
   const ys = Float64Array.from({ length: nSeries * len }, (_, i) => Math.floor((i % len) / 20) * (1 + Math.floor(i / len) / 4) + r() - 0.5)
+  // distance to measured: 9 series of 37 points (a tail of 1), one point in 8 missing on either side
+  const rm = Float64Array.from({ length: 9 * 37 }, () => (r() < 0.125 ? NaN : r() * 6 - 3))
+  const rs = Float64Array.from(rm, (v) => (r() < 0.125 ? NaN : v + r() - 0.5))
   const run = () => {
     const d = [core.distances(q, c, 32, 0.5, true), core.distances(q, c, 32, 0.5, false), core.distances(q, c, 32, 0.5, true, 7.5)]
     const cp = [0, 1].map((pen) => core.detectChanges(ys, nSeries, len, pen, 0.1))
-    return [...d.map((x) => new Uint32Array(x.buffer)), ...cp.flatMap((x) => [x.counts, x.out])]
+    const rss = core.rssBatch(rm, rs, 9, 37)
+    return [...d.map((x) => new Uint32Array(x.buffer)), ...cp.flatMap((x) => [x.counts, x.out]), new Uint32Array(rss.rss.buffer), rss.n]
   }
   core.setIsa(code)
   const a = run()

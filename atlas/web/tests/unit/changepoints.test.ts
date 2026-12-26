@@ -78,7 +78,7 @@ describe.skipIf(!have)('change points in the browser (atlas-core)', () => {
 
   it('abi version is checked', async () => {
     await expect(AtlasCore.create(OLD_MODULE, 'scalar')).rejects.toThrow(WasmRefused)
-    await expect(AtlasCore.create(OLD_MODULE, 'scalar')).rejects.toThrow('atlas-core ABI 1, expected 2')
+    await expect(AtlasCore.create(OLD_MODULE, 'scalar')).rejects.toThrow('atlas-core ABI 1, expected 3')
   })
 })
 

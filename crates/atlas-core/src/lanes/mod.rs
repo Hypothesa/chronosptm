@@ -1,8 +1,8 @@
 //! The SIMD kernels, written once over 8 float32 lanes ([`Lanes8`]) that `avx2.rs`, `neon.rs` and `wasm.rs`
 //! implement. A [`Lanes8`] value is a zero-sized token that only its ISA module creates, after checking that the
 //! CPU or the build has the instructions, so its methods are safe and this file has no `unsafe`. The change-point
-//! kernels (`changepoint/lanes.rs`) run on 4 float64 lanes ([`Lanes4d`]) of the same tokens, and have their entry
-//! points and dispatch here.
+//! kernels (`changepoint/lanes.rs`) and the distance kernel (`rss.rs`) run on 4 float64 lanes ([`Lanes4d`]) of the
+//! same tokens, and have their entry points and dispatch here.
 //!
 //! Lane `l` of a block holds candidate `start + l` (the last block repeats its last candidate in the spare lanes,
 //! whose results are dropped). Every lane runs the scalar kernel's operations in the scalar kernel's order; the
@@ -102,8 +102,9 @@ pub(crate) trait Lanes8: Copy {
     }
 }
 
-/// Operations on 4 float64 lanes, for the change-point kernels (`changepoint/lanes.rs`). Masks are as for
-/// [`Lanes8`]: every lane all ones (true) or all zeros (false), as the comparisons return them.
+/// Operations on 4 float64 lanes, for the change-point kernels (`changepoint/lanes.rs`) and the distance kernel
+/// (`rss.rs`). Masks are as for [`Lanes8`]: every lane all ones (true) or all zeros (false), as the comparisons
+/// return them.
 pub(crate) trait Lanes4d: Copy {
     /// 4 × f64.
     type V: Copy;
@@ -128,6 +129,8 @@ pub(crate) trait Lanes4d: Copy {
     fn gt(self, a: Self::V, b: Self::V) -> Self::V;
     /// Ordered `a <= b` (false on NaN).
     fn le(self, a: Self::V, b: Self::V) -> Self::V;
+    /// Lanes where neither `a` nor `b` is NaN.
+    fn ord(self, a: Self::V, b: Self::V) -> Self::V;
     /// `m ? a : b` per lane.
     fn select(self, m: Self::V, a: Self::V, b: Self::V) -> Self::V;
     /// Bit `l` set when lane `l` of `m` is true.
@@ -232,6 +235,20 @@ pub(crate) fn cp_keep_pelt(
 
 pub(crate) fn cp_dust_tests(isa: Isa, c: &Cands, at: &At, ft: f64, sc: &mut DustScratch) {
     dispatch!(isa, cp_dust_tests(c, at, ft, sc))
+}
+
+pub(crate) fn rss_batch(
+    isa: Isa,
+    measured: &[f64],
+    simulated: &[f64],
+    n_points: usize,
+    out_rss: &mut [f64],
+    out_n: &mut [u32],
+) {
+    dispatch!(
+        isa,
+        rss_batch(measured, simulated, n_points, out_rss, out_n)
+    )
 }
 
 /// The entry points of one instruction set: safe functions taking the token that call the generic kernels through
@@ -378,6 +395,29 @@ macro_rules! entry_points {
             }
             // SAFETY: `tok` exists only if the instructions are available.
             unsafe { inner(tok, c, at, ft, sc) }
+        }
+
+        pub(crate) fn rss_batch(
+            tok: $tok,
+            measured: &[f64],
+            simulated: &[f64],
+            n_points: usize,
+            out_rss: &mut [f64],
+            out_n: &mut [u32],
+        ) {
+            $(#[target_feature(enable = $feature)])?
+            unsafe fn inner(
+                tok: $tok,
+                measured: &[f64],
+                simulated: &[f64],
+                n_points: usize,
+                out_rss: &mut [f64],
+                out_n: &mut [u32],
+            ) {
+                $crate::rss::simd::rss_batch(tok, measured, simulated, n_points, out_rss, out_n)
+            }
+            // SAFETY: `tok` exists only if the instructions are available.
+            unsafe { inner(tok, measured, simulated, n_points, out_rss, out_n) }
         }
     };
 }

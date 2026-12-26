@@ -1,4 +1,4 @@
-# atlas-core WebAssembly ABI (version 2)
+# atlas-core WebAssembly ABI (version 3)
 
 `scripts/build-atlas-wasm.sh [OUT_DIR]` (default `target/atlas-wasm/dist`) builds three modules from `crates/atlas-core`
 (`src/wasm_abi.rs`):
@@ -9,9 +9,9 @@
 | `atlas-core-simd128.wasm` | `-C target-feature=+simd128` | 3 |
 | `atlas-core-relaxed.wasm` | `-C target-feature=+simd128,+relaxed-simd` | 4 |
 
-All three give the same bits for the same inputs, and the same change points (`scripts/check-atlas-wasm.mjs` checks
-both), so a page may load the
-first one that `WebAssembly.validate` accepts, in the order relaxed, simd128, scalar, and show the same numbers on
+All three give the same bits for the same inputs, the same change points and the same residual sums of squares
+(`scripts/check-atlas-wasm.mjs` checks all of them), so a page may load the first one that `WebAssembly.validate`
+accepts, in the order relaxed, simd128, scalar, and show the same numbers on
 every engine. A module has **no imports**: instantiate it with `new WebAssembly.Instance(module, {})`. It exports its
 `memory` and the functions below; there is no generated JavaScript glue.
 
@@ -26,7 +26,7 @@ every engine. A module has **no imports**: instantiate it with `new WebAssembly.
 - A length of 0 needs no buffer (any pointer, 0 included). A null or misaligned pointer for a non-empty buffer
   returns code 9.
 - For the similarity kernels times are minutes, float32. A NaN noise means unknown. Every NaN an output holds is
-  `0x7fc00000`.
+  `0x7fc00000`; in a float64 output (`atlas_rss_batch`), `0x7ff8000000000000`.
 - The kernels and their exact arithmetic are `atlas/FORMAT.md`, "The kernels (atlas-core), exactly", and the
   module documentation of `src/lib.rs` (the definition of min, max and clamp).
 
@@ -42,18 +42,18 @@ every engine. A module has **no imports**: instantiate it with `new WebAssembly.
 | 5 | the knot times are not finite and strictly increasing |
 | 6 | `time_scale` is not a finite number above 0 |
 | 7 | the instruction set is unknown or not in this module |
-| 8 | too large: more than `u32` candidate rows or `i32::MAX` row values; for change points, a series of more than `i32::MAX` points, a batch whose buffers would not fit in the address space, or more changes than an `i32` counts |
+| 8 | too large: more than `u32` candidate rows or `i32::MAX` row values; for change points, a series of more than `i32::MAX` points, a batch whose buffers would not fit in the address space, or more changes than an `i32` counts; for `atlas_rss_batch`, a batch whose buffers would not fit in the address space |
 | 9 | a null or misaligned pointer for a non-empty buffer |
 | 10 | unknown penalty (`pen` is neither 0 nor 1) |
 | 11 | `floor` is not a finite number of at least 0 |
 
 `atlas_top_k` returns the number of neighbours found (0..=k), and `atlas_cp_detect_batch` the number of changes, or
-minus one of these codes.
+minus one of these codes. `atlas_rss_batch` returns 0 or the code.
 
 ## Functions
 
 ```text
-atlas_abi_version() -> u32                       2
+atlas_abi_version() -> u32                       3 (2 had no atlas_rss_batch)
 atlas_alloc_f32(n) -> *mut f32                   n zeroed float32
 atlas_free_f32(p, n)
 atlas_alloc_u32(n) -> *mut u32                   n zeroed u32 (also for i32 outputs)
@@ -121,6 +121,26 @@ is returned.
 
 The three modules give the same `out` and `counts`. A native build gives the same change points on the tested series,
 but its costs need not have the same bits: `ln` comes from the platform's mathematics library.
+
+```text
+atlas_rss_batch(measured: *const f64, simulated: *const f64, n_series, n_points,
+                out_rss: *mut f64, out_n: *mut u32) -> i32
+```
+
+The residual sum of squares of `n_series` series of `n_points` values each (`measured` and `simulated`, both
+`n_series × n_points` float64 row-major, from `atlas_alloc_f64`): the distance to the measured data
+(`src/rss.rs`, `atlas/FORMAT.md` "Distance to measured"). A series shorter than `n_points` is padded with NaN. A NaN
+on either side is missing: that point is left out and not counted (the page counts why it is missing). `out_rss`
+(`n_series` float64) receives `Σ (measured − simulated)²` over the other points, `out_n` (`n_series` u32, from
+`atlas_alloc_u32`) how many they are. A series of no point, or of nothing but missing points, gives +0.0 and 0. On an
+error nothing is written.
+
+The order is fixed, and it is the definition (the scalar kernel): the points `j < 4 · ⌊n_points / 4⌋` go to four
+accumulators by `j mod 4` (each from +0.0, in increasing j), which are combined as `(a0 + a1) + (a2 + a3)`; the
+remaining points are then added in index order. IEEE float64, no fused multiply-add. simd128 and relaxed SIMD hold
+the four accumulators in two `f64x2` (relaxed SIMD differs only in a lane select on comparison masks), and give the
+same bits as the scalar module; so do AVX2 and NEON natively. A sum that is NaN (`∞ − ∞` at a point) is
+`0x7ff8000000000000`.
 
 ## Example
 

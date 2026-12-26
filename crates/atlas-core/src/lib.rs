@@ -8,6 +8,10 @@
 //! - [`frechet_time`]: discrete Fréchet distance with time on the same grid;
 //! - [`top_k`] / [`top_k_excluding`]: the K smallest distances, ties broken by the lower row.
 //!
+//! Besides them, in float64: the change-point detector ([`changepoint`]) and the distance to the measured data
+//! ([`rss_batch`], `src/rss.rs`: the residual sum of squares of measured against simulated values per series, in a
+//! fixed order of four accumulators).
+//!
 //! # Exactness
 //!
 //! Every instruction set gives the same bits as [`Isa::Scalar`], on every input, not only on valid curves. The
@@ -46,11 +50,13 @@ mod isa;
     allow(dead_code, unused_imports, unused_macros, unused_variables)
 )]
 mod lanes;
+mod rss;
 mod scalar;
 #[cfg(any(target_arch = "wasm32", test))]
 mod wasm_abi;
 
 pub use isa::Isa;
+pub use rss::rss_batch;
 
 /// Version of this crate (`versions."atlas-core"` in `similarity/index.json`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

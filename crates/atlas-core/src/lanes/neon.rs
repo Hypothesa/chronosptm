@@ -5,8 +5,9 @@
 //!
 //! NEON's `vminq_f32`/`vmaxq_f32` propagate NaN and order -0.0 below +0.0, unlike the kernels' definition, so
 //! `min`/`max` are a comparison and a bit select: `vbslq_f32(vcltq_f32(a, b), a, b)` is `a < b ? a : b` on every
-//! input. `vrndmq_f32` is IEEE floor, `vcvtq_s32_f32` truncates. The float64 lanes of the change-point kernels
-//! ([`Lanes4d`], two `float64x2_t`) define `max` the same way; `vabsq_f64` clears the sign bit, as `f64::abs`.
+//! input. `vrndmq_f32` is IEEE floor, `vcvtq_s32_f32` truncates. The float64 lanes of the change-point and distance
+//! kernels ([`Lanes4d`], two `float64x2_t`) define `max` the same way; `vabsq_f64` clears the sign bit, as
+//! `f64::abs`, and `ord(a, b)` is `vceqq_f64(a, a) & vceqq_f64(b, b)` (an ordered compare is false only on NaN).
 //!
 //! Adapted from alignwave (https://github.com/bibymaths/alignwave), commit 6efffdedec4e36e7e1b41f4ee7a652b83284ed32,
 //! crates/alignwave-core/src/dp/kernel/neon.rs: the pattern of a zero-sized ISA token made only by detection,
@@ -270,6 +271,16 @@ impl Lanes4d for Neon {
     #[inline(always)]
     fn le(self, a: D2, b: D2) -> D2 {
         unsafe { D2(f64s(vcleq_f64(a.0, b.0)), f64s(vcleq_f64(a.1, b.1))) }
+    }
+    /// `a == a` (false only on NaN) and `b == b`.
+    #[inline(always)]
+    fn ord(self, a: D2, b: D2) -> D2 {
+        unsafe {
+            D2(
+                f64s(vandq_u64(vceqq_f64(a.0, a.0), vceqq_f64(b.0, b.0))),
+                f64s(vandq_u64(vceqq_f64(a.1, a.1), vceqq_f64(b.1, b.1))),
+            )
+        }
     }
     #[inline(always)]
     fn select(self, m: D2, a: D2, b: D2) -> D2 {

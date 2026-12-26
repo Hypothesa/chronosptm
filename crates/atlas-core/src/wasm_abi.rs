@@ -4,7 +4,7 @@
 //! the module has no imports: allocate with `atlas_alloc_f32`/`atlas_alloc_f64`/`atlas_alloc_u32`, fill the buffers
 //! from JavaScript, call a kernel, read the output, free. Kernels return 0 on success or the positive code of
 //! [`crate::Error`]; `atlas_top_k` returns the number of neighbours found, and `atlas_cp_detect_batch` the number of
-//! changes, or minus the code.
+//! changes, or minus the code. ABI 3 added `atlas_rss_batch`.
 //!
 //! The alloc/free exports are adapted from ptmcurve (https://github.com/bibymaths/ptmcurve), commit
 //! fbd3979c074ffd6564ba7d063a6e5496ba0c0e5e, ptmcurve-wasm/src/lib.rs. BSD-3-Clause, Copyright (c) 2025, Abhinav
@@ -15,7 +15,7 @@ use crate::{Curve, CurveSet, Error, Isa, Params};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Version of this ABI.
-const ABI: u32 = 2;
+const ABI: u32 = 3;
 /// A pointer that is null or not aligned for its element type, for a non-empty buffer.
 const BAD_POINTER: i32 = 9;
 /// A `pen` that is neither 0 (MBIC) nor 1 (BIC).
@@ -82,7 +82,7 @@ fn code(r: Result<(), Error>) -> i32 {
     }
 }
 
-/// Version of this ABI (2).
+/// Version of this ABI (3).
 #[unsafe(no_mangle)]
 pub extern "C" fn atlas_abi_version() -> u32 {
     ABI
@@ -385,6 +385,54 @@ pub unsafe extern "C" fn atlas_cp_detect_batch(
     run().unwrap_or_else(|e| -e)
 }
 
+/// The residual sum of squares of `n_series` series of `n_points` points each (`crate::rss_batch`): `measured` and
+/// `simulated` are `n_series × n_points` float64, row-major, a series shorter than `n_points` padded with NaN. A NaN
+/// on either side is missing: left out and not counted. `out_rss` (`n_series` float64) receives the sums in the
+/// canonical order (four accumulators by point index mod 4, combined as `(a0 + a1) + (a2 + a3)`, then the tail in
+/// index order), a NaN sum as `0x7ff8000000000000`; `out_n` (`n_series` u32) the points counted. Returns 0 or an
+/// error code, and then nothing is written.
+///
+/// # Safety
+/// `measured` and `simulated` point to `n_series × n_points` float64 from `atlas_alloc_f64`, `out_rss` to
+/// `n_series` float64 and `out_n` to `n_series` u32 (`atlas_alloc_u32`); the outputs overlap nothing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn atlas_rss_batch(
+    measured: *const f64,
+    simulated: *const f64,
+    n_series: usize,
+    n_points: usize,
+    out_rss: *mut f64,
+    out_n: *mut u32,
+) -> i32 {
+    let run = || -> Result<i32, i32> {
+        let too_many = Error::TooMany(n_series).code();
+        // no buffer may be larger than isize::MAX bytes
+        let cells = n_series
+            .checked_mul(n_points)
+            .filter(|&c| c <= isize::MAX as usize / 8)
+            .ok_or(too_many)?;
+        // SAFETY: by the caller.
+        let (m, s, rss, n) = unsafe {
+            (
+                slice(measured, cells)?,
+                slice(simulated, cells)?,
+                slice_mut(out_rss, n_series)?,
+                slice_mut(out_n, n_series)?,
+            )
+        };
+        Ok(code(crate::rss_batch(
+            m,
+            s,
+            n_series,
+            n_points,
+            current(),
+            rss,
+            n,
+        )))
+    };
+    run().unwrap_or_else(|e| e)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,8 +475,8 @@ mod tests {
     }
 
     #[test]
-    fn changepoint_abi_version_is_2() {
-        assert_eq!(atlas_abi_version(), 2);
+    fn abi_version_is_3() {
+        assert_eq!(atlas_abi_version(), 3);
     }
 
     #[test]
@@ -504,5 +552,114 @@ mod tests {
             };
             assert_eq!(rc, 0, "{n_series} x {n}");
         }
+    }
+
+    /// Two INVENTED series of 6 points, with NaN on either side, and the kernel's output for them.
+    fn two_series() -> (Vec<f64>, Vec<f64>) {
+        let nan = f64::NAN;
+        (
+            vec![1.0, nan, 3.0, 4.0, 5.0, 2.5, 0.0, 1.0, 2.0, 3.0, nan, nan],
+            vec![0.0, 2.0, nan, 4.0, 1.0, 2.0, 0.5, 1.0, 2.0, 2.0, 7.0, nan],
+        )
+    }
+
+    /// Calls the rss export on buffers of the right size filled with [`UNTOUCHED`] (bits, for the sums).
+    fn call_rss(
+        m: &[f64],
+        s: &[f64],
+        n_series: usize,
+        n_points: usize,
+    ) -> (i32, Vec<u64>, Vec<u32>) {
+        let mut rss = vec![f64::from_bits(UNTOUCHED as u64); 2];
+        let mut n = vec![UNTOUCHED; 2];
+        // SAFETY: the buffers have the lengths the arguments state, or the call refuses them before reading.
+        let rc = unsafe {
+            atlas_rss_batch(
+                m.as_ptr(),
+                s.as_ptr(),
+                n_series,
+                n_points,
+                rss.as_mut_ptr(),
+                n.as_mut_ptr(),
+            )
+        };
+        (rc, rss.iter().map(|x| x.to_bits()).collect(), n)
+    }
+
+    #[test]
+    fn rss_abi_writes_the_kernel_s_sums_and_counts() {
+        let (m, s) = two_series();
+        let (mut want, mut want_n) = ([0.0; 2], [0u32; 2]);
+        crate::rss_batch(&m, &s, 2, 6, Isa::Scalar, &mut want, &mut want_n).unwrap();
+        assert_eq!((want, want_n), ([17.25, 1.25], [4, 4]));
+        let (rc, rss, n) = call_rss(&m, &s, 2, 6);
+        assert_eq!(rc, 0);
+        assert_eq!(rss, want.map(f64::to_bits));
+        assert_eq!(n, want_n);
+    }
+
+    #[test]
+    fn rss_abi_errors_write_nothing() {
+        let (m, s) = two_series();
+        // more values than a usize counts; more bytes than one buffer may hold
+        for (n_series, n_points) in [(usize::MAX / 2, 3), (isize::MAX as usize / 8 + 1, 1)] {
+            let (rc, rss, n) = call_rss(&m, &s, n_series, n_points);
+            assert_eq!(rc, 8, "{n_series} x {n_points}");
+            assert!(
+                rss.iter().all(|&b| b == UNTOUCHED as u64) && n.iter().all(|&v| v == UNTOUCHED)
+            );
+        }
+    }
+
+    #[test]
+    fn rss_abi_refuses_null_and_misaligned_pointers() {
+        let (m, s) = two_series();
+        let mut rss = vec![0.0f64; 2];
+        let mut n = vec![UNTOUCHED; 2];
+        let (pm, ps, pr, pn) = (m.as_ptr(), s.as_ptr(), rss.as_mut_ptr(), n.as_mut_ptr());
+        let odd = pm.wrapping_byte_add(4);
+        for (pm, ps, pr, pn) in [
+            (std::ptr::null(), ps, pr, pn),
+            (odd, ps, pr, pn),
+            (pm, std::ptr::null(), pr, pn),
+            (pm, ps, std::ptr::null_mut(), pn),
+            (pm, ps, pr, std::ptr::null_mut()),
+        ] {
+            // SAFETY: a refused pointer is not read; the others have the stated lengths.
+            assert_eq!(unsafe { atlas_rss_batch(pm, ps, 2, 6, pr, pn) }, 9);
+        }
+        assert!(rss.iter().all(|&x| x == 0.0) && n.iter().all(|&v| v == UNTOUCHED));
+    }
+
+    #[test]
+    fn rss_abi_takes_an_empty_batch() {
+        // SAFETY: no buffer of length 0 is read or written.
+        let none = |n_series, n_points| unsafe {
+            atlas_rss_batch(
+                std::ptr::null(),
+                std::ptr::null(),
+                n_series,
+                n_points,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        assert_eq!(none(0, 12), 0);
+        assert_eq!(none(0, 0), 0);
+        // series of no points still get their sum and count
+        let mut rss = [-1.0f64; 2];
+        let mut n = [UNTOUCHED; 2];
+        // SAFETY: the inputs are empty; the outputs have room for 2 series.
+        let rc = unsafe {
+            atlas_rss_batch(
+                std::ptr::null(),
+                std::ptr::null(),
+                2,
+                0,
+                rss.as_mut_ptr(),
+                n.as_mut_ptr(),
+            )
+        };
+        assert_eq!((rc, rss, n), (0, [0.0; 2], [0; 2]));
     }
 }

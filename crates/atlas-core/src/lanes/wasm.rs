@@ -16,10 +16,12 @@
 //! `select` is `i32x4.relaxed_laneselect`, which equals `v128.bitselect` when every mask lane is all ones or all
 //! zeros, as the comparison masks are. `relaxed_madd` and the other relaxed operations are never used.
 //!
-//! The float64 lanes of the change-point kernels ([`Lanes4d`], two `v128` of `f64x2`) follow the same rules: `max(a,
-//! b)` is `f64x2.pmax(b, a)`, `abs` is `f64x2.abs` (a bit operation), and [`Relaxed`] differs from [`Simd128`] only
-//! in `select` (`i64x2.relaxed_laneselect` on comparison masks). They use no `relaxed_min`/`relaxed_max`: the values
-//! they compare may be NaN on invalid input, and checking them would cost what the relaxed operations save.
+//! The float64 lanes of the change-point and distance kernels ([`Lanes4d`], two `v128` of `f64x2`) follow the same
+//! rules: `max(a, b)` is `f64x2.pmax(b, a)`, `abs` is `f64x2.abs` (a bit operation), `ord(a, b)` is `f64x2.eq(a, a)
+//! & f64x2.eq(b, b)`, and [`Relaxed`] differs from [`Simd128`] only in `select` (`i64x2.relaxed_laneselect` on
+//! comparison masks). They use no `relaxed_min`/`relaxed_max` and no `relaxed_madd`: the values they compare may be
+//! NaN on invalid input, and checking them would cost what the relaxed operations save; a fused multiply-add would
+//! change the bits.
 //!
 //! Adapted from alignwave (https://github.com/bibymaths/alignwave), commit 6efffdedec4e36e7e1b41f4ee7a652b83284ed32,
 //! crates/alignwave-core/src/dp/kernel/simd128.rs: the pattern of a zero-sized ISA token made only by detection,
@@ -294,6 +296,15 @@ macro_rules! common_f64_lanes {
         #[inline(always)]
         fn le(self, a: D2, b: D2) -> D2 {
             unsafe { D2(f64x2_le(a.0, b.0), f64x2_le(a.1, b.1)) }
+        }
+        #[inline(always)]
+        fn ord(self, a: D2, b: D2) -> D2 {
+            unsafe {
+                D2(
+                    v128_and(f64x2_eq(a.0, a.0), f64x2_eq(b.0, b.0)),
+                    v128_and(f64x2_eq(a.1, a.1), f64x2_eq(b.1, b.1)),
+                )
+            }
         }
         #[inline(always)]
         fn bitmask(self, m: D2) -> u32 {
