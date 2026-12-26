@@ -346,6 +346,10 @@ test.describe('the knobs', () => {
     const knobs = page.getByTestId('knobs')
     await knobs.getByRole('tab', { name: 'Parameters' }).click()
     const slider = knobs.getByRole('slider', { name: 'Dp_i[P10001_S_5]' })
+    // no status is cut: a long one wraps
+    const cut = await knobs.getByTestId('knob-status').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
+    expect(cut).toEqual([])
+    await expect(knobs.locator('[data-row="param:E_i[T10001]"]').getByTestId('knob-status')).toHaveText('not used by the model')
     await slider.scrollIntoViewIfNeeded()
     await page.evaluate(() => {
       const w = window as unknown as { drag: { input: number[]; drawn: number[] } }
@@ -399,23 +403,63 @@ test.describe('the knobs', () => {
     await expect(status(page, 'inhibit:K10001')).toHaveText('no change')
   })
 
-  test('dose response draws five labelled lines', async ({ page, go }) => {
+  test('dose response draws four labelled lines, no 0 % line, and no label on another or on the playhead', async ({ page, go }) => {
     await go(`${MODEL}?x=${x(['inhibit', 'K10001', 0.8])}`)
     await answered(page)
     const knobs = page.getByTestId('knobs')
     await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
     const options = knobs.getByTestId('knob-options')
     await expect(options).toContainText('Time window')
+    // the boxes show the run's own window, 0 to its end, until one is typed
+    const from = options.getByRole('spinbutton', { name: 'Inhibit K10001: from t' })
+    const to = options.getByRole('spinbutton', { name: 'Inhibit K10001: to t' })
+    await expect(from).toHaveAttribute('placeholder', '0')
+    await expect(to).toHaveAttribute('placeholder', '240')
+    // an entry the model cannot take is refused in words, and the box goes back
+    await to.fill('0')
+    await to.blur()
+    await expect(options.getByTestId('window-refused')).toHaveText('Not taken: the window must end after it starts.')
+    await expect(to).toHaveValue('')
+    expect(link(page)).toContain('x=[["inhibit","K10001",0.8]]')
     await options.getByRole('switch', { name: 'Dose response' }).click()
     await expect.poll(() => link(page)).toContain('x=[["dose",["inhibit","K10001",0.8]]]')
     await expect(status(page, 'inhibit:K10001')).toHaveText('80 %, dose')
     const card = page.getByTestId('card').first()
-    await expect(card.locator('path.dose')).toHaveCount(5)
+    // dose 0 % is the model as fitted: not drawn, and the legend says so
+    await expect(card.locator('path.dose')).toHaveCount(4)
+    expect(await card.locator('path.dose').evaluateAll((els) => els.map((e) => e.getAttribute('data-pct')))).toEqual(['25', '50', '75', '100'])
     for (const p of await card.locator('path.dose').all()) await expect(p).toHaveAttribute('d', /^M.+L/)
-    await expect(card.locator('text.dose-label')).toHaveText(['0 %', '25 %', '50 %', '75 %', '100 %'])
-    await expect(card.getByTestId('legend')).toContainText('your change, dose 0 %, 25 %, 50 %, 75 %, 100 %')
+    await expect(card.getByTestId('legend')).toContainText('your change, dose 25 %, 50 %, 75 %, 100 %')
+    await expect(card.getByTestId('legend')).toContainText('dose 0 % is the model as fitted')
     // the row's own fraction is still your change
     await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
+    // on every card: each dose named by a label (shared where lines end together), no two labels overlapping, none on
+    // the playhead
+    const cards = await page.getByTestId('card').all()
+    expect(cards.length).toBeGreaterThan(0)
+    for (const c of cards) {
+      await expect(c.locator('path.dose')).toHaveCount(4)
+      const boxes = await c.getByTestId('dose-label').evaluateAll((els) => els.map((e) => {
+        const r = e.getBoundingClientRect()
+        return { text: e.textContent ?? '', l: r.left, r: r.right, t: r.top, b: r.bottom }
+      }))
+      const named = boxes.flatMap((b) => {
+        const m = /^(\d+)(?:–(\d+))? %/.exec(b.text) ?? /^([\d, ]+) %/.exec(b.text)
+        if (!m) return []
+        if (m[2]) return [25, 50, 75, 100].filter((p) => p >= +m[1] && p <= +m[2])
+        return m[1].split(', ').map(Number)
+      })
+      expect(named.sort((a, b) => a - b)).toEqual([25, 50, 75, 100])
+      const head = await c.getByTestId('playhead').evaluate((e) => {
+        const r = e.getBoundingClientRect()
+        return { l: r.left - 1, r: r.right + 1, t: r.top, b: r.bottom, text: 'playhead' }
+      })
+      const meet = (a: typeof head, b: typeof head) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
+      for (let i = 0; i < boxes.length; i++) {
+        expect(meet(boxes[i], head), `${boxes[i].text} on the playhead`).toBe(false)
+        for (let j = i + 1; j < boxes.length; j++) expect(meet(boxes[i], boxes[j]), `${boxes[i].text} on ${boxes[j].text}`).toBe(false)
+      }
+    }
   })
 })
 

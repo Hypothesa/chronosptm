@@ -176,6 +176,13 @@ export async function distance(measured: Measurement[], model: ModelRow[], run: 
   }
 }
 
+/** A distance in words, the same on the cards' chips and in the Changes table: 3 significant digits (an exponent below
+ *  1e-3); "none compared" where no point is (null, never 0). */
+export function fmtDistance(rss: number | null): string {
+  if (rss === null) return 'none compared'
+  return rss !== 0 && Math.abs(rss) < 1e-3 ? rss.toExponential(2) : String(+rss.toPrecision(3))
+}
+
 /** The distance of one entity (a card's), or null where it is not listed. */
 export const entityDistance = (d: Distances | null, entityId: string | null, entityKind: string | null): EntityDistance | null =>
   (d && entityId && entityKind ? d.entities.find((e) => e.entity_id === entityId && e.entity_kind === entityKind) : undefined) ?? null

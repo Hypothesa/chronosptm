@@ -49,7 +49,7 @@
   {#each shown as g (g.id)}
     {@const folded = isFolded(g)}
     {@const changed = g.rows.filter((r) => r.changed).length}
-    <section class="grp" data-group={g.id} style:--namew={namew(g)}>
+    <section class="grp" class:toggles={!g.rows.some((r) => r.control.kind === 'slider')} data-group={g.id} style:--namew={namew(g)}>
       <button type="button" class="grp-h" aria-expanded={!folded} onclick={() => (folds = { ...folds, [g.id]: !folded })}>
         <span class="chev" aria-hidden="true">{folded ? '▸' : '▾'}</span>
         <span>{g.label}</span>
@@ -60,7 +60,7 @@
         {#each g.rows as r (r.id)}
           {@const off = why(r)}
           {@const c = r.control}
-          <div class="krow" class:sub={r.sub} class:apply={c.kind === 'apply'} class:dim={off !== null} data-row={r.id} title={r.title ?? off ?? undefined}>
+          <div class="krow" class:sub={r.sub} class:apply={c.kind === 'apply'} class:dim={off !== null} data-row={r.id} title={[r.title, off].filter(Boolean).join('. ') || undefined}>
             <span class="nm" class:sub={r.sub} title={r.title ?? r.label}>{r.label}</span>
             {#if c.kind === 'slider'}
               {@const f = at(c.value, c.min, c.max)}
@@ -109,21 +109,25 @@
   .kfilter { display: flex; align-items: center; gap: 8px; background: var(--atlas-surface-2); border-radius: 9px; padding: 4px 10px; color: var(--atlas-ink-3); font-size: 12.5px; }
   .kfilter input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--atlas-ink); font: inherit; padding: 3px 0; outline: none; box-shadow: none; }
   .kfilter:focus-within { box-shadow: inset 0 0 0 1.5px var(--atlas-accent); }
-  .khint { margin: 0; font-size: 11px; color: var(--atlas-ink-3); display: flex; gap: 6px; align-items: center; padding: 0 2px 2px; }
-  .khint i { flex: none; width: 7px; height: 7px; background: var(--atlas-ink); transform: rotate(45deg); display: inline-block; }
+  .khint { margin: 0; font-size: 11px; line-height: 1.35; color: var(--atlas-ink-3); display: flex; gap: 6px; align-items: flex-start; padding: 0 2px 2px; }
+  .khint i { flex: none; width: 7px; height: 7px; margin-top: 4px; background: var(--atlas-ink); transform: rotate(45deg); display: inline-block; }
   .khint.busy { color: var(--atlas-ink-2); }
   .grp { border-top: 1px solid var(--atlas-border); }
   .grp-h { display: flex; align-items: center; gap: 7px; width: 100%; padding: 7px 0 4px; border: 0; background: none; font: inherit; font-size: 12.5px; font-weight: 700; color: var(--atlas-ink); text-align: left; cursor: pointer; }
   .grp-h .chev { width: 12px; color: var(--atlas-ink-3); font-size: 10px; text-align: center; }
   .grp-h .n { font-size: 10.5px; color: var(--atlas-ink-3); background: var(--atlas-surface-2); border-radius: 999px; padding: 0 7px; font-weight: 700; }
   .grp-h .chgn { font-size: 11px; color: var(--atlas-change); font-weight: 700; margin-left: auto; }
-  .krow { display: grid; grid-template-columns: var(--namew, 56px) minmax(0, 1fr) 74px 20px; align-items: center; gap: 8px; min-height: 29px; font-size: 12.5px; }
+  /* the words give way before the slider (at least 64 px, so it stays usable at the panel's 280 px); a long status
+     wraps to a second line, never cut */
+  .krow { display: grid; grid-template-columns: minmax(0, var(--namew, 56px)) minmax(64px, 1fr) 74px 20px; align-items: center; gap: 8px; min-height: 29px; font-size: 12.5px; }
+  /* a group of toggles: the words keep the room a slider would need */
+  .grp.toggles .krow { grid-template-columns: minmax(0, var(--namew, 56px)) minmax(30px, 1fr) 74px 20px; }
   .krow.apply { grid-template-columns: minmax(0, 1fr) auto minmax(0, auto) 20px; padding: 3px 0; }
   .krow.apply .nm { white-space: normal; }
   .krow.apply .st { white-space: normal; }
   .krow .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--atlas-ink); }
   .krow .nm.sub { color: var(--atlas-ink-3); font-size: 11.5px; padding-left: 10px; }
-  .krow .st { text-align: right; font-size: 11.5px; color: var(--atlas-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .krow .st { text-align: right; font-size: 11.5px; line-height: 1.15; color: var(--atlas-ink-3); overflow-wrap: anywhere; }
   .krow .st.on { color: var(--atlas-change); font-weight: 700; }
   /* a disabled row: its slider faded, its words kept readable */
   .krow.dim .ms { opacity: 0.55; }

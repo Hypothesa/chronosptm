@@ -12,20 +12,20 @@
   import { ENGINE_LABEL } from '../lib/engine/engine'
   import type { ModelHandle, SimResult } from '../lib/engine/types'
   import { parseHash, router } from '../lib/route.svelte'
-  import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, storedResult, storedUnits, type CurveView } from '../lib/explore/cards'
+  import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, solverAtol, storedResult, storedUnits, type CurveView } from '../lib/explore/cards'
   import Curves from '../lib/explore/Curves.svelte'
   import { distance, entityDistance, simulatedRows, type Distances } from '../lib/explore/distance'
   import { evidenceLookup } from '../lib/explore/evidence'
   import ExploreHeader from '../lib/explore/ExploreHeader.svelte'
   import { buildGraph } from '../lib/explore/graph'
   import { engineDown, isAbort, isHandle, isResult, loadModel, simulateHeld, type ModelData } from '../lib/explore/model'
-  import { doseOf, keyOf } from '../lib/explore/knobrows'
+  import { doseOf, doseRuns, keyOf } from '../lib/explore/knobrows'
   import KnobsChanges from '../lib/explore/KnobsChanges.svelte'
   import KnobsExperiments from '../lib/explore/KnobsExperiments.svelte'
   import KnobsParameters from '../lib/explore/KnobsParameters.svelte'
   import NetBand from '../lib/explore/NetBand.svelte'
   import { bandLimits, clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } from '../lib/explore/panels'
-  import { decode, doseScenarios, encode, type Experiment, type Scenario } from '../lib/explore/scenario'
+  import { decode, encode, type Scenario } from '../lib/explore/scenario'
   import Splitter from '../lib/explore/Splitter.svelte'
   import Transport from '../lib/explore/Transport.svelte'
   import { readState, writeState, type ExploreState } from '../lib/explore/url'
@@ -147,12 +147,11 @@
         doseSims = null
         return
       }
-      // each dose in the place of the dose response, the rest of the scenario as it is; one after another (a newer
-      // simulation of a run replaces the older)
+      // that row alone on the model as fitted at 25, 50, 75 and 100 % (0 % is the model as fitted: not simulated, not
+      // drawn); one after another (a newer simulation of a run replaces the older)
       const out: { fraction: number; result: SimResult }[] = []
-      for (const d of doseScenarios(dose, kn)) {
-        const fraction = (d.experiments[0] as { fraction: number }).fraction
-        const x = await simulateHeld(h, { experiments: sc.experiments.map((e): Experiment => (e === dose ? d.experiments[0] : e)), params: sc.params }, ac.signal)
+      for (const { fraction, scenario: d } of doseRuns(dose, kn)) {
+        const x = await simulateHeld(h, d, ac.signal)
         if (ac.signal.aborted) return
         if (!isResult(x)) {
           simFailure = `The dose response at ${Math.round(fraction * 100)} % could not be simulated: ${x.message}`
@@ -225,7 +224,8 @@
   $effect(() => {
     const d = data, run = distRun, sim = fittedSim
     if (!d || !run || phase === 'opening') return
-    const rows = phase === 'runs' && sim && d.parity ? simulatedRows(sim, d.stored, d.parity) : d.stored
+    // the solver's floor as the cards take it: parity.json's setting, else knobs.json's
+    const rows = phase === 'runs' && sim && d.parity ? simulatedRows(sim, d.stored, d.parity, solverAtol(d.parity, d.knobs)) : d.stored
     let gone = false
     distance(d.measured, rows, run)
       .then((x) => !gone && ((fittedDist = x), (distWhy = null)))
@@ -239,7 +239,7 @@
       return
     }
     let gone = false
-    distance(d.measured, simulatedRows(sim, d.stored, d.parity), run)
+    distance(d.measured, simulatedRows(sim, d.stored, d.parity, solverAtol(d.parity, d.knobs)), run)
       .then((x) => !gone && (changedDist = x))
       .catch(() => !gone && (changedDist = null))
     return () => (gone = true)

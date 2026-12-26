@@ -221,7 +221,7 @@ describe('the curve cards', () => {
     // as fitted 0.5, 1, 2 over its value at t = 0 → 1, 2, 4 → log2 → 0, 1, 2
     expect(c.fitted).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: 2 }])
     expect(c.changed).toEqual([{ t: 0, y: 0 }, { t: 30, y: 0 }, { t: 60, y: 3 }])
-    expect(c.labels).toEqual({ measured: 'measured', fitted: 'as fitted, simulated by the atlas (sbmlsim-core 0.106.0)', changed: 'your change, simulated by the atlas (sbmlsim-core 0.106.0)', derived: 'derived (ptmcurve)' })
+    expect(c.labels).toEqual({ measured: 'measured', fitted: 'as fitted, simulated by the atlas (sbmlsim-core 0.106.0)', changed: 'your change, simulated by the atlas (sbmlsim-core 0.106.0)', derived: 'derived (ptmcurve)', doses: null })
   })
 
   it('a value of 0 or less has no log2: a gap, never a number', () => {
@@ -318,6 +318,38 @@ describe('the curve cards', () => {
     const t9 = cardCurves(node('site:P1_T_9'), ctx({ fitted: sim({ X_P1_T_9: [0, 1, 2] }) }))
     expect(t9.fitted!.map((p) => p.y)).toEqual([null, null, null])
     expect(t9.foldNotes).toEqual(['as fitted has no fold change: its amount at the baseline time t = 0 is 0'])
+    // with the dose response on, one baseline: as fitted and every dose line share it, so the note is said once
+    const zeroAt0 = sim({ X_P1_S_5: [0, 1, 2] })
+    const dosed = cardCurves(node('site:P1_S_5'), ctx({
+      fitted: zeroAt0, changed: sim({ X_P1_S_5: [0, 3, 4] }),
+      doses: [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0, 1 - fraction, 2 - fraction] }) })),
+    }))
+    expect(dosed.foldNotes).toEqual([
+      'as fitted and every dose line have no fold change: their amount at the baseline time t = 0 is 0',
+      'your change has no fold change: its amount at the baseline time t = 0 is 0',
+    ])
+    // the CSV still names it in each column
+    const cols = curvesCsv([dosed], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
+    for (const p of [25, 50, 75, 100]) expect(cols).toContain(`your change, dose ${p} %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (its amount at the baseline time t = 0 is 0)`)
+  })
+
+  it('a dose line whose baseline amount is 0 or at or below atol has no fold change, and the card and the CSV say so', () => {
+    // never an empty line without a note: a dose of 100 % that takes the baseline amount to 0 (invented)
+    // (their own t = 0 values differ from as fitted's, so their notes are their own)
+    const doses = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [fraction === 1 ? 0 : fraction === 0.75 ? 5e-9 : 0.5, 1, 2] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
+    const zero = 'its amount at the baseline time t = 0 is 0'
+    const low = "its amount at the baseline time t = 0 is at or below the solver's tolerance (atol 1e-8)"
+    expect(c.doses!.map((d) => d.noFold)).toEqual([null, null, low, zero])
+    expect(c.doses![3].pts.map((p) => p.y)).toEqual([null, null, null])
+    expect(c.doses![3].below).toEqual([])
+    expect(c.foldNotes).toEqual([`your change, dose 75 % has no fold change: ${low}`, `your change, dose 100 % has no fold change: ${zero}`])
+    expect(c.floorNotes).toEqual([])
+    const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
+    expect(header).toContain(`"GENEA S5 phospho · your change, dose 100 %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (${zero})"`)
+    expect(header).toContain(`"GENEA S5 phospho · your change, dose 75 %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (${low})"`)
+    // the lines that have a fold change keep their column as it was
+    expect(header).toContain('"GENEA S5 phospho · your change, dose 50 %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas"')
   })
 
   it('a measured value that is not finite is counted with its own reason, as the distances count it', () => {
@@ -326,20 +358,33 @@ describe('the curve cards', () => {
     expect(c.entityKind).toBe('ptm_site')
   })
 
-  it('the dose response: five dashed lines on the card’s scale, each named in words, and one CSV column each', () => {
-    const doses = [0, 0.25, 0.5, 0.75, 1].map((fraction, i) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - i * 0.1, 2 - i * 0.3] }) }))
+  it('the dose fan draws no 0 % line and says why', () => {
+    // dose 0 % is the model as fitted: not drawn, not a CSV column; the legend says so
+    const doses = [0, 0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - fraction, 2 - fraction] }) }))
     const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
-    expect(c.doses!.map((d) => [d.label, d.pct])).toEqual([0, 25, 50, 75, 100].map((p) => [`your change, dose ${p} %`, p]))
+    expect(c.doses!.map((d) => d.pct)).toEqual([25, 50, 75, 100])
+    expect(c.labels.doses).toBe('your change, dose 25 %, 50 %, 75 %, 100 %')
+    expect(c.doseNote).toBe('dose 0 % is the model as fitted')
+    const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
+    expect(header).not.toContain('dose 0 %')
+    expect(header).toContain('your change, dose 25 %, simulated by the atlas')
+    expect(cardCurves(node('site:P1_S_5'), ctx()).doseNote).toBeNull()
+  })
+
+  it('the dose response: four dotted lines on the card’s scale, each named in words, and one CSV column each', () => {
+    const doses = [0.25, 0.5, 0.75, 1].map((fraction, i) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - i * 0.1, 2 - i * 0.3] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
+    expect(c.doses!.map((d) => [d.label, d.pct])).toEqual([25, 50, 75, 100].map((p) => [`your change, dose ${p} %`, p]))
     // on the measured scale, as your change is: over the value at t = 0, then log2
     expect(c.doses![0].pts).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: 2 }])
-    expect(c.doses![4].pts.map((p) => p.y)).toEqual([0, Math.log2(0.6 / 0.5), Math.log2(0.8 / 0.5)])
+    expect(c.doses![3].pts.map((p) => p.y)).toEqual([0, Math.log2(0.7 / 0.5), Math.log2(1.1 / 0.5)])
     const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
-    for (const p of [0, 25, 50, 75, 100]) expect(header).toContain(`"GENEA S5 phospho · your change, dose ${p} %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas"`)
+    for (const p of [25, 50, 75, 100]) expect(header).toContain(`"GENEA S5 phospho · your change, dose ${p} %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas"`)
     expect(cardCurves(node('site:P1_S_5'), ctx()).doses).toBeNull()
     // a dose line at or below the solver's tolerance has no log2 there, and the card says so as for your change
-    const low = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses: [...doses.slice(0, 4), { fraction: 1, result: sim({ X_P1_S_5: [0.5, 0.2, 1e-12] }) }] }))
-    expect(low.doses![4].pts.map((p) => p.y)).toEqual([0, Math.log2(0.4), null])
-    expect(low.doses![4].below).toEqual([{ from: 60, to: 60, end: true }])
+    const low = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses: [...doses.slice(0, 3), { fraction: 1, result: sim({ X_P1_S_5: [0.5, 0.2, 1e-12] }) }] }))
+    expect(low.doses![3].pts.map((p) => p.y)).toEqual([0, Math.log2(0.4), null])
+    expect(low.doses![3].below).toEqual([{ from: 60, to: 60, end: true }])
     expect(low.floorNotes).toEqual(["your change, dose 100 % is at or below the solver's tolerance (atol 1e-8) at t ≈ 60 min: no log2 drawn there"])
   })
 

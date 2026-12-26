@@ -5,7 +5,7 @@
 // parameters), and the changes in words. A target the model has no knob for is a disabled row that says so, never a
 // knob that silently does nothing.
 import type { KnobParameter, Knobs, Layer } from '../engine/types'
-import { d5Misses, NEVER, toValues, type Experiment, type Scenario } from './scenario'
+import { d5Misses, doseScenarios, NEVER, toValues, type Experiment, type Scenario } from './scenario'
 
 /** A group with more rows than this starts folded. */
 export const FOLD_AT = 8
@@ -167,7 +167,8 @@ export function experimentGroups(k: Knobs, s: Scenario, name: (id: string) => st
         },
         {
           id: `withdraw-tau:${x.id}`, label: 'over τ', sub: true, name: `Withdraw the stimulus of ${name(x.id)}: over τ`, search: ids(x.id, x.label, 'tau'),
-          control: slider(0, Math.max(end, tauRef), step, e ? e.tau : tauRef, tauRef), status: `${fmt(e ? e.tau : tauRef)}${unit}`, changed: !!e && e.tau !== tauRef,
+          control: slider(0, Math.max(end, tauRef), step, e ? e.tau : tauRef, tauRef),
+          status: !e ? 'move ‘at t’ first' : e.tau !== tauRef ? `${fmt(e.tau)}${unit}` : 'no change', changed: !!e && e.tau !== tauRef,
           disabled: e ? null : 'move “at t” first: the stimulus is not withdrawn', more: false,
           title: `the time constant of the drive's return to its baseline; ◆ the model's own value (${fmt(tauRef)}${unit})`,
         },
@@ -235,12 +236,21 @@ export function editExperiment(s: Scenario, k: Knobs, rowId: string, value: numb
   }
 }
 
-/** The inhibition of a kinase with its time window t_on … t_off (null: from the start, to the end); a window that ends
- *  before it starts, or a kinase that is not inhibited, changes nothing. */
+/** Why a time window t_on … t_off (null: from the start, to the end) is refused, in words, as decode refuses it; null
+ *  when it is taken. */
+export function windowRefusal(ton: number | null, toff: number | null): string | null {
+  if ((ton !== null && !Number.isFinite(ton)) || (toff !== null && !Number.isFinite(toff))) return 'a time must be a number'
+  if (ton !== null && ton < 0) return 'the window cannot start before t = 0'
+  if (toff !== null && !(toff > (ton ?? 0))) return 'the window must end after it starts'
+  return null
+}
+
+/** The inhibition of a kinase with its time window t_on … t_off (null: from the start, to the end); a window
+ *  windowRefusal refuses, or a kinase that is not inhibited, changes nothing (the same scenario). */
 export function withWindow(s: Scenario, kinase: string, ton: number | null, toff: number | null): Scenario {
   const key = `inhibit:${kinase}`
   const e = lastOf(s, key)
-  if (!e || (ton !== null && !(ton >= 0)) || (toff !== null && !(toff > (ton ?? 0)))) return s
+  if (!e || windowRefusal(ton, toff) !== null) return s
   const of = { ...(targetOf(e) as Extract<Experiment, { kind: 'inhibit' }>) }
   if (ton === null || ton === 0) delete of.ton
   else of.ton = ton
@@ -264,6 +274,14 @@ export function withDose(s: Scenario, rowId: string, on: boolean): Scenario {
   if (!of) return s
   const others: Scenario = { experiments: s.experiments.flatMap((x) => (x.kind !== 'dose' ? [x] : (x.of as { fraction: number }).fraction === 0 ? [] : [x.of])), params: s.params }
   return put(others, rowId, { kind: 'dose', of })
+}
+
+/** The doses of a dose response that are simulated: that row alone on the model as fitted (doseScenarios) at 25, 50,
+ *  75 and 100 %. Dose 0 % is the model as fitted: never simulated, never drawn. */
+export function doseRuns(dose: Experiment, k: Knobs): { fraction: number; scenario: Scenario }[] {
+  return doseScenarios(dose, k)
+    .map((scenario) => ({ fraction: (scenario.experiments[0] as { fraction: number }).fraction, scenario }))
+    .filter((d) => d.fraction > 0)
 }
 
 /** The experiment whose dose response is drawn (the first one), or null. */

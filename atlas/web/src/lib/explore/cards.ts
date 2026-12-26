@@ -177,6 +177,8 @@ export interface DoseLine {
   pct: number
   pts: Pt[]
   below: Low[]
+  /** why the line has no fold change at all (its amount at the baseline time), null where it has one */
+  noFold: string | null
 }
 
 export interface CardCurves {
@@ -216,7 +218,9 @@ export interface CardCurves {
   /** why there is no derived curve, when it was asked for */
   derivedWhy: string | null
   /** each curve named in words, as the legend and the CSV name it */
-  labels: { measured: string; fitted: string; changed: string; derived: string }
+  labels: { measured: string; fitted: string; changed: string; derived: string; doses: string | null }
+  /** with the dose response: why it has no 0 % line ("dose 0 % is the model as fitted"); null without */
+  doseNote: string | null
   /** why the card has no model curve */
   empty: string | null
 }
@@ -236,6 +240,7 @@ export interface CardContext {
   changed: SimResult | null
   /** the dose response: a simulation per dose, when it is on */
   doses?: { fraction: number; result: SimResult }[] | null
+  // (a dose of 0 % is the model as fitted: it is never drawn)
   /** the stored unit of each species (storedUnits) */
   units: Record<string, string | null>
   /** when the derived (ptmcurve) chip is on: the rows read (derived/curves.parquet) and the sources (their value type) */
@@ -267,11 +272,12 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
   const entityId = entityIds(c.graph, c.knobs).get(n.key) ?? null
   const site = n.kind === 'site' && entityId ? parseSiteId(entityId) : null
   const title = n.kind === 'site' ? (site ? `${site.residue}${site.position} ${site.ptm}` : `${n.keep ?? n.id} phospho`) : (TITLE[n.kind] ?? n.kind)
-  const labels = {
+  const labels: CardCurves['labels'] = {
     measured: 'measured',
     fitted: c.fittedFrom === 'simulated' ? `as fitted, ${ENGINE_LABEL}` : 'as fitted, stored trajectories',
     changed: `your change, ${ENGINE_LABEL}`,
     derived: 'derived (ptmcurve)',
+    doses: null,
   }
   const sbml = n.sbml_id
   // the model's scale, as parity compared this species
@@ -288,7 +294,7 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
 
   /** a result's series on the model's scale (a simulation over its own value at the baseline time), where the
    *  simulated amount itself is at or below the solver's tolerance, and why it has no fold change at all */
-  const onModel = (r: SimResult | null, simulated: boolean): { pts: Pt[]; low: boolean[]; noFold: string | null } | null => {
+  const onModel = (r: SimResult | null, simulated: boolean): { pts: Pt[]; low: boolean[]; noFold: string | null; base: number | null } | null => {
     const v = r && sbml !== null ? r.series.get(sbml) : undefined
     if (!r || !v) return null
     const low = Array.from(v, (x) => simulated && atol !== null && finite(x) && x <= atol)
@@ -301,17 +307,19 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
         : b === 0 ? `its amount at ${at} is 0`
           : atol !== null && b <= atol ? `its amount at ${at} is at or below the solver's tolerance (atol ${atol})`
             : b < 0 ? `its amount at ${at} is ${b}, below 0` : null
-      if (why) return { pts: Array.from(r.times, (t) => ({ t, y: null })), low: low.fill(false), noFold: why }
+      if (why) return { pts: Array.from(r.times, (t) => ({ t, y: null })), low: low.fill(false), noFold: why, base: b }
       by = b
     }
-    return { pts: Array.from(r.times, (t, i) => ({ t, y: finite(v[i]) ? v[i] / by : null })), low, noFold: null }
+    return { pts: Array.from(r.times, (t, i) => ({ t, y: finite(v[i]) ? v[i] / by : null })), low, noFold: null, base: simulated && base !== null ? by : null }
   }
   const fittedLine = onModel(c.fitted, c.fittedFrom === 'simulated')
   const changedLine = onModel(c.changed, true)
-  const doseLines = c.doses?.length ? c.doses.map((d) => ({ pct: Math.round(d.fraction * 100), line: onModel(d.result, true) })) : null
+  // dose 0 % is the model as fitted: not drawn (the legend says so)
+  const dosed = (c.doses ?? []).filter((d) => d.fraction > 0)
+  const doseLines = c.doses?.length ? dosed.map((d) => ({ pct: Math.round(d.fraction * 100), line: onModel(d.result, true) })) : null
   let fitted = fittedLine?.pts ?? null
   let changed = changedLine?.pts ?? null
-  let doses: DoseLine[] | null = doseLines?.map((d) => ({ label: `your change, dose ${d.pct} %`, pct: d.pct, pts: d.line?.pts ?? [], below: [] })) ?? null
+  let doses: DoseLine[] | null = doseLines?.map((d) => ({ label: `your change, dose ${d.pct} %`, pct: d.pct, pts: d.line?.pts ?? [], below: [], noFold: d.line?.noFold ?? null })) ?? null
   const below: CardCurves['below'] = { fitted: [], changed: [] }
 
   // the measured values of this species in the run's study
@@ -383,11 +391,24 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
     ...(doses ?? []).filter((d) => d.below.length).map((d) => ({ who: d.label, lows: d.below })),
   ].map((l) => `${l.who} is at or below the solver's tolerance (atol ${atol}) ${lowWords(l.lows, unit)}: no log2 drawn there`)
   const noFold = { fitted: fittedLine?.noFold ?? null, changed: changedLine?.noFold ?? null }
-  const foldNotes = (['fitted', 'changed'] as const).filter((k) => noFold[k] !== null).map((k) => `${who[k]} has no fold change: ${noFold[k]}`)
+  // one baseline: a dose line whose amount at the baseline time is as fitted's shares its note, said once; one whose
+  // own amount there differs keeps its own
+  const same = (a: number | null | undefined, b: number | null | undefined) => (finite(a) && finite(b) ? a === b : !finite(a) && !finite(b))
+  const shares = (doses ?? []).map((d, i) => noFold.fitted !== null && d.noFold === noFold.fitted && same(doseLines![i].line?.base, fittedLine?.base))
+  const shared = (doses ?? []).filter((_, i) => shares[i])
+  const their = (why: string) => why.replace(/^its /, 'their ').replace(/^it has /, 'they have ')
+  const fittedNote = noFold.fitted === null ? [] : !shared.length ? [`as fitted has no fold change: ${noFold.fitted}`]
+    : [`as fitted and ${shared.length === doses!.length ? 'every dose line' : `the dose line${shared.length === 1 ? '' : 's'} at ${shared.map((d) => d.pct).join(', ')} %`} have no fold change: ${their(noFold.fitted)}`]
+  const foldNotes = [
+    ...fittedNote,
+    ...(noFold.changed !== null ? [`your change has no fold change: ${noFold.changed}`] : []),
+    ...(doses ?? []).filter((d, i) => d.noFold !== null && !shares[i]).map((d) => `${d.label} has no fold change: ${d.noFold}`),
+  ]
+  if (doses) labels.doses = `your change, dose ${doses.map((d) => `${d.pct} %`).join(', ')}`
   return {
     key: n.key, title, long: `${ownerName(n, c)} ${title}`, entityId, entityKind: kind ?? null, scale, lineScale, note, atol, below, floorNotes, noFold, foldNotes, measured,
     measuredLeftOut: [...left].map(([reason, count]) => ({ reason, count })),
-    fitted, changed, derived, doses, derivedWhy, labels, empty,
+    fitted, changed, derived, doses, doseNote: doses ? 'dose 0 % is the model as fitted' : null, derivedWhy, labels, empty,
   }
 }
 
@@ -440,7 +461,7 @@ export function curvesCsv(cards: CardCurves[], o: { timeUnit: string; header: st
       add(`${card.long} · ${card.labels.measured}${r === null ? '' : `, replicate ${r}`} · ${card.scale}`, card.measured.filter((p) => p.replicate === r))
     if (card.fitted) add(`${card.long} · ${card.labels.fitted} · ${card.lineScale}${floor(card, card.below.fitted, card.noFold.fitted)}`, card.fitted)
     if (card.changed) add(`${card.long} · ${card.labels.changed} · ${card.lineScale}${floor(card, card.below.changed, card.noFold.changed)}`, card.changed)
-    for (const d of card.doses ?? []) add(`${card.long} · ${d.label}, ${ENGINE_LABEL} · ${card.lineScale}${floor(card, d.below)}`, d.pts)
+    for (const d of card.doses ?? []) add(`${card.long} · ${d.label}, ${ENGINE_LABEL} · ${card.lineScale}${floor(card, d.below, d.noFold)}`, d.pts)
     if (card.derived) add(`${card.long} · ${card.labels.derived} · ${card.scale}`, card.derived)
   }
   const rows = [...times].sort((a, b) => a - b).map((t) => Object.fromEntries(cols.map((col) => [col, col === timeCol ? t : (values.get(col)!.get(t) ?? null)])))

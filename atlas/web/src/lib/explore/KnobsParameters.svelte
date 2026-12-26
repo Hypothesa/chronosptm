@@ -20,6 +20,6 @@
 
 <KnobRows
   {groups} label="parameters" {disabled}
-  hint="◆ fitted value · shaded: the profile interval · a slider is logarithmic where its bounds are a decade or more apart"
+  hint="fitted value · shaded: the profile interval · a slider is logarithmic where its bounds are a decade or more apart"
   onedit={(id, v, commit) => onscenario(editParameter(scenario, knobs, id, Number(v)), commit)}
 />

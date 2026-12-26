@@ -3,7 +3,7 @@
   // and Copy link; then the distance to the measured data (distance.ts), computed by the atlas: per entity and in total, as
   // fitted → your change, with the points compared and the measured values left out, by reason.
   import type { Knobs } from '../engine/types'
-  import type { Distance, Distances } from './distance'
+  import { fmtDistance, type Distance, type Distances } from './distance'
   import { changeItems } from './knobrows'
   import type { Scenario } from './scenario'
 
@@ -25,8 +25,7 @@
 
   const NONE: Scenario = { experiments: [], params: {} }
   const items = $derived(changeItems(scenario, knobs, name))
-  const fmt = (d: Distance | null | undefined) => (!d ? '–' : d.rss === null ? 'none compared' : fmtRss(d.rss))
-  const fmtRss = (v: number) => (v !== 0 && Math.abs(v) < 1e-3 ? v.toExponential(2) : String(+v.toPrecision(4)))
+  const fmt = (d: Distance | null | undefined) => (d ? fmtDistance(d.rss) : '–')
   const changedOf = (id: string, kind: string) => changed?.entities.find((e) => e.entity_id === id && e.entity_kind === kind) ?? null
   const reasons = $derived(fitted?.total.reasons ?? [])
 </script>

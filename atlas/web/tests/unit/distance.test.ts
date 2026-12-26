@@ -14,7 +14,7 @@ import { Snapshot } from '../../src/lib/data/snapshot'
 import type { Measurement, Trajectory } from '../../src/lib/data/types'
 import { closeEngine, openModel, simulate, useHost } from '../../src/lib/engine/engine'
 import type { ModelHandle, Parity, SimResult } from '../../src/lib/engine/types'
-import { distance, simulatedRows, type Distance } from '../../src/lib/explore/distance'
+import { distance, fmtDistance, simulatedRows, type Distance } from '../../src/lib/explore/distance'
 import { SNAPSHOT, folderFetcher, haveSnapshot } from './helpers'
 
 /** nSeries of every rssBatch call, to see that the entities go in one call */
@@ -173,5 +173,17 @@ describe.skipIf(!haveCore || !haveSnapshot)('the distance of run-open-1 (demo sn
       const b = bound(r.points.filter((p) => p.entity_id === e.entity_id && p.entity_kind === e.entity_kind))
       expect(Math.abs(e.rss! - fromStored.entities[i].rss!), e.entity_id).toBeLessThanOrEqual(b + 1e-12 * fromStored.entities[i].rss!)
     }
+  })
+})
+
+describe('the distance in words', () => {
+  it('one formatter for the chip and the Changes table: 3 significant digits; none compared is said, never 0', () => {
+    expect(fmtDistance(97.99483576052181)).toBe('98')
+    expect(fmtDistance(12.181800064131876)).toBe('12.2')
+    expect(fmtDistance(2.2367658424659056)).toBe('2.24')
+    expect(fmtDistance(12345.6)).toBe('12300')
+    expect(fmtDistance(0)).toBe('0')
+    expect(fmtDistance(0.000123456)).toBe('1.23e-4')
+    expect(fmtDistance(null)).toBe('none compared')
   })
 })

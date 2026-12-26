@@ -1,12 +1,13 @@
 <script lang="ts">
   // One card of the Explorer's curves (cards.ts cardCurves): measured (circles, each replicate), as fitted (solid),
-  // your change (dashed), the dose response (thin dashed, each labelled at its right end) and derived (ptmcurve,
-  // dotted) on the card's one scale, named in its legend, with the playhead at t; in its header the distance to the
-  // measured data (distance.ts), as fitted → your change. A missing value is a gap in its line; nothing is drawn
-  // between two values the curve does not have.
+  // your change (dashed), the dose response (25 to 100 %, dotted, light to full; dosefan.ts places their labels) and
+  // derived (ptmcurve, dotted) on the card's one scale, named in its legend, with the playhead at t; in its header the
+  // distance to the measured data (distance.ts), as fitted → your change. A missing value is a gap in its line;
+  // nothing is drawn between two values the curve does not have.
   import { fmtNum } from '../plots/segments'
   import type { CardCurves, Pt } from './cards'
-  import type { Distance } from './distance'
+  import { fmtDistance, type Distance } from './distance'
+  import { fanDomain, fitLabels, offWords, placeLabels, shareLabels } from './dosefan'
 
   let { card, t, t0, t1, timeUnit, height, chip = null }: {
     card: CardCurves
@@ -24,18 +25,39 @@
   let width = $state(0)
   /** the plot's box: what the card's title, legend and note leave */
   let boxH = $state(0)
-  const M = $derived({ l: 46, r: card.doses ? 40 : 14, t: 8, b: 22 })
+  const ML = 46, MT = 8, MB = 22
+  /** a dose label as this browser lays it out (a hidden probe): its height and the width of a character; the labels
+   *  are at least a line apart, the off-chart ones (with their halo) a line and the halo */
+  let probe = $state<SVGTextElement | null>(null)
+  let line = $state({ h: 13, ch: 5.6 })
+  $effect(() => {
+    void width
+    if (!probe) return
+    const r = probe.getBoundingClientRect()
+    if (r.height > 0) line = { h: r.height, ch: r.width / (probe.textContent?.length || 1) }
+  })
+  const GAP = $derived(Math.ceil(line.h) + 1)
   const plotH = $derived(Math.max(60, boxH))
-  const iw = $derived(Math.max(10, width - M.l - M.r))
-  const ih = $derived(plotH - M.t - M.b)
+  const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
 
+  /** the y axis: measured, as fitted, your change and derived; each dose line unless it would make the span more than
+   *  3× wider (that line runs off the chart) */
+  const fan = $derived.by(() => {
+    const base = [...card.measured.map((p) => p.y), ...[card.fitted, card.changed, card.derived].flatMap((c) => (c ?? []).map((p) => p.y))].filter(finite)
+    const doses = (card.doses ?? []).map((d) => d.pts.map((p) => p.y))
+    return { any: base.length > 0 || doses.some((ys) => ys.some(finite)), ...fanDomain(base, doses) }
+  })
+  /** the dose lines that run off the chart, and where they go, in words */
+  const offs = $derived(
+    (card.doses ?? []).flatMap((d, i) => (fan.off[i] ? [{ pct: d.pct, ...offWords(d.pct, d.pts.map((p) => p.t), d.pts.map((p) => p.y), { lo: fan.lo, hi: fan.hi }, timeUnit) }] : [])),
+  )
+  // each has its own row of words outside the plot: above it for a line that goes up, below the time axis for one
+  // that goes down
+  const MTd = $derived(MT + offs.filter((o) => o.dir === 'up').length * GAP)
+  const ih = $derived(plotH - MTd - MB - offs.filter((o) => o.dir === 'down').length * GAP)
   const domain = $derived.by(() => {
-    const ys = [
-      ...card.measured.map((p) => p.y),
-      ...[card.fitted, card.changed, card.derived, ...(card.doses ?? []).map((d) => d.pts)].flatMap((c) => (c ?? []).map((p) => p.y)),
-    ].filter((y): y is number => y !== null && Number.isFinite(y))
-    if (!ys.length) return null
-    let lo = Math.min(...ys), hi = Math.max(...ys)
+    if (!fan.any) return null
+    let lo = fan.lo, hi = fan.hi
     if (lo === hi) {
       const d = Math.abs(lo) * 0.1 || 1
       lo -= d
@@ -44,8 +66,42 @@
     const pad = (hi - lo) * 0.06
     return [lo - pad, hi + pad] as const
   })
-  const x = (v: number) => M.l + ((v - t0) / (t1 - t0 || 1)) * iw
-  const y = (v: number) => (domain ? M.t + ih - ((v - domain[0]) / (domain[1] - domain[0])) * ih : 0)
+  const y = (v: number) => (domain ? MTd + ih - ((v - domain[0]) / (domain[1] - domain[0])) * ih : 0)
+
+  /** the dose lines' labels in the right column: at their line ends, shared where lines end within a pixel, spread
+   *  apart with leaders (dosefan.ts); a line that runs off the chart is labelled where it leaves instead */
+  const column = $derived.by(() => {
+    if (!card.doses || !domain) return []
+    const ends = card.doses.flatMap((d, i) => {
+      const last = fan.off[i] ? undefined : d.pts.findLast((p) => finite(p.y))
+      return last ? [{ y: y(last.y!), pct: d.pct, t: last.t }] : []
+    })
+    // the column runs the svg's height: beside the plot, clear of both axes' labels
+    const top = Math.ceil(line.h / 2) + 1, bottom = plotH - Math.ceil(line.h / 2) - 1
+    const groups = fitLabels(shareLabels(ends), top, bottom, GAP)
+    return placeLabels(groups.map((g) => ({ y: g.y, text: g.text })), top, bottom, GAP).map((p) => {
+      const members = ends.filter((e) => groups.find((g) => g.text === p.text)!.pcts.includes(e.pct))
+      // (their x is drawn from t: the column's width sets the plot's)
+      return { ...p, leaders: members.filter((e) => Math.abs(e.y - p.y) > 0.5 || members.length > 1).map((e) => ({ t: e.t, y: e.y })) }
+    })
+  })
+  const MR = $derived(card.doses ? Math.max(14, 12 + Math.max(0, ...column.map((c) => c.text.length)) * line.ch) : 14)
+  const iw = $derived(Math.max(10, width - ML - MR))
+  const x = (v: number) => ML + ((v - t0) / (t1 - t0 || 1)) * iw
+  /** the words of the lines that run off the chart, in their rows outside the plot (clear of the lines, the playhead and
+   *  both axes' labels), from where the line leaves, never into the label column */
+  const offLabels = $derived.by(() => {
+    let up = 0, down = 0
+    return offs.map((o) => {
+      const w = o.text.length * line.ch
+      const lx = Math.max(2, Math.min(x(o.exit) - 4, ML + iw - w))
+      const ly = o.dir === 'down' ? MTd + ih + 18 + GAP * down++ + GAP / 2 : MTd - 3 - GAP * up++ - GAP / 2
+      return { pct: o.pct, text: o.text, x: lx, y: ly }
+    })
+  })
+  /** the grade of a dose line: light (25 %) to full (100 %) */
+  const grade = (pct: number) => 0.25 + 0.75 * (pct / 100)
+  const clipId = $derived(`plot-${card.key.replace(/[^A-Za-z0-9_-]/g, '_')}`)
   /** a line through the points; a missing value starts a new piece */
   function path(pts: Pt[] | null): string {
     if (!pts || !domain) return ''
@@ -70,21 +126,7 @@
     return out
   })
   const xTicks = $derived([t0, (t0 + t1) / 2, t1])
-  /** each dose line's label at its last value, nudged apart so two never overlap (in the doses' own order) */
-  const doseLabels = $derived.by(() => {
-    if (!card.doses || !domain) return []
-    const ends = card.doses.map((d, i) => {
-      const last = d.pts.findLast((p) => p.y !== null && Number.isFinite(p.y))
-      return last ? { i, x: x(last.t) + 4, y: y(last.y!) + 3 } : null
-    }).filter((e): e is { i: number; x: number; y: number } => e !== null)
-    // apart by 10 px downwards, then back up from the plot's foot, then never above its top
-    const byY = [...ends].sort((a, b) => a.y - b.y)
-    for (let k = 1; k < byY.length; k++) byY[k].y = Math.max(byY[k].y, byY[k - 1].y + 10)
-    for (let k = byY.length - 1; k >= 0; k--) byY[k].y = Math.min(byY[k].y, k === byY.length - 1 ? M.t + ih + 3 : byY[k + 1].y - 10)
-    for (let k = 0; k < byY.length; k++) byY[k].y = Math.max(byY[k].y, k === 0 ? M.t + 8 : byY[k - 1].y + 10)
-    return card.doses.map((d, i) => ({ d, at: ends.find((e) => e.i === i) ?? null }))
-  })
-  const rss = (d: Distance | null) => (!d ? '–' : d.rss === null ? 'none' : d.rss !== 0 && Math.abs(d.rss) < 1e-3 ? d.rss.toExponential(2) : String(+d.rss.toPrecision(3)))
+  const rss = (d: Distance | null) => (d ? fmtDistance(d.rss) : '–')
   const chipTitle = $derived.by(() => {
     if (!chip?.fitted) return ''
     const part = (who: string, d: Distance | null) => (!d ? '' : `${who}: ${d.rss === null ? 'no point compared' : `${d.rss} over ${d.n} point${d.n === 1 ? '' : 's'}`}${d.left_out ? `, ${d.left_out} measured value${d.left_out === 1 ? '' : 's'} left out (${d.reasons.map((r) => `${r.count}: ${r.reason}`).join('; ')})` : ''}`)
@@ -105,7 +147,7 @@
     {#if card.measured.length}<li><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="3" class="meas" /></svg>{card.labels.measured}</li>{/if}
     {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg>{card.labels.fitted}</li>{/if}
     {#if card.changed}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="changed" /></svg>{card.labels.changed}</li>{/if}
-    {#if card.doses}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg>your change, dose {card.doses.map((d) => `${d.pct} %`).join(', ')}</li>{/if}
+    {#if card.doses}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{card.labels.doses?.replace(/ %/g, '\u00a0%')} <span class="dnote">· {card.doseNote?.replace(/ %/g, '\u00a0%')}</span></span></li>{/if}
     {#if card.derived}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="derived" /></svg>{card.labels.derived}</li>{/if}
   </ul>
   {#if card.note || card.derivedWhy || card.floorNotes.length || card.foldNotes.length || card.measuredLeftOut.length}
@@ -117,23 +159,31 @@
     {#if !domain}
       <p class="empty-card">{card.empty ?? 'No value to draw.'}</p>
     {:else if width > 0}
-      <svg {width} height={plotH} role="img" aria-label="{card.long}: {[card.measured.length ? card.labels.measured : '', card.fitted ? card.labels.fitted : '', card.changed ? card.labels.changed : '', card.doses ? `your change, dose ${card.doses.map((d) => `${d.pct} %`).join(', ')}` : '', card.derived ? card.labels.derived : ''].filter(Boolean).join('; ')}, over time">
+      <svg {width} height={plotH} role="img" aria-label="{card.long}: {[card.measured.length ? card.labels.measured : '', card.fitted ? card.labels.fitted : '', card.changed ? card.labels.changed : '', card.doses ? `${card.labels.doses} (${card.doseNote})` : '', card.derived ? card.labels.derived : ''].filter(Boolean).join('; ')}, over time">
         {#each yTicks as v (v)}
-          <line class="grid" x1={M.l} x2={M.l + iw} y1={y(v)} y2={y(v)} />
-          <text class="tick" x={M.l - 6} y={y(v) + 3} text-anchor="end">{fmtNum(v)}</text>
+          <line class="grid" x1={ML} x2={ML + iw} y1={y(v)} y2={y(v)} />
+          <text class="tick" x={ML - 6} y={y(v) + 3} text-anchor="end">{fmtNum(v)}</text>
         {/each}
         {#each xTicks as v, i (i)}
-          <text class="tick" x={x(v)} y={M.t + ih + 15} text-anchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>{fmtNum(v)}{i === 2 && timeUnit ? ` ${timeUnit}` : ''}</text>
+          <text class="tick" x={x(v)} y={MTd + ih + 15} text-anchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>{fmtNum(v)}{i === 2 && timeUnit ? ` ${timeUnit}` : ''}</text>
         {/each}
         <path class="derived" d={path(card.derived)} />
         <path class="fitted" d={path(card.fitted)} />
-        {#each doseLabels as { d, at } (d.pct)}
-          <path class="dose" d={path(d.pts)} style:stroke-opacity={0.35 + 0.6 * (d.pct / 100)}><title>{d.label}</title></path>
-          {#if at}<text class="dose-label" x={at.x} y={at.y}>{d.pct} %</text>{/if}
-        {/each}
+        {#if card.doses}
+          <defs><clipPath id={clipId}><rect x={ML} y={MTd} width={iw} height={ih} /></clipPath></defs>
+          <g clip-path="url(#{clipId})">
+            {#each card.doses as d (d.pct)}<path class="dose" data-pct={d.pct} d={path(d.pts)} style:stroke-opacity={grade(d.pct)}><title>{d.label}</title></path>{/each}
+          </g>
+          {#each column as c (c.text)}
+            {#each c.leaders as l, k (k)}<line class="leader" x1={x(l.t) + 2} y1={l.y} x2={ML + iw + 3} y2={c.y} />{/each}
+            <text class="dose-label" data-testid="dose-label" x={ML + iw + 5} y={c.y} dominant-baseline="central">{c.text}</text>
+          {/each}
+          {#each offLabels as o (o.pct)}<text class="dose-label off" data-testid="dose-label" x={o.x} y={o.y} dominant-baseline="central">{o.text}</text>{/each}
+          <text class="dose-label" bind:this={probe} x="0" y="0" visibility="hidden" aria-hidden="true">100 % ↓ to −20.3 by 240 min</text>
+        {/if}
         <path class="changed" d={path(card.changed)} />
         {#each card.measured as p, i (i)}<circle class="meas" cx={x(p.t)} cy={y(p.y)} r="3"><title>{card.labels.measured}{p.replicate ? `, replicate ${p.replicate}` : ''}: {fmtNum(p.y)} at {fmtNum(p.t)}{timeUnit ? ` ${timeUnit}` : ''}</title></circle>{/each}
-        <line class="playhead" data-testid="playhead" x1={x(head)} x2={x(head)} y1={M.t} y2={M.t + ih} />
+        <line class="playhead" data-testid="playhead" x1={x(head)} x2={x(head)} y1={MTd} y2={MTd + ih} />
       </svg>
     {/if}
   </div>
@@ -156,8 +206,11 @@
   .fitted { stroke: var(--atlas-ink); stroke-width: 1.8; }
   .changed { stroke: var(--atlas-change); stroke-width: 2; stroke-dasharray: 6 4; }
   .derived { stroke: var(--atlas-ink-3); stroke-width: 1.5; stroke-dasharray: 1.5 3; }
-  .dose { stroke: var(--atlas-change); stroke-width: 1.2; stroke-dasharray: 3 3; }
-  .dose-label { font-size: 9.5px; fill: var(--atlas-ink-2); }
+  /* dotted, light (25 %) to full (100 %): their order reads without colour */
+  .dose { stroke: var(--atlas-change); stroke-width: 1.6; stroke-dasharray: 0.1 3.2; stroke-linecap: round; }
+  .leader { stroke: var(--atlas-ink-3); stroke-width: 0.6; }
+  .dose-label { font-size: 9.5px; fill: var(--atlas-ink-2); font-variant-numeric: tabular-nums; }
+  .dnote { color: var(--atlas-ink-3); }
   .chip { margin-left: auto; flex: none; padding: 0 8px; border-radius: 999px; background: var(--atlas-surface-2); color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .chip b { color: var(--atlas-change); }
   .meas { fill: var(--atlas-surface); stroke: var(--atlas-ink); stroke-width: 1.4; }

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Knobs, KnobParameter } from '../../src/lib/engine/types'
 import {
-  changeItems, doseOf, editExperiment, editParameter, experimentGroups, filterGroups, FOLD_AT, parameterGroups, startsFolded, withDose, withWindow,
+  changeItems, doseOf, doseRuns, editExperiment, editParameter, experimentGroups, filterGroups, FOLD_AT, parameterGroups, startsFolded, windowRefusal, withDose, withWindow,
   type KnobGroup, type KnobRow,
 } from '../../src/lib/explore/knobrows'
 import { d5Misses, decode, encode, toValues, type Scenario } from '../../src/lib/explore/scenario'
@@ -93,7 +93,11 @@ describe('the knob rows (Experiments and Parameters share them)', () => {
     // τ's reference is the lifted model's own pulse_tau, never a default of the page; nothing to change before "at t"
     expect(tau.control).toMatchObject({ kind: 'slider', value: fitted.get('atlas_pulse_tau_K1'), ref: fitted.get('atlas_pulse_tau_K1') })
     expect(tau.disabled).toMatch(/at t/)
+    // disabled: the status says why, in words (never a bare value)
+    expect(tau.status).toBe('move ‘at t’ first')
     const s = editExperiment(none, KNOBS, 'withdraw-at:K1', 60)
+    // withdrawn, τ still the model's own: no change
+    expect(row(experimentGroups(KNOBS, s, name), 'withdraw-tau:K1')).toMatchObject({ status: 'no change', changed: false, disabled: null })
     expect(s.experiments).toEqual([{ kind: 'withdraw', kinase: 'K1', toff: 60, tau: fitted.get('atlas_pulse_tau_K1') }])
     const s2 = editExperiment(s, KNOBS, 'withdraw-tau:K1', 10)
     expect(s2.experiments).toEqual([{ kind: 'withdraw', kinase: 'K1', toff: 60, tau: 10 }])
@@ -109,9 +113,22 @@ describe('the knob rows (Experiments and Parameters share them)', () => {
     expect(s.experiments).toEqual([{ kind: 'inhibit', kinase: 'K1', fraction: 0.8 }])
     s = withWindow(s, 'K1', 30, 60)
     expect(s.experiments).toEqual([{ kind: 'inhibit', kinase: 'K1', fraction: 0.8, ton: 30, toff: 60 }])
+    // a window the model cannot take is refused, with the reason in words (as decode refuses it), and changes nothing
+    expect(windowRefusal(30, 60)).toBeNull()
+    expect(windowRefusal(null, null)).toBeNull()
+    expect(windowRefusal(60, 30)).toBe('the window must end after it starts')
+    expect(windowRefusal(null, 0)).toBe('the window must end after it starts')
+    expect(windowRefusal(-5, null)).toBe('the window cannot start before t = 0')
+    expect(windowRefusal(Number.NaN, 60)).toBe('a time must be a number')
+    expect(withWindow(s, 'K1', 60, 30)).toBe(s)
+    expect(withWindow(s, 'K1', -5, null)).toBe(s)
     s = withDose(s, 'inhibit:K1', true)
     expect(s.experiments).toEqual([{ kind: 'dose', of: { kind: 'inhibit', kinase: 'K1', fraction: 0.8, ton: 30, toff: 60 } }])
     expect(doseOf(s)).toEqual(s.experiments[0])
+    // the doses simulated: that row alone on the model as fitted; 0 % is the model as fitted, never simulated
+    const runs = doseRuns(doseOf(s)!, KNOBS)
+    expect(runs.map((r) => r.fraction)).toEqual([0.25, 0.5, 0.75, 1])
+    expect(runs[0].scenario).toEqual({ experiments: [{ kind: 'inhibit', kinase: 'K1', fraction: 0.25, ton: 30, toff: 60 }], params: {} })
     // the fraction moves inside the dose; the row says both
     s = editExperiment(s, KNOBS, 'inhibit:K1', 50)
     expect(s.experiments).toEqual([{ kind: 'dose', of: { kind: 'inhibit', kinase: 'K1', fraction: 0.5, ton: 30, toff: 60 } }])
