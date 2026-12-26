@@ -1,0 +1,113 @@
+// The Explorer's view in its link (#/model/<run_id>?…): what is shown and how, so a copied link reproduces the view.
+// Panel sizes are a personal preference and stay out of it (panels.ts, local storage).
+//   style   cascade | sbgn             the network band's drawing (default cascade)
+//   net     open | closed              the network band (default closed)
+//   plots   open | closed              the curves (default open); never closed together with the band
+//   knobs   open | closed              the knobs panel (default open; closed: a rail)
+//   t       a time ≥ 0, the run's unit the playhead (default: the page's, the end of the run)
+//   cp      1                          change points shown (F8)
+//   entity  an entity id of the export, or a model id   the entity whose curves are chosen
+//   sim     k[:pool]                   similar curves, top k (F10); k clamped to 1–20, pool measured | model | both
+//   zen     1                          Zen mode (H2)
+//   x       scenario.ts encode()       the changes (decoded against the run's knobs.json by the page)
+import type { NetStyle } from './netFrame'
+
+export type Shown = 'open' | 'closed'
+export type SimPool = 'measured' | 'model' | 'both'
+
+export interface ExploreState {
+  style: NetStyle
+  net: Shown
+  plots: Shown
+  knobs: Shown
+  /** null: the page's default time */
+  t: number | null
+  cp: boolean
+  entity: string | null
+  /** null: similar curves off */
+  sim: { k: number; pool: SimPool } | null
+  zen: boolean
+  /** the `x=` text as it is in the link; null: no change */
+  x: string | null
+}
+
+export const DEFAULT_STATE: ExploreState = { style: 'cascade', net: 'closed', plots: 'open', knobs: 'open', t: null, cp: false, entity: null, sim: null, zen: false, x: null }
+export const K_MIN = 1
+export const K_MAX = 20
+const POOLS: readonly SimPool[] = ['measured', 'model', 'both']
+
+/**
+ * The view a link's parameters give. A value the page cannot use is left out (the default stands) and named in
+ * `dropped`, in words, for the page's notice; k is clamped to 1–20; a link that closes both the band and the curves
+ * shows the curves.
+ */
+export function readState(params: Record<string, string>, dropped: string[] = []): ExploreState {
+  const s: ExploreState = { ...DEFAULT_STATE }
+  const has = (k: string) => Object.hasOwn(params, k)
+  const choose = <T extends string>(k: string, of: readonly T[], words: string): T | undefined => {
+    if (!has(k)) return undefined
+    if ((of as readonly string[]).includes(params[k])) return params[k] as T
+    dropped.push(`${k}=${params[k]} (not ${words})`)
+    return undefined
+  }
+  const flag = (k: string): boolean => {
+    if (!has(k)) return false
+    if (params[k] === '1') return true
+    dropped.push(`${k}=${params[k]} (not 1)`)
+    return false
+  }
+  s.style = choose('style', ['cascade', 'sbgn'] as const, 'cascade or sbgn') ?? s.style
+  s.net = choose('net', ['open', 'closed'] as const, 'open or closed') ?? s.net
+  s.plots = choose('plots', ['open', 'closed'] as const, 'open or closed') ?? s.plots
+  s.knobs = choose('knobs', ['open', 'closed'] as const, 'open or closed') ?? s.knobs
+  if (has('t')) {
+    const t = params.t.trim() === '' ? NaN : Number(params.t)
+    if (Number.isFinite(t) && t >= 0) s.t = t
+    else dropped.push(`t=${params.t} (not a time of 0 or more)`)
+  }
+  s.cp = flag('cp')
+  if (has('entity') && params.entity !== '') s.entity = params.entity
+  if (has('sim')) s.sim = readSim(params.sim, dropped)
+  s.zen = flag('zen')
+  if (has('x') && params.x !== '') s.x = params.x
+  if (s.net === 'closed' && s.plots === 'closed') {
+    s.plots = 'open'
+    dropped.push('plots=closed (the band and the curves cannot both be closed, so the curves are shown)')
+  }
+  return s
+}
+
+function readSim(text: string, dropped: string[]): ExploreState['sim'] {
+  const m = /^(-?\d+)(?::(.*))?$/.exec(text)
+  if (!m) {
+    dropped.push(`sim=${text} (not k or k:pool)`)
+    return null
+  }
+  const why: string[] = []
+  const asked = Number(m[1])
+  const k = Math.min(Math.max(asked, K_MIN), K_MAX)
+  if (k !== asked) why.push(`k ${asked} is outside ${K_MIN}–${K_MAX}, so ${k} is used`)
+  let pool: SimPool = 'both'
+  if (m[2] !== undefined) {
+    if ((POOLS as readonly string[]).includes(m[2])) pool = m[2] as SimPool
+    else why.push(`pool ${m[2]} is not measured, model or both, so both is used`)
+  }
+  if (why.length) dropped.push(`sim=${text}: ${why.join('; ')}`)
+  return { k, pool }
+}
+
+/** The query of a view (without "?"): only what differs from the defaults, always in the same order. */
+export function writeState(s: ExploreState): string {
+  const q = new URLSearchParams()
+  if (s.entity !== null) q.set('entity', s.entity)
+  if (s.style !== DEFAULT_STATE.style) q.set('style', s.style)
+  if (s.net !== DEFAULT_STATE.net) q.set('net', s.net)
+  if (s.plots !== DEFAULT_STATE.plots) q.set('plots', s.plots)
+  if (s.knobs !== DEFAULT_STATE.knobs) q.set('knobs', s.knobs)
+  if (s.t !== null) q.set('t', String(s.t))
+  if (s.cp) q.set('cp', '1')
+  if (s.sim) q.set('sim', s.sim.pool === 'both' ? String(s.sim.k) : `${s.sim.k}:${s.sim.pool}`)
+  if (s.zen) q.set('zen', '1')
+  if (s.x !== null) q.set('x', s.x)
+  return q.toString()
+}

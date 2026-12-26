@@ -355,9 +355,9 @@ describe('the hover card', () => {
     expect(nodeCard(n('protein:T1'), FITTED, other, 10, { tolerance: TOL, timeUnit: 'min' }).rows.map((r) => r.label)).toEqual(['as fitted', 'your change'])
   })
 
-  it('goes right of its anchor and below it where there is room, else left and above', () => {
-    expect(cardStyle({ x: 10, y: 10, w: 100, h: 50 }, 1200, 320)).toBe('left: 118px; top: 10px')
-    expect(cardStyle({ x: 1100, y: 250, w: 100, h: 50 }, 1200, 320)).toBe('right: 108px; bottom: 20px')
+  it('goes right of its anchor and below it where there is room, else left and above; never taller than the drawing has room for', () => {
+    expect(cardStyle({ x: 10, y: 10, w: 100, h: 50 }, 1200, 320)).toBe('left: 118px; top: 10px; max-height: 310px')
+    expect(cardStyle({ x: 1100, y: 250, w: 100, h: 50 }, 1200, 320)).toBe('right: 108px; bottom: 20px; max-height: 300px')
   })
 })
 

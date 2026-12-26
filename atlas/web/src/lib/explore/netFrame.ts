@@ -259,11 +259,13 @@ export function tickY(a: Area, curve: 'fitted' | 'changed'): [number, number] {
 }
 
 /** Where a card goes in the drawing: right of its anchor and level with its top where it fits, else left; above it
- *  in the lower half. */
+ *  in the lower half. It is never taller than the drawing has room for on that side (a card with many evidence rows
+ *  is cut at the drawing's edge, .net-card in atlas.css), so it stays inside the band. */
 export function cardStyle(a: Area, width: number, height: number, cardWidth = 280): string {
   const x = a.x + a.w + 8 + cardWidth <= width ? `left: ${a.x + a.w + 8}px` : `right: ${width - a.x + 8}px`
-  const y = a.y < height / 2 ? `top: ${a.y}px` : `bottom: ${height - a.y - a.h}px`
-  return `${x}; ${y}`
+  const upper = a.y < height / 2
+  const y = upper ? `top: ${a.y}px` : `bottom: ${height - a.y - a.h}px`
+  return `${x}; ${y}; max-height: ${Math.max(0, upper ? height - a.y : a.y + a.h)}px`
 }
 
 // ------------------------------------------------------------------ the node's hover card

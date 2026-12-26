@@ -101,7 +101,7 @@ pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border)
 .net-mark.up { fill: var(--atlas-up); }
 .net-mark.down { fill: var(--atlas-down); }
 /* the network band's hover cards (lib/explore: a node's values in NetNodeCard, an edge's in NetEdgeCard) */
-.net-card { position: absolute; z-index: 3; width: 280px; box-sizing: border-box; pointer-events: none; background: var(--atlas-surface); color: var(--atlas-ink); border: 1px solid var(--atlas-border-strong); border-radius: 10px; box-shadow: 0 6px 20px color-mix(in srgb, var(--atlas-ink) 18%, transparent); padding: 8px 12px; font-size: var(--pkv-text-xs); line-height: 1.35; }
+.net-card { position: absolute; z-index: 3; width: 280px; box-sizing: border-box; overflow: hidden; pointer-events: none; background: var(--atlas-surface); color: var(--atlas-ink); border: 1px solid var(--atlas-border-strong); border-radius: 10px; box-shadow: 0 6px 20px color-mix(in srgb, var(--atlas-ink) 18%, transparent); padding: 8px 12px; font-size: var(--pkv-text-xs); line-height: 1.35; }
 .net-card h5 { margin: 0 0 4px; font-size: var(--pkv-text-sm); overflow-wrap: anywhere; }
 .net-card h5 .kind, .net-card .param { color: var(--atlas-ink-3); font-weight: 400; }
 .net-card table { border-collapse: collapse; width: 100%; }

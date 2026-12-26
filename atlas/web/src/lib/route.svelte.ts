@@ -5,10 +5,10 @@
 //   #/kinase/<node id>     a kinase      #/source/<derived source key>   ptmcurve curves
 //   #/tf/<node id>         a TF          #/similar/<curve id>            similar curves
 //   #/study/<study key>    a study       #/network/<node id>             a network neighbourhood
-//   #/run/<run id>         a run
+//   #/run/<run id>         a run         #/model/<run id>                the Explorer of a run's fitted model
 // The id is URI-encoded (curve ids hold "|"); `?k=v` after the id carries page options (hops=2, panel=…).
 
-export const PAGES = ['home', 'site', 'protein', 'kinase', 'tf', 'study', 'run', 'network', 'files', 'sql', 'source', 'similar', 'about'] as const
+export const PAGES = ['home', 'site', 'protein', 'kinase', 'tf', 'study', 'run', 'model', 'network', 'files', 'sql', 'source', 'similar', 'about'] as const
 export type Page = (typeof PAGES)[number]
 
 export interface Route {

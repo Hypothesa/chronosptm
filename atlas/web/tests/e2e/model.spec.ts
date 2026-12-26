@@ -1,0 +1,402 @@
+// The Model page (#/model/<run_id>), the Explorer of a run's fitted model, over the demo snapshot (invented data): the
+// network band, the curves and the knobs panel, each hidden, shown and resized; a model that cannot run here; the
+// network band's renderers in a real page (moved here from F4); and the curves' CSV.
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import type { Page } from '@playwright/test'
+import { test, expect, settled, clean } from './fixtures'
+
+const MODEL = '/model/run-open-1'
+const LABEL = 'simulated by the atlas (sbmlsim-core 0.106.0)'
+const x = (...items: unknown[]) => encodeURIComponent(JSON.stringify(items))
+const KNOCKOUT = x(['knockout', 'K10001'])
+
+/** The page's run-open-1 with its parity.json changed (atlas.json then lists the new sha256, as a snapshot sealed that
+ *  way would). The service worker is blocked in the tests that use it, so every file comes from the routes. */
+async function patchParity(page: Page, change: (p: any) => void) {
+  const path = 'runs/run-open-1/engine/parity.json'
+  const parity = JSON.parse(readFileSync(`dist/data/${path}`, 'utf8'))
+  change(parity)
+  const body = Buffer.from(JSON.stringify(parity))
+  const sha256 = createHash('sha256').update(body).digest('hex')
+  await page.route('**/data/atlas.json', async (route) => {
+    const res = await route.fetch()
+    const atlas = await res.json()
+    Object.assign(atlas.files.find((f: { path: string }) => f.path === path), { sha256, bytes: body.byteLength })
+    await route.fulfill({ response: res, body: JSON.stringify(atlas) })
+  })
+  await page.route(`**/data/${path}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body }))
+}
+
+const box = async (page: Page, testid: string) => (await page.getByTestId(testid).boundingBox())!
+/** A path's curve whatever the plot's height: its x in px, its y over the path's own range (0 to 1). */
+const shape = (d: string | null) => {
+  const pts = [...(d ?? '').matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])])
+  const ys = pts.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys)
+  return pts.map(([px, py]) => [px, (py - lo) / (hi - lo || 1)])
+}
+/** The engine has answered: a simulation, or the stored curves when the model does not run here. */
+const answered = (page: Page) => expect(page.getByTestId('engine-status')).toHaveText(/simulated by the atlas|stored curves only/)
+
+test.describe('the Explorer', () => {
+  test('model opens with the band closed, cascade, and the knobs shown', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    await clean(page)
+    const band = page.getByTestId('net-band')
+    await expect(page.getByTestId('net-toggle')).toHaveAttribute('aria-expanded', 'false')
+    await expect(band).toContainText('Network')
+    await expect(band.getByRole('button', { name: 'Cascade' })).toHaveAttribute('aria-pressed', 'true')
+    await expect(band.getByRole('button', { name: 'SBGN' })).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.getByTestId('net-changes')).toHaveText('no change')
+    await expect(page.getByTestId('net-cascade')).toHaveCount(0)
+    expect((await box(page, 'net-band')).height).toBeLessThanOrEqual(40)
+    const knobs = page.getByTestId('knobs')
+    await expect(knobs).toBeVisible()
+    await expect(knobs.getByRole('tab')).toHaveText(['Experiments', 'Parameters', 'Changes'])
+    expect(Math.round((await box(page, 'knobs')).width)).toBe(330)
+    // the first gene of the model: its two sites, mRNA and protein
+    await expect(page.getByTestId('entity-name')).toHaveText('GENEP1')
+    await expect(page.getByTestId('card').locator('h3')).toHaveText(['S5 phospho', 'T9 phospho', 'mRNA', 'Protein'])
+    await expect(page.getByTestId('engine-status')).toContainText(LABEL)
+    const legend = page.getByTestId('card').first().getByTestId('legend')
+    await expect(legend).toContainText('measured')
+    await expect(legend).toContainText(`as fitted, ${LABEL}`)
+    await expect(legend).not.toContainText('your change')
+  })
+
+  test('the band opens and closes, and the knobs fold to a rail; the URL keeps both', async ({ page, go }) => {
+    await go(MODEL)
+    await page.getByTestId('net-toggle').click()
+    await expect(page.getByTestId('net-cascade')).toBeVisible()
+    await expect(page).toHaveURL(/[?&]net=open/)
+    expect(Math.round((await box(page, 'net-band')).height)).toBe(320)
+    await page.getByTestId('knobs-toggle').click()
+    await expect(page).toHaveURL(/[?&]knobs=closed/)
+    await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
+    expect(Math.round((await box(page, 'knobs')).width)).toBe(48)
+    await page.reload()
+    await settled(page)
+    await expect(page.getByTestId('net-cascade')).toBeVisible()
+    expect(Math.round((await box(page, 'knobs')).width)).toBe(48)
+    await page.getByTestId('net-toggle').click()
+    await expect(page.getByTestId('net-cascade')).toHaveCount(0)
+    await expect(page).not.toHaveURL(/net=/)
+    await page.getByTestId('knobs-toggle').click()
+    await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(3)
+    await expect(page).not.toHaveURL(/knobs=/)
+  })
+
+  test('each panel hides and the URL keeps it; band and curves are never both hidden', async ({ page, go }) => {
+    await go(MODEL)
+    const before = await box(page, 'curves')
+    // hiding the curves while the band is closed opens the band, which takes their room
+    await page.getByTestId('plots-toggle').click()
+    await expect(page).toHaveURL(/[?&]plots=closed/)
+    await expect(page).toHaveURL(/[?&]net=open/)
+    await expect(page.getByTestId('card')).toHaveCount(0)
+    await expect(page.getByTestId('curves')).toContainText('Curves')
+    await expect(page.getByTestId('net-cascade')).toBeVisible()
+    expect((await box(page, 'curves')).height).toBeLessThanOrEqual(40)
+    expect((await box(page, 'net-band')).height).toBeGreaterThan(before.height - 40)
+    await page.reload()
+    await settled(page)
+    await expect(page.getByTestId('card')).toHaveCount(0)
+    await expect(page.getByTestId('net-cascade')).toBeVisible()
+    // hiding the band while the curves are hidden opens the curves
+    await page.getByTestId('net-toggle').click()
+    await expect(page.getByTestId('card')).toHaveCount(4)
+    await expect(page.getByTestId('net-cascade')).toHaveCount(0)
+    await expect(page).not.toHaveURL(/plots=|net=/)
+    // a link that closes both shows the curves, and says why
+    await go(`${MODEL}?net=closed&plots=closed`)
+    await expect(page.getByTestId('card')).toHaveCount(4)
+    await expect(page.getByTestId('notice')).toContainText('the band and the curves cannot both be closed')
+  })
+
+  test('the splitters resize the band and the knobs within their limits, by mouse and by keyboard; sizes survive a reload; a double click restores the default', async ({ page, go }) => {
+    await go(`${MODEL}?net=open`)
+    const split = page.getByTestId('split-band')
+    const height = async () => Math.round((await box(page, 'net-band')).height)
+    const drag = async (testid: string, dx: number, dy: number) => {
+      const b = await box(page, testid)
+      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2 + dy, { steps: 6 })
+      await page.mouse.up()
+    }
+    await expect(split).toHaveAttribute('role', 'separator')
+    await expect(split).toHaveAttribute('aria-valuenow', '320')
+    expect(await height()).toBe(320)
+    await drag('split-band', 0, 60)
+    expect(await height()).toBe(380)
+    await expect(split).toHaveAttribute('aria-valuenow', '380')
+    // past the limit: the curves keep their 240 px
+    await drag('split-band', 0, 2000)
+    const max = Number(await split.getAttribute('aria-valuemax'))
+    expect(await height()).toBe(max)
+    expect((await box(page, 'curves')).height).toBeGreaterThanOrEqual(239)
+    await drag('split-band', 0, -2000)
+    expect(await height()).toBe(160)
+    // the keyboard
+    await split.focus()
+    await page.keyboard.press('End')
+    expect(await height()).toBe(max)
+    await page.keyboard.press('Home')
+    expect(await height()).toBe(160)
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    expect(await height()).toBe(192)
+    await page.keyboard.press('ArrowUp')
+    expect(await height()).toBe(176)
+    // the knobs: 280 to 560 px
+    const knobs = page.getByTestId('split-knobs')
+    const width = async () => Math.round((await box(page, 'knobs')).width)
+    await expect(knobs).toHaveAttribute('aria-valuenow', '330')
+    await drag('split-knobs', -100, 0)
+    expect(await width()).toBe(430)
+    await drag('split-knobs', -1000, 0)
+    expect(await width()).toBe(560)
+    await drag('split-knobs', 1000, 0)
+    expect(await width()).toBe(280)
+    await knobs.focus()
+    await page.keyboard.press('ArrowLeft')
+    expect(await width()).toBe(296)
+    await page.keyboard.press('End')
+    expect(await width()).toBe(560)
+    await page.keyboard.press('Home')
+    expect(await width()).toBe(280)
+    // sizes are kept across a reload (local storage), not in the URL
+    await expect(page).not.toHaveURL(/176|280/)
+    await page.reload()
+    await settled(page)
+    expect(await height()).toBe(176)
+    expect(await width()).toBe(280)
+    // a double click restores the default
+    await split.dblclick()
+    expect(await height()).toBe(320)
+    await knobs.dblclick()
+    expect(await width()).toBe(330)
+  })
+
+  test('the entity picker changes the cards and writes entity to the URL', async ({ page, go }) => {
+    await go(MODEL)
+    await expect(page.getByTestId('entity-strip')).toContainText('gene')
+    await expect(page.getByTestId('entity-strip')).toContainText('P10001')
+    await page.getByTestId('entity-picker').click()
+    await page.getByTestId('entity-search').fill('GENEP2')
+    await expect(page.getByRole('option')).toHaveCount(1)
+    await page.getByRole('option', { name: /GENEP2/ }).click()
+    await expect(page).toHaveURL(/[?&]entity=P10002/)
+    await expect(page.getByTestId('entity-name')).toHaveText('GENEP2')
+    await expect(page.getByTestId('card').locator('h3')).toHaveText(['Y3 phospho', 'mRNA', 'Protein'])
+    // the kinase, found by its id
+    await page.getByTestId('entity-picker').click()
+    await page.getByTestId('entity-search').fill('K10001')
+    await page.getByRole('option', { name: /K10001/ }).click()
+    await expect(page.getByTestId('card').locator('h3')).toHaveText(['Kinase activity'])
+    // a site's id opens its gene with that site first
+    await go(`${MODEL}?entity=P10001-T-9-phospho`)
+    await expect(page.getByTestId('card').locator('h3')).toHaveText(['T9 phospho', 'S5 phospho', 'mRNA', 'Protein'])
+  })
+
+  test('the segmented controls show the selected choice in both themes', async ({ page, go }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    await go(MODEL)
+    for (const [scheme, accent, surface] of [['light', 'rgb(15, 118, 110)', 'rgb(255, 255, 255)'], ['dark', 'rgb(157, 153, 255)', 'rgb(18, 24, 41)']] as const) {
+      if (scheme === 'dark') await page.getByRole('button', { name: 'Switch to dark theme' }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', scheme)
+      for (const [on, off] of [['Cascade', 'SBGN'], ['Chosen', 'All']]) {
+        const pressed = page.getByRole('button', { name: on, exact: true })
+        const other = page.getByRole('button', { name: off, exact: true })
+        await expect(pressed).toHaveAttribute('aria-pressed', 'true')
+        await expect(pressed).toHaveCSS('color', accent)
+        await expect(pressed).toHaveCSS('background-color', surface)
+        await expect(other).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+        expect(await other.evaluate((e) => getComputedStyle(e).color)).not.toBe(accent)
+      }
+    }
+  })
+})
+
+test.describe('a model that cannot run here', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  test('a run that fails parity shows stored trajectories and no knobs', async ({ page, go }) => {
+    await patchParity(page, (p) => Object.assign(p, { reproduces: false, n_failed: 3, reason: '3 of 69 stored points differ beyond the tolerance (invented for this test)' }))
+    await go(MODEL)
+    await answered(page)
+    await expect(page.getByTestId('unavailable')).toHaveText("The compiled model was not shown to reproduce this run's stored trajectories, so it is not run: 3 of 69 stored points differ beyond the tolerance (invented for this test).")
+    const card = page.getByTestId('card').first()
+    await expect(card.getByTestId('legend')).toContainText('as fitted, stored trajectories')
+    await expect(card.locator('path.fitted')).toHaveAttribute('d', /^M.+L/)
+    await expect(page.getByText(LABEL)).toHaveCount(0)
+    const knobs = page.getByTestId('knobs')
+    await expect(knobs.getByRole('tab')).toHaveCount(0)
+    await expect(knobs).toContainText('No knobs')
+    await expect(page.getByTestId('engine-status')).toHaveText('stored curves only')
+    // the band draws the stored fit
+    await page.getByTestId('net-toggle').click()
+    await expect(page.getByTestId('net-cascade')).toBeVisible()
+    await expect(page.getByTestId('net-legend')).toContainText('as fitted, stored trajectories')
+    await expect(page.getByTestId('net-legend')).not.toContainText('your change')
+  })
+
+  test('a browser without wasm SIMD shows the reason', async ({ page, go }) => {
+    await page.addInitScript(() => {
+      WebAssembly.validate = () => false
+    })
+    await go(MODEL)
+    await answered(page)
+    await expect(page.getByTestId('unavailable')).toHaveText('This browser cannot run the model: sbmlsim-core 0.106.0 needs WebAssembly fixed-width SIMD (Chrome 91, Firefox 89, Safari 16.4 or newer).')
+    await expect(page.getByTestId('card').first().getByTestId('legend')).toContainText('as fitted, stored trajectories')
+    await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
+  })
+
+  test('a solver stop keeps the last good curve and names the time', async ({ page, go }) => {
+    // 40 steps between outputs: enough for the fit and for D5, not for an inhibition that starts at t = 30 (the
+    // solver is the same wasm in every browser, so it stops at the same time in each)
+    await patchParity(page, (p) => (p.settings.maximum_num_steps = 40))
+    await go(`${MODEL}?x=${x(['d5'])}`)
+    const changed = page.getByTestId('card').first().locator('path.changed')
+    await expect(changed).toHaveAttribute('d', /^M.+L/)
+    const last = await changed.getAttribute('d')
+    await expect(page.getByTestId('net-changes')).toHaveText('1 change')
+    await page.evaluate((h) => (location.hash = h), `#${MODEL}?x=${x(['inhibit', 'K10001', 1, 30, 60])}`)
+    await expect(page.getByTestId('sim-failure')).toHaveText(/^The solver stopped at t = 30\.6 min: .+\. The dashed curve is your last change the solver finished\.$/)
+    // the same curve (the note above the panels makes the cards a little shorter, so not the same pixels)
+    const before = shape(last), after = shape(await changed.getAttribute('d'))
+    expect(before.length).toBeGreaterThan(200)
+    expect(after.length).toBe(before.length)
+    after.forEach(([px, py], i) => {
+      expect(px).toBe(before[i][0])
+      expect(Math.abs(py - before[i][1])).toBeLessThan(0.02)
+    })
+    await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(3)
+  })
+})
+
+// Moved here from F4: the renderers in a real page.
+test.describe('the network band', () => {
+  test('applyFrame writes attributes only (a MutationObserver sees no childList change over 100 frames)', async ({ page, go }) => {
+    for (const style of ['cascade', 'sbgn']) {
+      await go(`${MODEL}?net=open&style=${style}&x=${KNOCKOUT}`)
+      await expect(page.getByTestId(`net-${style}`)).toBeVisible()
+      await expect(page.getByTestId('net-changes')).toHaveText('1 change')
+      await expect(page.locator(`[data-testid=net-${style}] .net-halo[visibility=visible]`).first()).toBeAttached()
+      const counts = await page.evaluate(async (s) => {
+        const svg = document.querySelector(`[data-testid=net-${s}] svg`)!
+        const input = document.querySelector<HTMLInputElement>('[data-testid=scrubber]')!
+        const seen: Record<string, number> = { childList: 0, attributes: 0, characterData: 0 }
+        const mo = new MutationObserver((rs) => rs.forEach((r) => seen[r.type]++))
+        mo.observe(svg, { subtree: true, childList: true, attributes: true, characterData: true })
+        const lo = Number(input.min), hi = Number(input.max)
+        for (let i = 0; i < 100; i++) {
+          input.value = String(lo + ((hi - lo) * (i % 50)) / 49)
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+          await new Promise((r) => requestAnimationFrame(r))
+        }
+        await new Promise((r) => setTimeout(r, 50))
+        mo.disconnect()
+        return seen
+      }, style)
+      expect(counts.childList, style).toBe(0)
+      expect(counts.characterData, style).toBe(0)
+      expect(counts.attributes, style).toBeGreaterThan(100)
+    }
+  })
+
+  test('cascade is the default and SBGN switches; the URL keeps style', async ({ page, go }) => {
+    await go(`${MODEL}?net=open`)
+    await expect(page.getByTestId('net-cascade')).toBeVisible()
+    await page.getByTestId('net-band').getByRole('button', { name: 'SBGN' }).click()
+    await expect(page.getByTestId('net-sbgn')).toBeVisible()
+    await expect(page.getByTestId('net-cascade')).toHaveCount(0)
+    await expect(page).toHaveURL(/[?&]style=sbgn/)
+    await page.reload()
+    await settled(page)
+    await expect(page.getByTestId('net-sbgn')).toBeVisible()
+    await page.getByTestId('net-band').getByRole('button', { name: 'Cascade' }).click()
+    await expect(page.getByTestId('net-cascade')).toBeVisible()
+    await expect(page).not.toHaveURL(/style=/)
+  })
+
+  test('a changed node shows a halo and a triangle, and its number only on hover', async ({ page, go }) => {
+    await go(`${MODEL}?net=open&x=${KNOCKOUT}`)
+    await expect(page.getByTestId('net-legend')).toContainText('your change')
+    const node = page.locator('[data-testid=net-cascade] g.net-node[aria-label="P10001 S_5, site"]')
+    const id = await node.getAttribute('id')
+    await expect(page.locator(`[id="${id}-halo"]`)).toHaveAttribute('visibility', 'visible')
+    await expect(page.locator(`[id="${id}-halo"]`)).toHaveAttribute('data-dir', 'down')
+    await expect(page.locator(`[id="${id}-down"]`)).toHaveAttribute('visibility', 'visible')
+    await expect(page.locator(`[id="${id}-up"]`)).toHaveAttribute('visibility', 'hidden')
+    // no number on the tile: only its label
+    expect(await node.locator('text').allTextContents()).toEqual(['P10001 S_5'])
+    await expect(page.getByTestId('net-node-card')).toHaveCount(0)
+    await node.hover()
+    const card = page.getByTestId('net-node-card')
+    await expect(card).toContainText('as fitted')
+    await expect(card).toContainText('your change')
+    await expect(card.getByRole('img', { name: 'lower than as fitted' })).toBeVisible()
+  })
+
+  test('edge hover shows weight and evidence, or says there is none', async ({ page, go }) => {
+    for (const style of ['cascade', 'sbgn']) {
+      await go(`${MODEL}?net=open&style=${style}`)
+      const hit = page.locator(`[data-testid=net-${style}] path.net-hit`).first()
+      // the first leg of the edge: kinase → site edges share a channel further on
+      const at = await hit.evaluate((p: SVGPathElement) => {
+        const q = p.getPointAtLength(4)
+        const m = p.getScreenCTM()!
+        return { x: q.x * m.a + q.y * m.c + m.e, y: q.x * m.b + q.y * m.d + m.f }
+      })
+      await page.mouse.move(at.x, at.y)
+      const card = page.getByTestId('net-edge-card')
+      await expect(card).toContainText('weight')
+      await expect(card).toContainText('no evidence row in this snapshot')
+      // the card fits inside the open band
+      const c = (await card.boundingBox())!, b = await box(page, 'net-scroll')
+      expect(c.y, style).toBeGreaterThanOrEqual(b.y - 1)
+      expect(c.y + c.height, style).toBeLessThanOrEqual(b.y + b.height + 1)
+    }
+  })
+
+  test('midnight keeps the same node positions as slate', async ({ page, go }) => {
+    await page.emulateMedia({ colorScheme: 'light' })
+    for (const style of ['cascade', 'sbgn']) {
+      await go(`${MODEL}?net=open&style=${style}`)
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+      const boxes = () => page.locator(`[data-testid=net-${style}] g.net-node`).evaluateAll((gs) => {
+        const svg = (gs[0] as SVGGraphicsElement).ownerSVGElement!.getBoundingClientRect()
+        return gs.map((g) => {
+          const r = g.getBoundingClientRect()
+          return [g.getAttribute('aria-label'), r.x - svg.x, r.y - svg.y, r.width, r.height]
+        })
+      })
+      const slate = await boxes()
+      expect(slate.length).toBe(11)
+      await page.getByRole('button', { name: 'Switch to dark theme' }).click()
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+      expect(await boxes(), style).toEqual(slate)
+      await page.getByRole('button', { name: 'Switch to light theme' }).click()
+    }
+  })
+})
+
+test('export downloads the cards’ curves as CSV, each column named in words', async ({ page, go }) => {
+  await go(`${MODEL}?x=${KNOCKOUT}`)
+  await expect(page.getByTestId('card').first().locator('path.changed')).toHaveAttribute('d', /^M/)
+  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
+  expect(csv.suggestedFilename()).toBe('run-open-1-P10001-curves.csv')
+  const text = readFileSync(await csv.path(), 'utf8')
+  const lines = text.trimEnd().split('\n')
+  expect(lines[0]).toBe('# chronosptm atlas export: curves of GENEP1, model run-open-1')
+  expect(lines[1]).toMatch(/^# INVENTED DATA: /)
+  expect(text).toContain('# empty field = null (missing value, never zero)')
+  const header = lines.find((l) => l.startsWith('time (min),'))!
+  for (const name of ['GENEP1 S5 phospho · measured, replicate r1', `GENEP1 S5 phospho · as fitted, ${LABEL}`, `GENEP1 S5 phospho · your change, ${LABEL}`, `GENEP1 Protein · as fitted, ${LABEL}`])
+    expect(header).toContain(`"${name}"`)
+  const rows = lines.slice(lines.indexOf(header) + 1)
+  expect(rows.length).toBeGreaterThan(200)
+  for (const row of rows) expect(row).toMatch(/^[0-9.e+-]+(,[0-9.e+-]*)+$/)
+})

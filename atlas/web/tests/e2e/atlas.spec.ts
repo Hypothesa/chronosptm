@@ -1,6 +1,6 @@
 // The built site over the demo snapshot (invented data): every page type, the link crawl, non-public names, a tampered file,
-// offline use, accessibility, the posterior slider, similarity parity with the precomputed top-k, the sbmlsim-core worker,
-// SQL and exports.
+// offline use, accessibility, the posterior slider, similarity parity with the precomputed top-k, the sbmlsim-core engine
+// in the Explorer, SQL and exports. The Explorer's own tests are in model.spec.ts.
 import { readFileSync, readdirSync, statSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import AxeBuilder from '@axe-core/playwright'
@@ -14,6 +14,7 @@ export const ROUTES: Record<string, string> = {
   study: '/study/Synthetic2026_atlas_open',
   'study (citation)': '/study/Synthetic2026_atlas_second',
   run: '/run/run-open-1',
+  model: '/model/run-open-1',
   site: '/site/P10001-S-5-phospho',
   protein: '/protein/P10001',
   kinase: '/kinase/Z9ZZK6',
@@ -230,41 +231,34 @@ test('compare with every curve equals the precomputed top-k, bit for bit', async
   await clean(page)
 })
 
-// The Explore page's engine (src/lib/engine/engine.ts) runs sbmlsim-core's pool on the site's own copy of its worker:
-// here that copy is started as the pool starts it (a module worker) and given the pool's messages.
-test('the site serves sbmlsim-core’s worker and modules as wasm/manifest.json lists them, and the worker simulates a run’s model', async ({ page, go }) => {
+// The Explorer's engine (src/lib/engine/engine.ts) runs sbmlsim-core's pool on the site's own copy of its worker and
+// modules: each as wasm/manifest.json lists it, and the page simulates a run's model with them.
+test('the site serves sbmlsim-core’s worker and modules as wasm/manifest.json lists them, and the Explorer simulates a run’s model with them', async ({ page, go }) => {
   await go(ROUTES.home)
-  const out = await page.evaluate(async () => {
+  const listed = await page.evaluate(async () => {
     const hex = async (b: ArrayBuffer) => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', b)), (x) => x.toString(16).padStart(2, '0')).join('')
-    const bytes = async (url: string) => (await fetch(url)).arrayBuffer()
     const manifest = await (await fetch('wasm/manifest.json')).json()
-    const listed: Record<string, boolean> = {}
-    const got: Record<string, ArrayBuffer> = {}
-    for (const [key, e] of Object.entries(manifest.modules as Record<string, { path?: string; sha256?: string }>)) {
-      if (!key.startsWith('sbmlsim/')) continue
-      got[key] = await bytes(e.path!)
-      listed[key] = (await hex(got[key])) === e.sha256
-    }
-    const run = 'data/runs/run-open-1/engine/'
-    const description = JSON.parse(new TextDecoder().decode(await bytes(`${run}model.json`)))
-    const parity = JSON.parse(new TextDecoder().decode(await bytes(`${run}parity.json`)))
-    const [engine, mathlib, model] = await Promise.all([got['sbmlsim/engine.wasm'], got['sbmlsim/mathlib.wasm'], await bytes(`${run}model.wasm`)].map((b) => WebAssembly.compile(b)))
-    const worker = new Worker(new URL(manifest.modules['sbmlsim/worker.mjs'].path, document.baseURI), { type: 'module' })
-    const answer = await new Promise<any>((resolve, reject) => {
-      worker.addEventListener('message', (e) => resolve(e.data))
-      worker.addEventListener('error', (e) => reject(new Error(e.message || 'the worker failed')))
-      worker.postMessage({ type: 'init', engine, mathlib })
-      worker.postMessage({ type: 'model', key: 'run-open-1', module: model, description: JSON.stringify(description) })
-      const request = { contract: 'simulation/1', start: 0, end: 240, output: { times: [0, 120, 240] }, preinit: [], changes: [], steady_state: null, selections: ['time', 'X_P10001_S_5'], settings: parity.settings }
-      worker.postMessage({ type: 'simulate', id: 1, key: 'run-open-1', request })
-    })
-    worker.terminate()
-    const initial = description.states.find((s: { id: string }) => s.id === 'X_P10001_S_5').initial
-    return { listed, type: answer.type, columns: answer.columns, nRows: answer.nRows, values: Array.from(answer.values ?? [], Number.isFinite), atZero: answer.values?.[1] === initial }
+    const out: Record<string, boolean> = {}
+    for (const [key, e] of Object.entries(manifest.modules as Record<string, { path?: string; sha256?: string }>))
+      if (key.startsWith('sbmlsim/')) out[key] = (await hex(await (await fetch(e.path!)).arrayBuffer())) === e.sha256
+    return out
   })
   const files = ['engine.wasm', 'mathlib.wasm', 'worker.mjs', 'loader.mjs', 'calls.mjs', 'stepper.mjs', 'compile.mjs']
-  expect(out.listed).toEqual(Object.fromEntries(files.map((f) => [`sbmlsim/${f}`, true])))
-  expect(out).toMatchObject({ type: 'result', columns: ['time', 'X_P10001_S_5'], nRows: 3, values: Array(6).fill(true), atZero: true })
+  expect(listed).toEqual(Object.fromEntries(files.map((f) => [`sbmlsim/${f}`, true])))
+  // and no second copy of the worker: the build leaves out the one sbmlsim-core's pool.mjs names by default
+  const shell = await page.evaluate(async () => (await (await fetch('shell.json')).json()).files as string[])
+  expect(shell.filter((f) => /^assets\/worker-.*\.mjs$/.test(f))).toEqual([])
+  // the kinase's activity has no stored trajectory: its as-fitted curve is the engine's simulation of the fitted model
+  await go('/model/run-open-1?entity=K10001')
+  const label = 'simulated by the atlas (sbmlsim-core 0.106.0)'
+  await expect(page.getByTestId('engine-status')).toContainText(label)
+  const card = page.getByTestId('card')
+  await expect(card.locator('h3')).toHaveText(['Kinase activity'])
+  await expect(card.getByTestId('legend')).toContainText(`as fitted, ${label}`)
+  await expect(card.locator('path.fitted')).toHaveAttribute('d', /^M/)
+  // a point per output of the run's grid (241 from 0 to t_end, and its measured times)
+  expect(((await card.locator('path.fitted').getAttribute('d')) ?? '').split(/[ML]/).filter(Boolean).length).toBeGreaterThanOrEqual(241)
+  await clean(page)
 })
 
 test('Fréchet has no default time scale', async ({ page, go }) => {

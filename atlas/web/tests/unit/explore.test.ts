@@ -1,0 +1,319 @@
+// The Explorer's page state (src/lib/explore/url.ts), its panel sizes (panels.ts), the curve cards' values and CSV
+// (cards.ts) and the re-opening of an evicted model (model.ts), in node. INVENTED names and values throughout.
+import { describe, expect, it, vi } from 'vitest'
+import type { Entity, Measurement, Trajectory } from '../../src/lib/data/types'
+import type { Knobs, ModelHandle, Parity, SimResult } from '../../src/lib/engine/types'
+import { buildGraph } from '../../src/lib/explore/graph'
+import { DEFAULT_STATE, readState, writeState, type ExploreState } from '../../src/lib/explore/url'
+import { clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } from '../../src/lib/explore/panels'
+import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, storedResult, type CardContext } from '../../src/lib/explore/cards'
+import { simulateHeld } from '../../src/lib/explore/model'
+
+// ------------------------------------------------------------------ url.ts
+describe('the page state in the URL', () => {
+  it('defaults write nothing and read back as the defaults', () => {
+    expect(writeState(DEFAULT_STATE)).toBe('')
+    expect(readState({})).toEqual(DEFAULT_STATE)
+  })
+
+  it('every field round-trips', () => {
+    const s: ExploreState = { style: 'sbgn', net: 'open', plots: 'closed', knobs: 'closed', t: 47.5, cp: true, entity: 'P10001-S-5-phospho', sim: { k: 7, pool: 'model' }, zen: true, x: '[["knockout","K10001"]]' }
+    const q = writeState(s)
+    expect(readState(Object.fromEntries(new URLSearchParams(q)))).toEqual(s)
+    // a fixed order, so one view is one link
+    expect(q.split('&').map((kv) => kv.split('=')[0])).toEqual(['entity', 'style', 'net', 'plots', 'knobs', 't', 'cp', 'sim', 'zen', 'x'])
+  })
+
+  it('a tampered value is dropped and named; k is clamped to 1–20', () => {
+    const dropped: string[] = []
+    const s = readState({ style: 'living', net: 'maybe', t: '-3', cp: 'yes', sim: '99:everything', zen: '2', plots: 'open' }, dropped)
+    expect(s).toEqual({ ...DEFAULT_STATE, sim: { k: 20, pool: 'both' } })
+    expect(dropped).toEqual([
+      'style=living (not cascade or sbgn)',
+      'net=maybe (not open or closed)',
+      't=-3 (not a time of 0 or more)',
+      'cp=yes (not 1)',
+      'sim=99:everything: k 99 is outside 1–20, so 20 is used; pool everything is not measured, model or both, so both is used',
+      'zen=2 (not 1)',
+    ])
+    expect(readState({ sim: 'abc' }, (dropped.length = 0, dropped)).sim).toBeNull()
+    expect(dropped).toEqual(['sim=abc (not k or k:pool)'])
+    expect(readState({ sim: '0' }).sim).toEqual({ k: 1, pool: 'both' })
+  })
+
+  it('the band and the curves are never both closed: a link that closes both shows the curves', () => {
+    const dropped: string[] = []
+    expect(readState({ net: 'closed', plots: 'closed' }, dropped)).toMatchObject({ net: 'closed', plots: 'open' })
+    expect(dropped).toEqual(['plots=closed (the band and the curves cannot both be closed, so the curves are shown)'])
+  })
+})
+
+// ------------------------------------------------------------------ panels.ts
+describe('panel sizes', () => {
+  it("clampSizes keeps the curves' minimum and the knobs' limits on small and large viewports", () => {
+    // a large viewport: the band may grow to the room left after the curves' 240 px
+    expect(clampSizes({ bandHeight: 2000, knobsWidth: 2000 }, { height: 900 })).toEqual({ bandHeight: 900 - PANEL.curvesMin, knobsWidth: PANEL.knobsMax })
+    expect(clampSizes({ bandHeight: 10, knobsWidth: 10 }, { height: 900 })).toEqual({ bandHeight: PANEL.bandMin, knobsWidth: PANEL.knobsMin })
+    expect(clampSizes(DEFAULT_SIZES, { height: 900 })).toEqual(DEFAULT_SIZES)
+    // a small viewport: the curves keep their 240 px, before the band keeps its 160 px
+    for (const height of [300, 360, 399, 400, 401, 560]) {
+      const s = clampSizes({ bandHeight: 320, knobsWidth: 330 }, { height })
+      expect(height - s.bandHeight, `curves at ${height}`).toBeGreaterThanOrEqual(PANEL.curvesMin)
+      expect(s.bandHeight).toBeGreaterThanOrEqual(0)
+      expect(s.knobsWidth).toBe(330)
+    }
+    expect(clampSizes({ bandHeight: 320, knobsWidth: 330 }, { height: 560 }).bandHeight).toBe(320)
+    expect(clampSizes({ bandHeight: 320, knobsWidth: 330 }, { height: 401 }).bandHeight).toBe(161)
+    expect(clampSizes({ bandHeight: 320, knobsWidth: 330 }, { height: 300 }).bandHeight).toBe(60)
+    expect(clampSizes({ bandHeight: 320, knobsWidth: 330 }, { height: 100 }).bandHeight).toBe(0)
+    // not a number: the default, clamped
+    expect(clampSizes({ bandHeight: NaN, knobsWidth: Infinity }, { height: 900 })).toEqual(DEFAULT_SIZES)
+  })
+
+  it('sizes are kept in local storage, and a bad record reads as the defaults', () => {
+    const store = new Map<string, string>()
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) }
+    expect(loadSizes(storage)).toEqual(DEFAULT_SIZES)
+    saveSizes({ bandHeight: 410, knobsWidth: 300 }, storage)
+    expect(loadSizes(storage)).toEqual({ bandHeight: 410, knobsWidth: 300 })
+    store.set('atlas.panels', '{"bandHeight":"tall","knobsWidth":300}')
+    expect(loadSizes(storage)).toEqual({ ...DEFAULT_SIZES, knobsWidth: 300 })
+    store.set('atlas.panels', 'not json')
+    expect(loadSizes(storage)).toEqual(DEFAULT_SIZES)
+    expect(loadSizes(null)).toEqual(DEFAULT_SIZES)
+    const throwing = { getItem: () => { throw new Error('denied') }, setItem: () => { throw new Error('denied') } }
+    expect(loadSizes(throwing)).toEqual(DEFAULT_SIZES)
+    expect(() => saveSizes(DEFAULT_SIZES, throwing)).not.toThrow()
+  })
+
+  it('hiding one of the band and the curves while the other is hidden opens the other', () => {
+    expect(shownPanels({ net: 'closed', plots: 'open' }, 'plots', 'closed')).toEqual({ net: 'open', plots: 'closed' })
+    expect(shownPanels({ net: 'open', plots: 'closed' }, 'net', 'closed')).toEqual({ net: 'closed', plots: 'open' })
+    expect(shownPanels({ net: 'open', plots: 'open' }, 'plots', 'closed')).toEqual({ net: 'open', plots: 'closed' })
+    expect(shownPanels({ net: 'closed', plots: 'open' }, 'net', 'open')).toEqual({ net: 'open', plots: 'open' })
+  })
+})
+
+// ------------------------------------------------------------------ cards.ts
+const none = { ck: null, inh: null, ton: null, toff: null, pulse_toff: null, pulse_tau: null }
+/** One kinase K1 with sites S_5 and T_9 of gene P1; a TF T1 (also a gene) that drives P1. */
+const KNOBS: Knobs = {
+  parameters: [],
+  kinases: [{ id: 'K1', label: null, ...none }],
+  genes: [{ id: 'P1', label: null, A: null }, { id: 'T1', label: null, A: null }],
+  sites: [{ id: 'P1_S_5', gene: 'P1', label: 'S_5' }, { id: 'P1_T_9', gene: 'P1', label: 'T_9' }],
+  edges: [
+    { kind: 'kinase-site', from: 'K1', to: 'P1_S_5', param: 'w1', value: 1 },
+    { kind: 'kinase-site', from: 'K1', to: 'P1_T_9', param: 'w2', value: 1 },
+    { kind: 'tf-gene', from: 'T1', to: 'P1', param: 'w3', value: 1 },
+  ],
+  species: [
+    { sbml_id: 'Kt_K1', kind: 'kinase', entity_id: null },
+    { sbml_id: 'X_P1_S_5', kind: 'site', entity_id: 'P1-S-5-phospho' },
+    { sbml_id: 'X_P1_T_9', kind: 'site', entity_id: 'P1-T-9-phospho' },
+    { sbml_id: 'TFD_T1', kind: 'tf', entity_id: null },
+    { sbml_id: 'R_P1', kind: 'mrna', entity_id: 'P1' },
+    { sbml_id: 'R_T1', kind: 'mrna', entity_id: null },
+    { sbml_id: 'Ptotal_P1', kind: 'protein', entity_id: 'P1' },
+    { sbml_id: 'Ptotal_T1', kind: 'protein', entity_id: null },
+  ],
+  omitted: [], t_end: 60, measured_times: [0, 30, 60], time_unit: 'min',
+  solver: { atol: 1e-8, rtol: 1e-8, max_steps: null, from: {} },
+}
+const key = (layer: string, protein: string, psite: string | null, role = 'observed') => ({ layer, protein, psite, role })
+const PARITY = {
+  reproduces: true, atol: 1e-8, rtol: 1e-8, factor: 100,
+  series: [
+    { ...key('phospho', 'P1', 'S_5'), sbml_id: 'X_P1_S_5', scale: 'fold change over t = 0', n: 3, n_failed: 0, max_abs_diff: 0 },
+    { ...key('phospho', 'P1', 'T_9'), sbml_id: 'X_P1_T_9', scale: 'fold change over t = 0', n: 3, n_failed: 0, max_abs_diff: 0 },
+    { ...key('rna', 'P1', null), sbml_id: 'R_P1', scale: 'fold change over t = 0', n: 3, n_failed: 0, max_abs_diff: 0 },
+    { ...key('protein', 'P1', null), sbml_id: 'Ptotal_P1', scale: 'as stored', n: 3, n_failed: 0, max_abs_diff: 0 },
+  ],
+} as unknown as Parity
+const traj = (layer: string, protein: string, psite: string | null, entity: string | null, values: (number | null)[], unit = 'fold change'): Trajectory[] =>
+  [0, 30, 60].map((t, i) => ({ run_id: 'r1', study_key: 'S1', entity_id: entity, protein, psite, layer, condition: null, time_min: t, value_pred: values[i], unit, scenario: 'fit', sample_id: 'best', role: 'observed' }))
+const STORED: Trajectory[] = [
+  ...traj('phospho', 'P1', 'S_5', 'P1-S-5-phospho', [1, 2, 4]),
+  ...traj('phospho', 'P1', 'T_9', 'P1-T-9-phospho', [1, null, 0.5]),
+  ...traj('rna', 'P1', null, 'P1', [1, 1.5, 2]),
+  ...traj('protein', 'P1', null, 'P1', [3, 3, 3], 'invented unit'),
+  // another sample and another scenario are not the fit
+  ...traj('phospho', 'P1', 'S_5', 'P1-S-5-phospho', [9, 9, 9]).map((r) => ({ ...r, sample_id: 's2' })),
+  ...traj('phospho', 'P1', 'S_5', 'P1-S-5-phospho', [8, 8, 8]).map((r) => ({ ...r, scenario: 'knockout' })),
+]
+const meas = (entity: string, kind: string, t: number, value: number | null, replicate = 'r1', unit = 'minutes'): Measurement => ({
+  entity_id: entity, entity_kind: kind, study_key: 'S1', condition: null, replicate, time: t, time_unit: unit, value, value_type: 'log2_fc', baseline_time: 0,
+  baseline_method: null, sigma: null, sigma_reason: null, error: null, error_type: null, n: null, uniprot_id: 'P1', gene: 'GENEA',
+})
+const MEASURED: Measurement[] = [
+  meas('P1-S-5-phospho', 'ptm_site', 0, 0), meas('P1-S-5-phospho', 'ptm_site', 30, 1.1), meas('P1-S-5-phospho', 'ptm_site', 30, 0.9, 'r2'),
+  meas('P1-S-5-phospho', 'ptm_site', 60, null), meas('P1-S-5-phospho', 'ptm_site', 60, 2, 'r1', 'hours'),
+  meas('P1', 'transcript', 30, 0.5),
+  // another study's value is not this run's
+  { ...meas('P1-S-5-phospho', 'ptm_site', 30, 7), study_key: 'S2' },
+]
+const ENTITIES = [
+  { entity_id: 'P1', entity_kind: 'protein', protein: 'P1', gene: 'GENEA', uniprot_id: 'P1' },
+  { entity_id: 'P1-S-5-phospho', entity_kind: 'ptm_site', protein: 'P1', gene: 'GENEA', uniprot_id: 'P1', residue: 'S', position: 5, ptm: 'phospho' },
+] as Entity[]
+const sim = (values: Record<string, number[]>, times = [0, 30, 60]): SimResult => ({
+  times: Float64Array.from(times), series: new Map(Object.entries(values).map(([k, v]) => [k, Float64Array.from(v)])), label: 'simulated by the atlas (sbmlsim-core 0.106.0)',
+})
+const graph = buildGraph(KNOBS)
+
+describe('the curve cards', () => {
+  it('the stored fit is a result by species: fit scenario, best sample, matched as parity matched it; a missing value stays missing', () => {
+    const r = storedResult(STORED, PARITY, KNOBS)!
+    expect([...r.times]).toEqual([0, 30, 60])
+    expect([...r.series.get('X_P1_S_5')!]).toEqual([1, 2, 4])
+    expect([...r.series.get('X_P1_T_9')!]).toEqual([1, NaN, 0.5])
+    expect([...r.series.keys()].sort()).toEqual(['Ptotal_P1', 'R_P1', 'X_P1_S_5', 'X_P1_T_9'])
+    expect(storedResult([], PARITY, KNOBS)).toBeNull()
+  })
+
+  it("the model's entities: genes with their sites, mRNA and protein (and TF activity), kinases on their own; names and accessions only from the export", () => {
+    const list = modelEntities(graph, KNOBS, ENTITIES)
+    expect(list.map((e) => [e.key, e.name, e.kind, e.accession, e.nodes])).toEqual([
+      ['P1', 'GENEA', 'gene', 'P1', ['site:P1_S_5', 'site:P1_T_9', 'mrna:P1', 'protein:P1']],
+      ['T1', 'T1', 'gene', null, ['tf:T1', 'mrna:T1', 'protein:T1']],
+      ['K1', 'K1', 'kinase', null, ['kinase:K1']],
+    ])
+    expect(list[1].tf).toBe(true)
+    // a site's id opens its gene with the site first; an unknown id opens the first entity and says so
+    expect(resolveEntity(list, 'P1-T-9-phospho')).toEqual({ entity: list[0], focus: 'site:P1_T_9', notice: null })
+    expect(resolveEntity(list, 'K1')).toEqual({ entity: list[2], focus: null, notice: null })
+    expect(resolveEntity(list, null)).toEqual({ entity: list[0], focus: null, notice: null })
+    expect(resolveEntity(list, 'NOPE')).toEqual({ entity: list[0], focus: null, notice: 'entity=NOPE is not in this model, so GENEA is shown' })
+    expect(resolveEntity([], 'x').entity).toBeNull()
+  })
+
+  it('chosen, changed and all choose the cards', () => {
+    const list = modelEntities(graph, KNOBS, ENTITIES)
+    const tol = { atol: 1e-8, rtol: 1e-8, factor: 100 }
+    const fitted = sim({ Kt_K1: [1, 1, 1], X_P1_S_5: [2, 4, 8], X_P1_T_9: [2, 2, 2], R_P1: [1, 1, 1] })
+    const changed = sim({ Kt_K1: [1, 0.5, 0.5], X_P1_S_5: [2, 4, 8], X_P1_T_9: [2, 2, 2.1], R_P1: [1, 1, 1] })
+    const keys = (v: 'chosen' | 'changed' | 'all', focus: string | null = null) => cardNodes(v, list[0], focus, graph, fitted, changed, tol).map((n) => n.key)
+    expect(keys('chosen')).toEqual(['site:P1_S_5', 'site:P1_T_9', 'mrna:P1', 'protein:P1'])
+    expect(keys('chosen', 'site:P1_T_9')).toEqual(['site:P1_T_9', 'site:P1_S_5', 'mrna:P1', 'protein:P1'])
+    expect(keys('changed')).toEqual(['kinase:K1', 'site:P1_T_9'])
+    expect(keys('all')).toEqual(graph.nodes.map((n) => n.key))
+    expect(cardNodes('changed', list[0], null, graph, fitted, null, tol)).toEqual([])
+  })
+
+  const ctx = (o: Partial<CardContext> = {}): CardContext => ({
+    knobs: KNOBS, parity: PARITY, graph, entities: ENTITIES, studyKey: 'S1', measured: MEASURED,
+    fitted: sim({ Kt_K1: [1, 1, 1], X_P1_S_5: [0.5, 1, 2], X_P1_T_9: [2, 2, 1], R_P1: [4, 6, 8], Ptotal_P1: [3, 3, 3] }),
+    fittedFrom: 'simulated', changed: null, units: { Ptotal_P1: 'invented unit' }, ...o,
+  })
+  const node = (k: string) => graph.nodes.find((n) => n.key === k)!
+
+  it('a measured site: measured as stored, the model lines on its scale (fold change over t = 0, then log2, computed by the atlas)', () => {
+    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }) }))
+    expect(c.title).toBe('S5 phospho')
+    expect(c.long).toBe('GENEA S5 phospho')
+    // replicates kept apart; the null and the value in hours are left out and counted; another study's is not this run's
+    expect(c.measured).toEqual([{ t: 0, y: 0, replicate: 'r1' }, { t: 30, y: 1.1, replicate: 'r1' }, { t: 30, y: 0.9, replicate: 'r2' }])
+    expect(c.measuredLeftOut).toEqual([{ reason: 'the measured value is null (missing)', count: 1 }, { reason: 'the measured time unit is hours, not minutes', count: 1 }])
+    expect(c.scale).toBe('log2_fc')
+    expect(c.note).toBe('model lines: log2 of their fold change over t = 0 (computed by the atlas)')
+    // as fitted 0.5, 1, 2 over its value at t = 0 → 1, 2, 4 → log2 → 0, 1, 2
+    expect(c.fitted).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: 2 }])
+    expect(c.changed).toEqual([{ t: 0, y: 0 }, { t: 30, y: 0 }, { t: 60, y: 3 }])
+    expect(c.labels).toEqual({ measured: 'measured', fitted: 'as fitted, simulated by the atlas (sbmlsim-core 0.106.0)', changed: 'your change, simulated by the atlas (sbmlsim-core 0.106.0)', derived: 'derived (ptmcurve)' })
+  })
+
+  it('a value of 0 or less has no log2: a gap, never a number', () => {
+    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [1, 0, NaN] }) }))
+    expect(c.changed).toEqual([{ t: 0, y: 0 }, { t: 30, y: null }, { t: 60, y: null }])
+  })
+
+  it('no measured value: the model scale in words; a species parity left as stored stays as simulated; one with no parity series is in the model’s own amounts', () => {
+    const t9 = cardCurves(node('site:P1_T_9'), ctx())
+    expect(t9.measured).toEqual([])
+    expect(t9.scale).toBe('fold change over t = 0')
+    expect(t9.note).toBeNull()
+    expect(t9.fitted).toEqual([{ t: 0, y: 1 }, { t: 30, y: 1 }, { t: 60, y: 0.5 }])
+    const protein = cardCurves(node('protein:P1'), ctx())
+    expect(protein.scale).toBe('invented unit, as stored')
+    expect(protein.fitted!.map((p) => p.y)).toEqual([3, 3, 3])
+    const kinase = cardCurves(node('kinase:K1'), ctx())
+    expect(kinase.title).toBe('Kinase activity')
+    expect(kinase.scale).toBe("the model's own amounts, as simulated")
+    expect(kinase.fitted!.map((p) => p.y)).toEqual([1, 1, 1])
+    // a node the model has no species for has no curve
+    const tf = cardCurves(node('protein:T1'), ctx())
+    expect(tf.fitted).toBeNull()
+    expect(tf.empty).toBe('The model has no value for this node.')
+  })
+
+  it('unavailable: as fitted is the stored fit, as stored, and named so', () => {
+    const stored = storedResult(STORED, PARITY, KNOBS)!
+    const c = cardCurves(node('site:P1_S_5'), ctx({ fitted: stored, fittedFrom: 'stored' }))
+    expect(c.labels.fitted).toBe('as fitted, stored trajectories')
+    // stored values are on parity's scale already: 1, 2, 4 → log2 → 0, 1, 2
+    expect(c.fitted).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: 2 }])
+    const k = cardCurves(node('kinase:K1'), ctx({ fitted: stored, fittedFrom: 'stored' }))
+    expect(k.fitted).toBeNull()
+    expect(k.empty).toBe('The run stores no curve for this node, and the model does not run here.')
+  })
+
+  it('the CSV: one column per curve named as the legend names it, times in the run’s unit, an empty cell for missing', () => {
+    const a = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0, 4] }) }))
+    const b = cardCurves(node('site:P1_T_9'), ctx())
+    const derived = { ...b, derived: [{ t: 15, y: 0.25 }, { t: 45, y: null }] }
+    const text = curvesCsv([a, derived], { timeUnit: 'min', header: ['chronosptm atlas export: curves', 'INVENTED DATA'] })
+    const lines = text.trimEnd().split('\n')
+    expect(lines.slice(0, 3)).toEqual(['# chronosptm atlas export: curves', '# INVENTED DATA', '# empty field = null (missing value, never zero)'])
+    // a name with a comma is quoted
+    const fields = (line: string) => [...line.matchAll(/"((?:[^"]|"")*)"|([^,]*)/g)].filter((m, i, all) => m.index !== all[i - 1]?.index || i === 0).map((m) => m[1] ?? m[2])
+    expect(lines[3]).toContain('"GENEA S5 phospho · measured, replicate r1"')
+    expect(fields(lines[3]).filter((f) => f !== '')).toEqual([
+      'time (min)',
+      'GENEA S5 phospho · measured, replicate r1', 'GENEA S5 phospho · measured, replicate r2',
+      'GENEA S5 phospho · as fitted, simulated by the atlas (sbmlsim-core 0.106.0)', 'GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0)',
+      'GENEA T9 phospho · as fitted, simulated by the atlas (sbmlsim-core 0.106.0)', 'GENEA T9 phospho · derived (ptmcurve)',
+    ])
+    expect(lines.slice(4)).toEqual([
+      '0,0,,0,0,1,',
+      '15,,,,,,0.25',
+      '30,1.1,0.9,1,,1,',
+      '45,,,,,,',
+      '60,,,2,3,0.5,',
+    ])
+  })
+})
+
+// ------------------------------------------------------------------ model.ts
+describe('a held model the engine closed', () => {
+  const handle = (id: string) => ({ runId: 'r1', knobs: KNOBS, parity: PARITY, id }) as unknown as ModelHandle
+  const result = sim({ X_P1_S_5: [1, 1, 1] })
+  const s = { experiments: [], params: {} }
+
+  it('is opened again once and the simulation retried', async () => {
+    const held = { handle: handle('old') }
+    const simulate = vi.fn(async (h: ModelHandle) => {
+      if ((h as unknown as { id: string }).id === 'old') throw new Error('The model of run r1 was closed: open it again.')
+      return result
+    })
+    const openModel = vi.fn(async () => handle('new'))
+    expect(await simulateHeld(held, s, undefined, { simulate, openModel })).toBe(result)
+    expect(openModel).toHaveBeenCalledTimes(1)
+    expect((held.handle as unknown as { id: string }).id).toBe('new')
+  })
+
+  it('a second failure, or a model that cannot open again, throws its reason', async () => {
+    const simulate = vi.fn(async () => {
+      throw new Error('closed again')
+    })
+    await expect(simulateHeld({ handle: handle('old') }, s, undefined, { simulate, openModel: async () => handle('new') })).rejects.toThrow('closed again')
+    expect(simulate).toHaveBeenCalledTimes(2)
+    await expect(simulateHeld({ handle: handle('old') }, s, undefined, { simulate, openModel: async () => ({ reason: 'no-model', detail: 'The snapshot has no run r1.' }) })).rejects.toThrow('The snapshot has no run r1.')
+  })
+
+  it('an abort is not a closed model: it is thrown as it is, nothing is opened', async () => {
+    const abort = new DOMException('replaced', 'AbortError')
+    const openModel = vi.fn()
+    await expect(simulateHeld({ handle: handle('old') }, s, undefined, { simulate: async () => { throw abort }, openModel })).rejects.toBe(abort)
+    expect(openModel).not.toHaveBeenCalled()
+  })
+})

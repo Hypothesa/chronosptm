@@ -33,20 +33,25 @@
     const t = setTimeout(() => (app.toast = null), 4000)
     return () => clearTimeout(t)
   })
-  // a new page: focus its main region (keyboard and screen-reader users land on the content) and scroll to the top
+  // a new page: focus its main region (keyboard and screen-reader users land on the content) and scroll to the top.
+  // The Explorer's view lives in its link: a change of the view on the same model is not a new page.
   let main: HTMLElement | undefined = $state()
   let first = true
+  let was = ''
   $effect(() => {
-    void router.route.raw
+    const now = router.route.page === 'model' ? `model/${router.route.id}` : router.route.raw
+    const same = now === was
+    was = now
     if (first) {
       first = false
       return
     }
+    if (same) return
     main?.scrollTo?.(0, 0)
     main?.focus({ preventScroll: true })
   })
   const r = $derived(router.route)
-  const titles: Record<string, string> = { home: 'Home', site: 'Site', protein: 'Protein', kinase: 'Kinase', tf: 'Transcription factor', study: 'Study', run: 'Run', network: 'Network', files: 'Files', sql: 'SQL', source: 'ptmcurve source', similar: 'Similar curves', about: 'About this snapshot', notfound: 'Not found' }
+  const titles: Record<string, string> = { home: 'Home', site: 'Site', protein: 'Protein', kinase: 'Kinase', tf: 'Transcription factor', study: 'Study', run: 'Run', model: 'Model', network: 'Network', files: 'Files', sql: 'SQL', source: 'ptmcurve source', similar: 'Similar curves', about: 'About this snapshot', notfound: 'Not found' }
   $effect(() => {
     document.title = `${r.id ? `${r.id} · ` : ''}${titles[r.page]} · chronosptm atlas`
   })
@@ -78,13 +83,14 @@
     {:else if !site.atlas}
       <p role="status" class="muted" data-testid="loading">Reading atlas.json…</p>
     {:else}
-      {#key r.page === 'run' ? `run/${r.id}` : r.raw}
+      {#key r.page === 'run' || r.page === 'model' ? `${r.page}/${r.id}` : r.raw}
         {#if r.page === 'home'}<Home atlas={site.atlas} />
         {:else if r.page === 'site'}<SitePage atlas={site.atlas} id={r.id} />
         {:else if r.page === 'protein'}<Protein atlas={site.atlas} acc={r.id} />
         {:else if r.page === 'kinase' || r.page === 'tf'}<Regulator atlas={site.atlas} id={r.id} kind={r.page} />
         {:else if r.page === 'study'}<StudyPage atlas={site.atlas} key={r.id} />
         {:else if r.page === 'run'}{#await import('./pages/Run.svelte') then m}<m.default atlas={site.atlas} id={r.id} params={r.params} />{/await}
+        {:else if r.page === 'model'}{#await import('./pages/Model.svelte') then m}<m.default atlas={site.atlas} id={r.id} params={r.params} />{/await}
         {:else if r.page === 'network'}{#await import('./pages/Network.svelte') then m}<m.default atlas={site.atlas} id={r.id} params={r.params} />{/await}
         {:else if r.page === 'files'}<Files atlas={site.atlas} />
         {:else if r.page === 'sql'}{#await import('./pages/Sql.svelte') then m}<m.default atlas={site.atlas} />{/await}
@@ -94,7 +100,7 @@
         {:else}<NotFound raw={r.raw} />{/if}
       {/key}
     {/if}
-    <footer class="site-foot" data-testid="site-footer">chronosptm atlas {__APP_VERSION__} · MIT · <a href="./THIRD_PARTY-LICENSES.txt">Third-party licences</a> · <a href={href('about')}>About this snapshot</a></footer>
+    {#if r.page !== 'model'}<footer class="site-foot" data-testid="site-footer">chronosptm atlas {__APP_VERSION__} · MIT · <a href="./THIRD_PARTY-LICENSES.txt">Third-party licences</a> · <a href={href('about')}>About this snapshot</a></footer>{/if}
   </main>
 </div>
 <Palette />
@@ -108,6 +114,8 @@
   main { grid-area: main; position: relative; overflow-y: auto; padding: var(--pkv-space-4) var(--pkv-space-5) 60px; min-width: 0; min-height: 0; }
   @media print { .shell { display: block; height: auto; overflow: visible; } main { overflow: visible; } }
   main:focus { outline: none; }
+  /* the Explorer fills the window: its panels scroll inside it, and the site's footer is left out */
+  main[data-page='model'] { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
   .site-foot { margin-top: var(--pkv-space-5); padding-top: var(--pkv-space-3); border-top: 1px solid var(--pkv-border); color: var(--pkv-ink-2); font-size: var(--pkv-text-sm); }
   .site-foot a { text-decoration: underline; text-underline-offset: 2px; }
   .skip { position: absolute; left: -9999px; top: 0; z-index: 100; background: var(--pkv-accent); color: var(--pkv-accent-ink); padding: 6px 10px; }

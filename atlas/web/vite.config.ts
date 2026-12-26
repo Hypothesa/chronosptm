@@ -41,6 +41,24 @@ function shellList(): Plugin {
   }
 }
 
+/** sbmlsim-core's pool.mjs names its own worker by default (WORKER_URL, new URL("./worker.mjs", import.meta.url)), so
+ *  Vite would emit a copy of it under assets/ that nothing runs: the site always gives the pool its own copy,
+ *  wasm/sbmlsim/worker.mjs as wasm/manifest.json lists it (src/lib/engine/engine.ts). The default is left out of the
+ *  build; a pool.mjs whose line differs fails the build, so a new sbmlsim-core is looked at again. */
+function noDefaultWorker(): Plugin {
+  const line = 'export const WORKER_URL = new URL("./worker.mjs", import.meta.url);'
+  return {
+    name: 'atlas-no-default-sbmlsim-worker',
+    apply: 'build',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/[\\/]sbmlsim-core[\\/]pool\.mjs$/.test(id.split('?')[0])) return null
+      if (!code.includes(line)) this.error(`sbmlsim-core pool.mjs no longer has the line ${line}: check vite.config.ts noDefaultWorker`)
+      return { code: code.replace(line, 'export const WORKER_URL = undefined; // the atlas gives the pool its worker (vite.config.ts)'), map: null }
+    },
+  }
+}
+
 // base './': the site works under any path (GitHub Pages serves it at /<repo>/atlas/). The snapshot is read from
 // ./data/ next to index.html (npm run snapshot -- <dir>), the wasm modules from ./wasm/ (scripts/copy-assets.mjs).
 const isolate = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp', 'Cross-Origin-Resource-Policy': 'same-origin' }
@@ -52,7 +70,7 @@ const licences = thirdPartyLicences(fileURLToPath(new URL('.', import.meta.url))
 
 export default defineConfig({
   base: './',
-  plugins: [svelte(), licences.main, shellList()],
+  plugins: [noDefaultWorker(), svelte(), licences.main, shellList()],
   define: {
     __BUILD_MODE__: JSON.stringify('pages'),
     __APP_VERSION__: JSON.stringify(version),
