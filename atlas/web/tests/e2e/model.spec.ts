@@ -39,14 +39,23 @@ const shape = (d: string | null) => {
 }
 /** The width (px) the site's sidebar took until it went (G1). The transport spans the Explorer's full width, and the
  *  page keeps a 1024 px layout in a narrower window, so no layout of the site makes the transport narrower than 1024 px
- *  now; to keep checking it as narrow as it was beside the sidebar (794 px at 1024, 870 px at 1100), a test takes this
- *  width off the main column with a style of its own. */
+ *  now; to keep checking it as narrow as it was beside the sidebar (794 px at 1024, 870 px at 1100), a transport test
+ *  takes this width off the main column with a style of its own. (The cards and the band are narrowed for real, by the
+ *  knobs panel: widestKnobs.) */
 const OLD_SIDEBAR = 230
 const narrowByOldSidebar = async (page: Page) => {
   const before = (await box(page, 'transport')).width
   await page.addStyleTag({ content: `main#main { margin-left: ${OLD_SIDEBAR}px; }` })
   await expect.poll(async () => (await box(page, 'transport')).width).toBe(before - OLD_SIDEBAR)
 }
+/** The narrowest curves' column (cards and band) a visitor can have: the knobs panel at its widest. PANEL.knobsMax is
+ *  knobsDefault + 230 px, so at 1024 px the column is as wide as it was beside the old sidebar with the default panel.
+ *  Kept in this browser before the page reads its sizes (call before go); `atWidestKnobs` checks it took. */
+const widestKnobs = (page: Page) =>
+  page.addInitScript((sizes) => localStorage.setItem('atlas.panels', JSON.stringify(sizes)), { bandHeight: PANEL.bandDefault, knobsWidth: PANEL.knobsMax })
+const atWidestKnobs = async (page: Page) => expect((await box(page, 'knobs')).width).toBe(PANEL.knobsMax)
+/** two of the browser's rendering updates: every ResizeObserver has reported, the page is as it is drawn */
+const frames = (page: Page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
 /** The engine has answered: a simulation, or the stored curves when the model does not run here. */
 const answered = (page: Page) => expect(page.getByTestId('engine-status')).toHaveText(/simulated by the atlas|stored trajectories/)
 
@@ -1224,9 +1233,12 @@ test.describe('the cards at 1024 and 1280 px', () => {
     ['Δ', `x=${DOSE}&dd=1`],
   ] as const
 
-  /** Every card's plot is at least 120 px tall; no word of a card's title, axis, chip, legend or note is broken across
-   *  lines or wider than its box. */
+  /** Read at rest (after two rendering updates: read in the gap after a change, the drawing can be larger than its box
+   *  for that moment): every card's plot is at least 120 px tall; its drawing is at scale 1, its own size on screen (the
+   *  CSS that fits it into a box that just changed never squashes it at rest) and inside the card; no word of a card's
+   *  title, axis, chip, legend or note is broken across lines or wider than its box. */
   async function readable(page: Page, what: string) {
+    await frames(page)
     const bad = await page.evaluate(() => {
       const out: string[] = []
       const cards = [...document.querySelectorAll('[data-testid=card]')]
@@ -1237,8 +1249,13 @@ test.describe('the cards at 1024 and 1280 px', () => {
         const svg = card.querySelector('.plot svg')?.getBoundingClientRect().height ?? 0
         if (plot < 120 || svg < 120) out.push(`${title}: the plot is ${plot} px (its drawing ${svg} px)`)
         // the card holds its plot: nothing of it is cut off under the next row
-        const box = card.getBoundingClientRect(), drawing = card.querySelector('.plot svg')?.getBoundingClientRect()
+        const box = card.getBoundingClientRect(), el = card.querySelector<SVGSVGElement>('.plot svg'), drawing = el?.getBoundingClientRect()
         if (drawing && drawing.bottom > box.bottom + 0.5) out.push(`${title}: the drawing ends ${Math.round(drawing.bottom - box.bottom)} px below its card`)
+        // at scale 1: drawn at its own size, not fitted into a box smaller than the size it was computed for
+        if (el && drawing) {
+          const own = { w: el.width.baseVal.value, h: el.height.baseVal.value }
+          if (Math.abs(drawing.width - own.w) > 0.5 || Math.abs(drawing.height - own.h) > 0.5) out.push(`${title}: the drawing is ${drawing.width.toFixed(1)} × ${drawing.height.toFixed(1)} px on screen, its own size ${own.w} × ${own.h}`)
+        }
         // the title and its axis words stay in the header's text, which the chip does not cover
         const head = card.querySelector('.head-text')!.getBoundingClientRect()
         const chip = card.querySelector('.chip')?.getBoundingClientRect()
@@ -1274,37 +1291,58 @@ test.describe('the cards at 1024 and 1280 px', () => {
     }
   }
 
-  test('at 1024 × 768, at full width and as narrow as beside the old sidebar, every card keeps its plot and every word whole', async ({ page, go }) => {
+  test('at 1024 × 768 every card keeps its plot and every word whole', async ({ page, go }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await go(MODEL)
     await answered(page)
     await everyView(page, '1024')
-    // the narrowest, shortest cards the site ever had: the old sidebar's 230 px off the Explorer, at 768 px tall
-    await narrowByOldSidebar(page)
-    await everyView(page, `1024, narrowed by ${OLD_SIDEBAR} px`)
+  })
+
+  // the narrowest, shortest cards a visitor can have: 1024 × 768 with the knobs panel at its widest (as narrow as the
+  // cards were beside the old sidebar)
+  test('at 1024 × 768 with the knobs panel at its widest, every card keeps its plot and every word whole', async ({ page, go }) => {
+    await widestKnobs(page)
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await go(MODEL)
+    await answered(page)
+    await atWidestKnobs(page)
+    await everyView(page, `1024, knobs ${PANEL.knobsMax} px`)
   })
 
   // A card's plot box is measured (a ResizeObserver) only at the browser's next rendering update, and the cards of a
   // row share its height: from Δ at the narrowest cards to fold change, the Protein card's box shrinks by 41 px while
   // its last measure is still the Δ one. Read in the same task as the change, before any rendering update, every card
-  // must already hold its whole drawing (CI's WebKit read the cards there once: "the drawing ends 36 px below its card").
-  test('at 1024 × 768, as narrow as beside the old sidebar, a card holds its whole drawing before its plot is measured again', async ({ page, go }) => {
+  // must already hold its whole drawing inside its plot (CI's WebKit read the cards there once: "the drawing ends 36 px
+  // below its card"); and each read must find that gap, a drawing computed for a larger box than its plot is now, or it
+  // proves nothing.
+  test('at 1024 × 768 with the knobs panel at its widest, a card holds its whole drawing before its plot is measured again', async ({ page, go }) => {
+    await widestKnobs(page)
     await page.setViewportSize({ width: 1024, height: 768 })
     await go(`${MODEL}?x=${DOSE}&dd=1`)
     await answered(page)
-    await narrowByOldSidebar(page)
+    await atWidestKnobs(page)
     /** go from one view to the next and read every card in the same task, once the next view is in the page (`gone`
      *  matches nothing): the page's own hashchange handler runs first and its DOM update follows in microtasks */
     const change = (to: string, gone: string) => page.evaluate(({ h, gone }) => new Promise<string[]>((res) => {
-      const read = () => [...document.querySelectorAll('[data-testid=card]')].flatMap((c) => {
-        const box = c.getBoundingClientRect(), d = c.querySelector('.plot svg')?.getBoundingClientRect()
-        const title = c.querySelector('h3')?.textContent ?? '?'
-        if (!d) return [`${title}: no drawing`]
-        return [
-          ...(d.bottom > box.bottom + 0.5 ? [`${title}: the drawing ends ${Math.round(d.bottom - box.bottom)} px below its card`] : []),
-          ...(d.right > box.right + 0.5 ? [`${title}: the drawing ends ${Math.round(d.right - box.right)} px right of its card`] : []),
-        ]
-      })
+      const read = () => {
+        const cards = [...document.querySelectorAll('[data-testid=card]')]
+        const out = cards.flatMap((c) => {
+          const title = c.querySelector('h3')?.textContent ?? '?'
+          const el = c.querySelector<SVGSVGElement>('.plot svg'), plot = c.querySelector('.plot')!.getBoundingClientRect()
+          if (!el) return [`${title}: no drawing`]
+          const d = el.getBoundingClientRect()
+          return [
+            ...(d.bottom > plot.bottom + 0.5 ? [`${title}: the drawing ends ${Math.round(d.bottom - plot.bottom)} px below its plot`] : []),
+            ...(d.right > plot.right + 0.5 ? [`${title}: the drawing ends ${Math.round(d.right - plot.right)} px right of its plot`] : []),
+          ]
+        })
+        // the gap is there: some card's drawing was computed for a box taller than its plot is now
+        const gap = cards.some((c) => {
+          const el = c.querySelector<SVGSVGElement>('.plot svg')
+          return !!el && el.height.baseVal.value > c.querySelector('.plot')!.getBoundingClientRect().height + 0.5
+        })
+        return gap ? out : [...out, 'no card was read in the gap: every drawing was already computed for its plot as it is now']
+      }
       addEventListener('hashchange', () => {
         const wait = (n: number): void => {
           if (!document.querySelector(gone)) return res(read())
@@ -1315,18 +1353,17 @@ test.describe('the cards at 1024 and 1280 px', () => {
       }, { once: true })
       location.hash = h
     }), { h: `#${MODEL}${to}`, gone })
-    const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     // from Δ to fold change: the Δ note goes, the Protein card's box shrinks by 41 px
     await expect(page.getByTestId('card').first().getByTestId('delta-axis')).toBeVisible()
-    await frames()
+    await frames(page)
     expect(await change('', '[data-testid=delta-axis]'), 'fold change after Δ').toEqual([])
-    await readable(page, '1024, narrowed, fold change after Δ')
+    await readable(page, '1024, widest knobs, fold change after Δ')
     // change points off: measured's spans and the rows they took under the time axis go
     await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&x=${KNOCKOUT}`)
     await expect(page.locator('[data-testid=card] line.cp-span').first()).toBeAttached()
-    await frames()
+    await frames(page)
     expect(await change(`?x=${KNOCKOUT}`, '[data-testid=card] line.cp-span'), 'change points off').toEqual([])
-    await readable(page, '1024, narrowed, change points off')
+    await readable(page, '1024, widest knobs, change points off')
   })
 
   test('at 1280 × 800 every card keeps its plot and every word whole', async ({ page, go }) => {
@@ -1425,11 +1462,12 @@ test.describe('change points', () => {
   })
 
   test('at 1024 px the band’s tickbox and the legends keep every word whole', async ({ page, go }) => {
+    // the narrowest band a visitor can have: the knobs panel at its widest (as narrow as beside the old sidebar)
+    await widestKnobs(page)
     await page.setViewportSize({ width: 1024, height: 768 })
     await go(`${MODEL}?net=open&cp=1`)
     await answered(page)
-    // the band as narrow as it was beside the old sidebar
-    await narrowByOldSidebar(page)
+    await atWidestKnobs(page)
     // no change ("no change" is the bar's widest count), then a change
     for (const query of ['net=open&cp=1', `net=open&cp=1&x=${KNOCKOUT}`]) {
       await page.evaluate((h) => (location.hash = h), `#${MODEL}?${query}`)
