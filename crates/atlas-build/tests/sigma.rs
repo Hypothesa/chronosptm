@@ -1,8 +1,9 @@
 //! `atlas-build precompute`, the σ step, on an invented engine folder (every id and number below is made up): the
 //! written terms and totals are atlas-core's `sigma_terms` and `sigma_total` (scalar) of the parity simulation's
-//! fluxes, per pair of opposite reactions of knobs.json; null where a term is missing; the unit from knobs.json's
-//! time unit; every instruction set writes the same bytes but for `isa`; no fluxes means no σ (and an old sigma.json is
-//! removed); a fluxes file of another format or size is refused.
+//! fluxes, per pair of opposite reactions of knobs.json; null where a term is missing; a missing term makes the total a
+//! lower bound, and a time of nothing but missing terms has no total (null); the unit is k_B times the rate unit every
+//! paired reaction states in fluxes.json, else null; every instruction set writes the same bytes but for `isa`; no
+//! fluxes means no σ (and an old sigma.json is removed); a fluxes file of another format or size is refused.
 
 use atlas_core::{sigma_terms, sigma_total, Isa};
 use serde_json::{json, Value};
@@ -145,7 +146,8 @@ fn precompute_writes_sigma_that_equals_the_kernels() {
         got["label"],
         "σ, opposite reactions paired (computed by the atlas)"
     );
-    assert_eq!(got["unit"], "k_B/min");
+    // the simulation did not report rx_lose_C, so no rate unit is stated for it, and σ has none
+    assert_eq!(got["unit"], Value::Null);
     assert_eq!(got["atol"], ATOL);
     assert_eq!(got["isa"], Isa::detect_best().name());
     assert_eq!(got["t"], json!(TIMES));
@@ -198,16 +200,8 @@ fn precompute_writes_sigma_that_equals_the_kernels() {
         let flags: Vec<bool> = b[p * nt..(p + 1) * nt].iter().map(|&x| x != 0).collect();
         assert_eq!(node["bound"], json!(flags), "pair {p}");
     }
-    // the total of each time: null where no term was there to sum
-    let want: Vec<Value> = (0..nt)
-        .map(|i| {
-            if m[i] == 3 {
-                Value::Null
-            } else {
-                json_of(t[i])
-            }
-        })
-        .collect();
+    // the total of each time, the kernel's (null where it is NaN: every term missing)
+    let want: Vec<Value> = t.iter().map(|&x| json_of(x)).collect();
     assert!(has(&raw, "total", &json!(want)), "{want:?} in {raw}");
     assert_eq!(
         got["bound"],
@@ -234,13 +228,99 @@ fn precompute_writes_sigma_that_equals_the_kernels() {
                 .iter()
                 .all(Value::is_null)
     );
-    assert_eq!(got["missing"], json!([1, 1, 1, 1, 1, 2]));
+}
+
+#[test]
+fn a_missing_term_makes_the_total_a_lower_bound_all_missing_is_null() {
+    // C is missing at every time; at t = 120 the forward rate of A is missing too, and B's is NaN: nothing to sum
+    let mut f = fluxes();
+    f[5 * COLUMNS.len() + 1] = f64::NAN;
+    let dir = fresh("missing", &knobs(), Some((&fluxes_json(6), &f)));
+    assert!(precompute(&dir, &[]).status.success());
+    let got = written(&dir);
+    assert_eq!(got["missing"], json!([1, 1, 1, 1, 1, 3]));
+    // a missing term is never counted as zero: every term is at least 0, so the sum of the others is a lower bound
+    assert_eq!(got["bound"], json!([true, true, true, true, true, false]));
+    let total = got["total"].as_array().unwrap();
+    assert!(
+        total[..5]
+            .iter()
+            .all(|x| x.as_f64().is_some_and(|v| v > 0.0)),
+        "{total:?}"
+    );
+    // every term missing: σ is missing (null), never 0
+    assert!(total[5].is_null(), "{total:?}");
+    assert!(got["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|n| n["value"][5].is_null()));
+
+    // nothing missing (the pair A alone): the totals are exact, not bounds
+    let mut only_a = knobs();
+    only_a["reaction_pairs"] =
+        json!([{"node": "A", "forward": "rx_make_A", "reverse": "rx_lose_A"}]);
+    let dir = fresh("missing-none", &only_a, Some((&fluxes_json(6), &fluxes())));
+    assert!(precompute(&dir, &[]).status.success());
+    let got = written(&dir);
+    assert_eq!(got["missing"], json!([0, 0, 0, 0, 0, 0]));
     assert_eq!(
         got["bound"],
-        json!([false, false, true, true, false, false])
+        json!([false, false, false, false, false, false])
     );
-    let total = values(&got["total"]);
-    assert!(total.iter().all(|x| x.is_finite() && *x > 0.0), "{total:?}");
+    assert!(got["total"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|x| x.as_f64().is_some_and(|v| v >= 0.0)));
+}
+
+#[test]
+fn the_unit_is_k_b_times_the_rate_unit_every_paired_reaction_states() {
+    // the pairs A and B, every rate reported
+    let mut knobs = knobs();
+    knobs["reaction_pairs"] = json!([
+        {"node": "A", "forward": "rx_make_A", "reverse": "rx_lose_A"},
+        {"node": "B", "forward": "rx_a_to_b", "reverse": "rx_b_to_a"}]);
+    let unit_with = |name: &str, units: Value| -> Value {
+        let mut description = fluxes_json(6);
+        description["units"] = units;
+        let dir = fresh(name, &knobs, Some((&description, &fluxes())));
+        let out = precompute(&dir, &[]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        written(&dir)["unit"].clone()
+    };
+    let per_min = || json!(["min", "1/min", "1/min", "1/min", "1/min", "1/min", "1/min"]);
+    // every paired reaction in 1/min: k_B/min (the unpaired rx_lose_b and rx_make_C do not count)
+    assert_eq!(unit_with("unit-agree", per_min()), "k_B/min");
+    let mut other = per_min();
+    other[5] = json!("1/s");
+    other[6] = Value::Null;
+    assert_eq!(unit_with("unit-unpaired", other), "k_B/min");
+    // in another unit that agrees: k_B times it
+    let amount = json!(["min", "mmol/min", "mmol/min", "mmol/min", "mmol/min", null, null]);
+    assert_eq!(unit_with("unit-amount", amount), "k_B·mmol/min");
+    // two that disagree, or one not stated (null or empty): no unit
+    let mut disagree = per_min();
+    disagree[4] = json!("1/s");
+    assert_eq!(unit_with("unit-disagree", disagree), Value::Null);
+    let mut unstated = per_min();
+    unstated[2] = Value::Null;
+    assert_eq!(unit_with("unit-unstated", unstated), Value::Null);
+    let mut empty = per_min();
+    empty[1] = json!("");
+    assert_eq!(unit_with("unit-empty", empty), Value::Null);
+    // units that are not one per column are refused
+    let mut description = fluxes_json(6);
+    description["units"] = json!(["min", "1/min"]);
+    let dir = fresh("unit-count", &knobs, Some((&description, &fluxes())));
+    let out = precompute(&dir, &[]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("2 units for 7 columns"));
 }
 
 #[test]
@@ -276,13 +356,7 @@ fn without_fluxes_there_is_no_sigma() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(!sigma_path(&dir).exists());
-    // a time unit the model does not state: no unit
-    let mut no_unit = knobs();
-    no_unit["time_unit"] = Value::Null;
-    let dir = fresh("no-unit", &no_unit, Some((&fluxes_json(6), &fluxes())));
-    assert!(precompute(&dir, &[]).status.success());
-    assert_eq!(written(&dir)["unit"], Value::Null);
-    // no pair: no term, every total null
+    // no pair: no term, every total null, and no unit
     let mut no_pairs = knobs();
     no_pairs["reaction_pairs"] = json!([]);
     let dir = fresh("no-pairs", &no_pairs, Some((&fluxes_json(6), &fluxes())));
@@ -297,6 +371,11 @@ fn without_fluxes_there_is_no_sigma() {
     );
     assert_eq!(got["total"], json!([null, null, null, null, null, null]));
     assert_eq!(got["missing"], json!([0, 0, 0, 0, 0, 0]));
+    assert_eq!(
+        got["bound"],
+        json!([false, false, false, false, false, false])
+    );
+    assert_eq!(got["unit"], Value::Null);
 }
 
 #[test]

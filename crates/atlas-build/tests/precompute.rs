@@ -220,7 +220,7 @@ fn engine_fluxes(engine: &Path) {
     let pairs: Vec<Value> = (0..5)
         .map(|k| json!({"node": format!("S{k}"), "forward": format!("rx_f{k}"), "reverse": format!("rx_r{k}")}))
         .collect();
-    let knobs = json!({"time_unit": "min", "reaction_pairs": pairs, "unpaired": ["rx_lone"]});
+    let knobs = json!({"reaction_pairs": pairs, "unpaired": ["rx_lone"]});
     std::fs::write(
         engine.join("knobs.json"),
         serde_json::to_vec(&knobs).unwrap(),
@@ -248,8 +248,12 @@ fn engine_fluxes(engine: &Path) {
         }
         values.push(0.5);
     }
+    let units: Vec<&str> = columns
+        .iter()
+        .map(|c| if c == "time" { "min" } else { "1/min" })
+        .collect();
     let fluxes = json!({"format": "chronosptm-atlas-fluxes/1", "file": "fitted-fluxes.f64", "columns": columns,
-                        "rows": rows, "atol": 1e-8, "rtol": 1e-8});
+                        "units": units, "rows": rows, "atol": 1e-8, "rtol": 1e-8});
     std::fs::write(
         engine.join("fluxes.json"),
         serde_json::to_vec(&fluxes).unwrap(),

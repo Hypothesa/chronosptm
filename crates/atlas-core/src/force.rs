@@ -112,8 +112,8 @@ const MOVER_REPULSION: f64 = 30.0;
 const REPULSION: f64 = 90.0;
 /// The velocity a node keeps from one iteration to the next (viewer.js:227).
 const DAMPING: f64 = 0.6;
-/// The side of a cell of the grid, `64 · 5`: more than two nodes inside the cut-off can be apart on an axis (that is
-/// less than 300.0001; the module's documentation).
+/// The side of a cell of the grid, `64 · 5`: more than the distance two nodes inside the cut-off can be apart on an
+/// axis (less than 300.0001; the module's documentation).
 pub const CELL: f64 = 320.0;
 
 /// A position's cell on one axis: `⌊v / 320⌋` exactly, but for the 32 smallest negative subnormals (below). `v / 64`

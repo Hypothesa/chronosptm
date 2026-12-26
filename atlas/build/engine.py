@@ -330,30 +330,48 @@ def _describe(core: str, model) -> Lifted:
         out.reactions.append({"id": r.get("id"),
                               "reactants": [s.get("species") for s in side["listOfReactants"]],
                               "products": [s.get("species") for s in side["listOfProducts"]],
-                              "net": _net(side["listOfReactants"], side["listOfProducts"]),
+                              "net": _net(side["listOfReactants"], side["listOfProducts"], _level(core)),
                               "uses": refs})
     units = {u.get("id") for u in q("listOfUnitDefinitions/unitDefinition")}
     out.time_unit = model.get("timeUnits") if model.get("timeUnits") in units | {"second", "dimensionless"} else None
     return out
 
 
-def _stoichiometry(ref) -> float | None:
-    """A speciesReference's stoichiometry: its attribute, when it is a finite number; None when it is missing (SBML
-    Level 3 then lets a rule or an initial assignment set it) or not a number."""
+def _level(core: str) -> int | None:
+    """The SBML Level of a document's core namespace (``http://www.sbml.org/sbml/level<N>/...``), or None."""
+    m = re.match(r"http://www\.sbml\.org/sbml/level(\d+)(/|$)", core)
+    return int(m.group(1)) if m else None
+
+
+def _stoichiometry(ref, level: int | None) -> float | None:
+    """A speciesReference's stoichiometry, a finite number, or None when it is not known. Its ``stoichiometry``
+    attribute when it is a number; when it is missing, Level 3 has no default (a rule or an initial assignment may set
+    it: None), while in Levels 1 and 2 it is 1. A Level 2 ``stoichiometryMath`` computes it (None), and Level 1's
+    ``denominator`` divides it."""
+    if level == 2 and any(isinstance(c.tag, str) and _local(c) == "stoichiometryMath" for c in ref):
+        return None
+    raw = ref.get("stoichiometry")
+    if raw is None:
+        if level not in (1, 2):
+            return None
+        raw = "1"
     try:
-        v = float(ref.get("stoichiometry"))
-    except (TypeError, ValueError):
+        v = float(raw)
+        if level == 1 and ref.get("denominator") is not None:
+            v = v / float(ref.get("denominator"))
+    except (TypeError, ValueError, ZeroDivisionError):
         return None
     return v if math.isfinite(v) else None
 
 
-def _net(reactants: list, products: list) -> dict[str, float] | None:
+def _net(reactants: list, products: list, level: int | None = 3) -> dict[str, float] | None:
     """The net stoichiometry of a reaction, products minus reactants (modifiers are not species references), the
-    species whose net is 0 left out; None when a stoichiometry is not stated as a number."""
+    species whose net is 0 left out; None when a stoichiometry is not known (``_stoichiometry``, by the document's
+    SBML ``level``)."""
     net: dict[str, float] = {}
     for sign, refs in ((-1.0, reactants), (1.0, products)):
         for ref in refs:
-            v = _stoichiometry(ref)
+            v = _stoichiometry(ref, level)
             if v is None or ref.get("species") is None:
                 return None
             net[ref.get("species")] = net.get(ref.get("species"), 0.0) + sign * v

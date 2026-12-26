@@ -1,8 +1,8 @@
 //! The entropy production rate σ of Zen mode's Flow view (the spec's "Flow: the entropy production rate σ",
 //! `atlas/FORMAT.md` "Entropy production rate σ"): every reaction of the models is one-way, so opposite reactions are
 //! paired as each other's reverse, and σ is the sum over the pairs of `(J⁺ − J⁻) · ln(J⁺ / J⁻)` (Qian and Beard 2005),
-//! in k_B per the model's time unit. The pairing and the fluxes are the caller's (`knobs.json` `reaction_pairs`, the
-//! engine's reaction rates); this module computes the terms and their sum.
+//! in k_B times the reactions' rate unit (k_B/min for rates in 1/min). The pairing and the fluxes are the caller's
+//! (`knobs.json` `reaction_pairs`, the engine's reaction rates); this module computes the terms and their sum.
 //!
 //! [`sigma_terms`] gives one term per element of the fluxes `jf` (J⁺) and `jr` (J⁻), with the solver's absolute
 //! tolerance `atol`:
@@ -14,6 +14,10 @@
 //!   as "≥");
 //! - both at or below atol: +0.0.
 //!
+//! A flux below 0 is not the rate of a one-way reaction: it is at or below atol (atol ≥ 0), and it counts as zero.
+//! Every flux enters as `max(v, +0)` (a negative value or -0.0 is +0.0; a value above 0 is itself, so a side above
+//! atol is unchanged), and with a +0 there the bound is twice the other side. Every term is therefore at least 0.
+//!
 //! With `u = d / (jf + jr)` the bound is `d · (2u)`, and the log of the exact term is, for a ratio near 1 (`|u| <
 //! 1/8`, the ratio within 7/9 and 9/7, and `jf + jr` finite), `ln_ratio(u) = 2u + u · R(u²)`, the series of fdlibm's
 //! log (`src/ln.rs`: its s is this u), and otherwise [`crate::ln`]`(jf / jr)`. Near equilibrium the ratio rounded
@@ -22,11 +26,9 @@
 //! sign of u, so the computed bound is never above the computed exact term of the same two values (rounding is
 //! monotone, and 2u is exact: the bound is `d · 2u` rounded once); away from 1 the two differ by more than 0.5 %.
 //!
-//! The values enter as they are: a side at or below atol keeps its value in the bound, and with a 0 there the bound is
-//! twice the other side. A negative flux is not a rate of a one-way reaction; it is at or below atol, and the bound is
-//! computed with it as for any other value (with `jf + jr` at or below 0 it is +∞ or negative). Finite fluxes give no
-//! NaN: `jf / jr` is above 0 on the exact path, and u divides a d that is not 0 on the bound path. A term is ±∞ only
-//! where a quotient or the product overflows, for fluxes near 10³⁰⁸ or 10³⁰⁸ apart.
+//! A side at or below atol and above 0 keeps its value in the bound. Finite fluxes give no NaN: `jf / jr` is above 0 on
+//! the exact path, and on the bound path `jf + jr` is above 0 (one side is above atol, the other at least +0). A term
+//! is +∞ only where a quotient or the product overflows, for fluxes near 10³⁰⁸ or 10³⁰⁸ apart.
 //!
 //! [`sigma_total`] sums the terms of each time over the pairs: `terms` is pair-major (`terms[p · n_times + t]`, the
 //! layout of one series per pair).
@@ -41,7 +43,11 @@
 //! - The total of time t: the terms of the pairs `p < 4 · ⌊n_pairs / 4⌋` go to four accumulators by `p mod 4`, each
 //!   from +0.0, in increasing p; they are combined as `(a0 + a1) + (a2 + a3)`; the pairs after them are added in
 //!   increasing p (the order of `rss_batch`). A NaN term is left out and counted in `out_missing`. A NaN total (∞ −
-//!   ∞) is `f64::NAN`. The total's flag is set when the flag of any of the time's terms is.
+//!   ∞, from terms not written by [`sigma_terms`]) is `f64::NAN`.
+//! - A missing term is never counted as zero. Every term is at least 0, so the sum of the terms present is a lower
+//!   bound of σ: the total's flag is set when any of the time's terms is missing, or the flag of any of its terms is
+//!   set. When every term of a time is missing (and there is a pair), its total is missing too: `f64::NAN`, with the
+//!   flag 0 and `n_pairs` counted. With no pair at all, every total is +0.0, flag 0, nothing counted.
 //!
 //! The SIMD kernels run 4 elements, or 4 times, in the 4 float64 lanes of `crate::lanes::Lanes4d` (one `__m256d` on
 //! AVX2, two `float64x2_t` on NEON, two `v128` on simd128 and relaxed SIMD). For the terms every lane computes the
@@ -51,7 +57,8 @@
 //! vectors, so each lane runs its time's sums in the scalar order; a missing term adds +0.0 where the scalar kernel
 //! adds nothing: the same bits, because an accumulator is never -0.0 (it starts at +0.0, and a sum of two numbers is
 //! -0.0 only when both are), and `x + 0.0` is `x` for every other x (NaN stays NaN). The times after the last block
-//! of 4, and the flags (integers), are the scalar code's. The relaxed-SIMD build differs from simd128 only in `select`
+//! of 4, the flags (integers), and what a missing term makes of a total (a pass over the sums and counts) are the
+//! scalar code's. The relaxed-SIMD build differs from simd128 only in `select`
 //! (`i64x2.relaxed_laneselect`, on masks whose lanes are all ones or all zeros, where it equals `v128.bitselect`); no
 //! relaxed arithmetic is used.
 
@@ -62,12 +69,23 @@ use crate::{check_isa, check_len, Error, Isa, Result};
 /// fdlibm's series (|s| < 3 − 2√2).
 const NEAR: f64 = 0.125;
 
+/// A flux as the rule takes it: below 0 (or -0.0) it counts as zero, +0.0; a value above 0 is itself.
+#[inline(always)]
+fn rate(v: f64) -> f64 {
+    if v > 0.0 {
+        v
+    } else {
+        0.0
+    }
+}
+
 /// The term of one pair at one time, and its bound flag: the rule of the module documentation.
 #[inline(always)]
 pub(crate) fn term(jf: f64, jr: f64, atol: f64) -> (f64, u8) {
     if !(jf.is_finite() && jr.is_finite()) {
         return (f64::NAN, 0);
     }
+    let (jf, jr) = (rate(jf), rate(jr));
     let d = jf - jr;
     let sum = jf + jr;
     let u = d / sum;
@@ -117,8 +135,9 @@ pub fn sigma_terms(
 /// The total σ of each of `n_times` times over `n_pairs` pairs: `terms` and `bound` are `n_pairs × n_times`,
 /// pair-major (`terms[p · n_times + t]`, as [`sigma_terms`] writes one series per pair). `out_total[t]` receives the
 /// sum of time t's terms in the canonical order (module documentation), the missing (NaN) ones left out;
-/// `out_missing[t]` how many were missing; `out_bound[t]` 1 when any of its flags is set, else 0. A time of no pair,
-/// or of nothing but missing terms, gives +0.0. On an error nothing is written.
+/// `out_missing[t]` how many were missing; `out_bound[t]` 1 when the total is a lower bound of σ (a term is missing,
+/// or any of its flags is set), else 0. A time whose every term is missing has the total NaN (missing, never 0) and
+/// the flag 0; with no pair, every total is +0.0. On an error nothing is written.
 #[allow(clippy::too_many_arguments)]
 pub fn sigma_total(
     terms: &[f64],
@@ -157,7 +176,25 @@ pub fn sigma_total(
         }
         _ => crate::lanes::sigma_total(isa, terms, n_pairs, n_times, out_total, out_missing),
     }
+    missing_terms(n_pairs, out_total, out_bound, out_missing);
     Ok(())
+}
+
+/// What a missing term makes of a total (`n_pairs` > 0): with every term missing there is no total (NaN, flag 0);
+/// with some, the sum of the others is a lower bound (flag 1). Shared by every instruction set.
+fn missing_terms(n_pairs: usize, out_total: &mut [f64], out_bound: &mut [u8], out_missing: &[u32]) {
+    for ((total, flag), &m) in out_total
+        .iter_mut()
+        .zip(out_bound.iter_mut())
+        .zip(out_missing)
+    {
+        if m as usize == n_pairs {
+            *total = f64::NAN;
+            *flag = 0;
+        } else if m > 0 {
+            *flag = 1;
+        }
+    }
 }
 
 /// `out[t]` = 1 when any pair's flag at time t is set. Integers: shared by every instruction set.
@@ -257,6 +294,11 @@ pub(crate) mod simd {
             let (f, r) = (l.load(four(fc)), l.load(four(rc)));
             // |x| < ∞ is false for ±∞ and NaN
             let finite = l.and(l.lt(l.abs(f), inf), l.lt(l.abs(r), inf));
+            // a flux below 0, or -0.0, counts as +0.0 (the scalar `rate`; a NaN lane is missing whatever it becomes)
+            let (f, r) = (
+                l.select(l.gt(f, zero), f, zero),
+                l.select(l.gt(r, zero), r, zero),
+            );
             let (above_f, above_r) = (l.gt(f, at), l.gt(r, at));
             let both = l.and(above_f, above_r);
             // exactly one above atol: either, but not both

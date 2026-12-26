@@ -548,10 +548,10 @@ pub unsafe extern "C" fn atlas_force_layout(
 /// The σ term of each of `n` pairs of fluxes (`crate::sigma_terms`): `jf` and `jr` (`n` float64 each) are J⁺ and J⁻,
 /// `atol` the solver's absolute tolerance. `out_value` (`n` float64) receives each term: the exact
 /// `(jf − jr) · ln(jf / jr)` with both above atol, the lower bound `2 (jf − jr)² / (jf + jr)` with one at or below it,
-/// +0.0 with both, and `0x7ff8000000000000` (missing) where a flux is not finite; `out_bound` (`n` bytes,
-/// `atlas_alloc_u8`) 1 where the term is the bound, else 0. Returns 0 or an error code: 8 for buffers that would not
-/// fit in the address space, 9 for a null or misaligned pointer, 14 for an atol that is not a finite number of at
-/// least 0; and then nothing is written.
+/// +0.0 with both, and `0x7ff8000000000000` (missing) where a flux is not finite; a flux below 0 counts as +0.0.
+/// `out_bound` (`n` bytes, `atlas_alloc_u8`) 1 where the term is the bound, else 0. Returns 0 or an error code: 8 for
+/// buffers that would not fit in the address space, 9 for a null or misaligned pointer, 14 for an atol that is not a
+/// finite number of at least 0; and then nothing is written.
 ///
 /// # Safety
 /// `jf` and `jr` point to `n` float64 from `atlas_alloc_f64`, `out_value` to `n` float64 and `out_bound` to `n` bytes;
@@ -596,7 +596,9 @@ pub unsafe extern "C" fn atlas_sigma_terms(
 /// per pair). `out_total` (`n_times` float64) receives the sum of each time's terms in the canonical order (four
 /// accumulators by pair index mod 4, combined as `(a0 + a1) + (a2 + a3)`, then the rest in pair order), the missing
 /// (NaN) terms left out, a NaN sum as `0x7ff8000000000000`; `out_missing` (`n_times` u32) the terms left out;
-/// `out_bound` (`n_times` bytes) 1 when any of the time's terms is a bound. A time of no pair gives +0.0. Returns 0 or
+/// `out_bound` (`n_times` bytes) 1 when the total is a lower bound: a term is missing, or any of the time's terms is a
+/// bound. A time whose every term is missing has no total: `0x7ff8000000000000`, flag 0 (never 0 for "nothing"). With
+/// no pair every total is +0.0. Returns 0 or
 /// an error code (8 for buffers that would not fit in the address space, 9 for a null or misaligned pointer), and then
 /// nothing is written.
 ///
@@ -1197,6 +1199,12 @@ mod tests {
         assert_eq!(rc, 0);
         assert_eq!(t, tot.map(f64::to_bits));
         assert_eq!((b, m), (tb.to_vec(), tm.to_vec()));
+        // a missing term makes the total a lower bound; with every term missing there is no total
+        let nan = f64::NAN;
+        let (rc, t, b, m) = call_total(&[1.0, nan, nan, 2.0, 2.0, nan], &[0; 6], 2, 3);
+        assert_eq!(rc, 0);
+        assert_eq!(t, [3.0, 2.0, nan].map(f64::to_bits));
+        assert_eq!((b, m), (vec![0, 1, 0], vec![0, 1, 2]));
     }
 
     #[test]

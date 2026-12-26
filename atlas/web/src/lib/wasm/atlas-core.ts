@@ -269,15 +269,18 @@ export class AtlasCore {
 
   /** the σ term of each element of the fluxes jf (J⁺) and jr (J⁻) with the solver's absolute tolerance atol
    *  (WASM_ABI.md): (jf − jr) · ln(jf / jr) with both above atol, the lower bound 2 (jf − jr)² / (jf + jr) with one at
-   *  or below it (bound 1), 0 with both, NaN (missing) where a flux is not finite; the same bits on every instruction
-   *  set and natively. */
+   *  or below it (bound 1; a negative flux counts as 0), 0 with both, NaN (missing) where a flux is not finite; the
+   *  same bits on every instruction set and natively. */
   sigmaTerms(jf: Float64Array, jr: Float64Array, atol: number): { value: Float64Array; bound: Uint8Array } {
     const n = jf.length
     if (jr.length !== n) throw new Error(`atlas-core: ${n} forward and ${jr.length} reverse fluxes`)
     const p: number[] = []
     try {
-      // every allocation before the first view
-      if (n) p.push(this.x.atlas_alloc_f64(n), this.x.atlas_alloc_f64(n), this.x.atlas_alloc_f64(n), this.x.atlas_alloc_u8(n))
+      // every allocation before the first view, one at a time: each is freed below if a later one fails
+      if (n) {
+        for (let k = 0; k < 3; k++) p.push(this.x.atlas_alloc_f64(n))
+        p.push(this.x.atlas_alloc_u8(n))
+      }
       const [pf = 0, pr = 0, pv = 0, pb = 0] = p
       const m = this.x.memory.buffer
       new Float64Array(m, pf, n).set(jf)
@@ -292,8 +295,9 @@ export class AtlasCore {
 
   /** σ of each of nTimes times over nPairs pairs: terms and bound are nPairs × nTimes, pair-major (terms[p · nTimes +
    *  t], as sigmaTerms gives them for pair-major fluxes). total[t] sums time t's terms in atlas-core's fixed order, the
-   *  missing (NaN) ones left out and counted in missing[t]; bound[t] is 1 when any of its terms is a bound. A time of
-   *  no pair, or of nothing but missing terms, sums to 0 (missing[t] says which). */
+   *  missing (NaN) ones left out and counted in missing[t]; bound[t] is 1 when the total is a lower bound (a term is
+   *  missing, or one is a bound: σ ≥ total). A time whose every term is missing has no total: NaN (never 0), bound
+   *  0. With no pair at all every total is 0. */
   sigmaTotal(terms: Float64Array, bound: Uint8Array, nPairs: number, nTimes: number): { total: Float64Array; bound: Uint8Array; missing: Uint32Array } {
     if (!(Number.isSafeInteger(nPairs) && nPairs >= 0 && Number.isSafeInteger(nTimes) && nTimes >= 0)) throw new Error(`atlas-core: ${nPairs} pairs at ${nTimes} times`)
     const cells = nPairs * nTimes

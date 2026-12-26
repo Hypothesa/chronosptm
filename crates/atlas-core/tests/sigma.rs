@@ -97,11 +97,21 @@ mod sigma {
         2.0 * s + s * (t2 + t1)
     }
 
+    /// A flux as the rule takes it: below 0, or -0.0, it counts as +0.0.
+    fn rate(v: f64) -> f64 {
+        if v > 0.0 {
+            v
+        } else {
+            0.0
+        }
+    }
+
     /// The rule of one term, read from the documentation: the value's bits and the bound flag.
     fn term(jf: f64, jr: f64, atol: f64) -> (u64, u8) {
         if !jf.is_finite() || !jr.is_finite() {
             return (f64::NAN.to_bits(), 0);
         }
+        let (jf, jr) = (rate(jf), rate(jr));
         let d = jf - jr;
         let u = d / (jf + jr);
         if jf > atol && jr > atol {
@@ -120,7 +130,8 @@ mod sigma {
     /// The canonical order of one time's total, read from the documentation: the terms of pairs `p < 4 * (P / 4)`
     /// (pair-major: `terms[p * n_times + t]`) go to accumulator `p % 4`, the four are combined as `(a0 + a1) + (a2 +
     /// a3)`, the pairs after them are added in order; a NaN term is left out and counted; the flag is set when any of
-    /// the time's flags is. A NaN total is `f64::NAN`.
+    /// the time's flags is, or a term is missing (the total is then a lower bound). A NaN total is `f64::NAN`; with
+    /// every term missing (and a pair) the total is `f64::NAN` and the flag 0.
     fn total(
         terms: &[f64],
         bound: &[u8],
@@ -149,6 +160,11 @@ mod sigma {
             if !v.is_nan() {
                 sum = sum + v;
             }
+        }
+        if n_pairs > 0 && missing as usize == n_pairs {
+            (sum, flag) = (f64::NAN, 0);
+        } else if missing > 0 {
+            flag = 1;
         }
         (
             if sum.is_nan() { f64::NAN } else { sum }.to_bits(),
@@ -429,7 +445,9 @@ mod sigma {
     #[test]
     fn sigma_one_side_at_atol_is_a_bound() {
         let atol = 1e-8f64;
+        // a side below 0 counts as +0.0
         let bound = |jf: f64, jr: f64| {
+            let (jf, jr) = (jf.max(0.0), jr.max(0.0));
             let d = jf - jr;
             d * (2.0 * (d / (jf + jr)))
         };
@@ -443,6 +461,12 @@ mod sigma {
             (0.25, atol / 3.0),
             (0.25, -1e-15),
             (atol.next_up(), atol),
+            // a negative flux on the side at or below atol: zero in the bound (with it as it is, 1e-7 against
+            // −1e-7 would divide by a sum of 0)
+            (1e-7, -1e-7),
+            (-1e-7, 1e-7),
+            (3.0, -5.0),
+            (-f64::MAX, 0.5),
         ];
         for isa in [Isa::Scalar].into_iter().chain(simd_isas()) {
             let (jf, jr): (Vec<f64>, Vec<f64>) = cases.iter().copied().unzip();
@@ -451,8 +475,20 @@ mod sigma {
                 assert_eq!(b[i], 1, "{isa:?}: ({f:e}, {r:e}) is a bound");
                 assert_eq!(v[i], bound(f, r).to_bits(), "{isa:?}: ({f:e}, {r:e})");
             }
-            // with nothing on the other side the bound is twice the side above atol
+            // with nothing on the other side the bound is twice the side above atol, a negative one included
             assert_eq!(f64::from_bits(v[4]), 0.5);
+            let twice = [2e-7, 2e-7, 6.0, 1.0];
+            for (k, &want) in twice.iter().enumerate() {
+                assert_eq!(
+                    f64::from_bits(v[9 + k]),
+                    want,
+                    "{isa:?}: {:?}",
+                    cases[9 + k]
+                );
+            }
+            assert!(v
+                .iter()
+                .all(|&x| f64::from_bits(x).is_finite() && f64::from_bits(x) > 0.0));
             // a hair above atol on both sides is exact (and finite), not a bound
             let hair = atol.next_up();
             let (v, b) = run_terms(isa, &[hair, 2.0 * hair], &[2.0 * hair, hair], atol);
@@ -468,6 +504,16 @@ mod sigma {
                 );
                 assert!(f64::from_bits(v[k]).is_finite() && f64::from_bits(v[k]) > 0.0);
             }
+            // in lanes of 4 too: a negative small side in every lane
+            let (v, b) = run_terms(
+                isa,
+                &[1e-7, -1e-7, 3.0, -0.0],
+                &[-1e-7, 1e-7, -5.0, 0.25],
+                atol,
+            );
+            assert_eq!(b, [1, 1, 1, 1]);
+            let want = [2e-7, 2e-7, 6.0, 0.5].map(f64::to_bits);
+            assert_eq!(v, want, "{isa:?}");
             // a total with a bound among its terms is flagged
             let (t, flag, m) = run_total(isa, &[1.0, 2.0, 0.5], &[0, 1, 0], 3, 1);
             assert_eq!((t, flag, m), (vec![3.5f64.to_bits()], vec![1], vec![0]));
@@ -528,24 +574,53 @@ mod sigma {
                 "{isa:?}: missing, never 0"
             );
             assert_eq!(b, vec![0; cases.len()]);
-            // a missing term is left out of the total and counted; a time of nothing but missing terms sums to +0.0
-            // with every term counted
-            // (pair-major: pair 0 is NaN, 0.5; pair 1 is 2.0, NaN; pair 2 is 1.0, NaN)
-            let terms = [nan, 0.5, 2.0, nan, 1.0, nan];
-            let (t, flag, m) = run_total(isa, &terms, &[0; 6], 3, 2);
-            assert_eq!(
-                (t, flag, m),
-                (
-                    vec![3.0f64.to_bits(), 0.5f64.to_bits()],
-                    vec![0, 0],
-                    vec![1, 2]
-                )
-            );
-            let (t, _, m) = run_total(isa, &[nan, nan], &[0, 0], 2, 1);
-            assert_eq!((t, m), (vec![0.0f64.to_bits()], vec![2]));
             // a sum that is NaN (∞ − ∞) is f64::NAN, and not counted as missing
             let (t, _, m) = run_total(isa, &[inf, ninf], &[0, 0], 2, 1);
             assert_eq!((t, m), (vec![nan.to_bits()], vec![0]));
+        }
+    }
+
+    #[test]
+    fn sigma_missing_term_makes_the_total_a_lower_bound_all_missing_is_nan() {
+        // a missing term is never counted as zero: every term is at least 0, so the sum of the others is a lower bound
+        // (flagged), and a time whose every term is missing has no total (NaN, never 0; flag 0)
+        let nan = f64::NAN;
+        for isa in [Isa::Scalar].into_iter().chain(simd_isas()) {
+            // pair-major: pair 0 is NaN, 0.5, NaN; pair 1 is 2.0, NaN, NaN; pair 2 is 1.0, NaN, NaN
+            let terms = [nan, 0.5, nan, 2.0, nan, nan, 1.0, nan, nan];
+            let (t, flag, m) = run_total(isa, &terms, &[0; 9], 3, 3);
+            assert_eq!(
+                (t, flag, m),
+                (
+                    vec![3.0f64.to_bits(), 0.5f64.to_bits(), nan.to_bits()],
+                    vec![1, 1, 0],
+                    vec![1, 2, 3]
+                ),
+                "{isa:?}"
+            );
+            // nothing missing: exact, not flagged
+            let (t, flag, m) = run_total(isa, &[1.0, 2.0], &[0, 0], 2, 1);
+            assert_eq!((t, flag, m), (vec![3.0f64.to_bits()], vec![0], vec![0]));
+            // every term missing, a bound flag among them: still no total, flag 0
+            let (t, flag, m) = run_total(isa, &[nan, nan], &[1, 0], 2, 1);
+            assert_eq!((t, flag, m), (vec![nan.to_bits()], vec![0], vec![2]));
+            // the same at 9 times (the lanes, and the times after the last block of 4): one pair, every other time
+            // missing
+            let terms: Vec<f64> = (0..9)
+                .map(|t| if t % 2 == 0 { nan } else { t as f64 })
+                .collect();
+            let (t, flag, m) = run_total(isa, &terms, &[0; 9], 1, 9);
+            for k in 0..9 {
+                let want = if k % 2 == 0 {
+                    (nan.to_bits(), 0, 1)
+                } else {
+                    ((k as f64).to_bits(), 0, 0)
+                };
+                assert_eq!((t[k], flag[k], m[k]), want, "{isa:?}: time {k}");
+            }
+            // with no pair there is nothing to miss: +0.0, flag 0, nothing counted
+            let (t, flag, m) = run_total(isa, &[], &[], 0, 5);
+            assert_eq!((t, flag, m), (vec![0; 5], vec![0; 5], vec![0; 5]));
         }
     }
 

@@ -270,9 +270,9 @@ def test_opposite_reactions_pair_on_an_invented_model():
           reaction("make_G", {}, {"G": None}), reaction("lose_G", {"G": 1}, {}),
           reaction("make_H", {}, {"H": 2}), reaction("lose_H", {"H": 1}, {})]
     lifted = E.describe(PAIRING_SBML.format("".join(rx)))
-    assert [r["id"] for r in lifted.reactions] == ["lose_A", "make_A", "a_to_b", "lose_B", "b_to_a", "dimerise", "split",
-                                                   "make_E", "lose_E", "make_F", "lose_F", "lose_F_too", "make_G",
-                                                   "lose_G", "make_H", "lose_H"]
+    assert [r["id"] for r in lifted.reactions] == ["lose_A", "make_A", "a_to_b", "lose_B", "b_to_a", "dimerise",
+                                                   "split", "make_E", "lose_E", "make_F", "lose_F", "lose_F_too",
+                                                   "make_G", "lose_G", "make_H", "lose_H"]
     assert lifted.reactions[5]["net"] == {"C": -2.0, "D": 1.0} and lifted.reactions[12]["net"] is None
     pairs, unpaired = E.pairs(lifted.reactions)
     assert pairs == [
@@ -289,6 +289,46 @@ def test_opposite_reactions_pair_on_an_invented_model():
     assert unpaired == ["lose_B", "lose_F_too", "make_G", "lose_G", "make_H", "lose_H"]
     # knobs.json of the fixture lists them, from its lifted model (test_knobs_json)
     assert E.pairs([]) == ([], [])
+
+
+def test_a_stoichiometry_not_stated_is_1_before_level_3():
+    """SBML Levels 1 and 2 give a speciesReference without a stoichiometry the stoichiometry 1; Level 3 has no default
+    (a rule or an initial assignment may set it), so there it is not known and pairs with nothing. A Level 2
+    stoichiometryMath computes it: not known either. (The gather lifts only Level 3 models; ``_describe`` reads any.)"""
+    from lxml import etree
+
+    rx = [reaction("make_A", {}, {"A": None}), reaction("lose_A", {"A": 1}, {}),
+          reaction("make_B", {}, {"B": None}), reaction("lose_B", {"B": None}, {}),
+          reaction("make_C", {}, {"C": 2}), reaction("lose_C", {"C": None}, {})]
+    level3 = PAIRING_SBML.format("".join(rx))
+    level2 = (level3.replace("level3/version2/core", "level2/version4").replace('level="3" version="2"',
+                                                                                'level="2" version="4"')
+              .replace(' constant="true"/>', "/>"))
+    # in Level 2, lose_C's reactant computed by a stoichiometryMath
+    math_ref = ('<speciesReference species="C"><stoichiometryMath><math xmlns="http://www.w3.org/1998/Math/MathML">'
+                "<cn>2</cn></math></stoichiometryMath></speciesReference>")
+    level2 = level2.replace('<listOfReactants><speciesReference species="C"/></listOfReactants>',
+                            f"<listOfReactants>{math_ref}</listOfReactants>")
+    assert "stoichiometryMath" in level2
+
+    def read(sbml: str):
+        root = etree.fromstring(sbml.encode("utf-8"))
+        core = root.nsmap[None]
+        return E._describe(core, root.find(f"{{{core}}}model"))
+
+    two = read(level2)
+    assert [r["net"] for r in two.reactions] == [{"A": 1.0}, {"A": -1.0}, {"B": 1.0}, {"B": -1.0}, {"C": 2.0}, None]
+    assert E.pairs(two.reactions) == ([{"node": "A", "forward": "make_A", "reverse": "lose_A"},
+                                       {"node": "B", "forward": "make_B", "reverse": "lose_B"}], ["make_C", "lose_C"])
+    three = read(level3)
+    assert [r["net"] for r in three.reactions] == [None, {"A": -1.0}, None, None, {"C": 2.0}, None]
+    assert E.pairs(three.reactions) == ([], ["make_A", "lose_A", "make_B", "lose_B", "make_C", "lose_C"])
+    # the Level comes from the core namespace; Level 1's denominator divides the stoichiometry
+    assert [E._level(ns) for ns in ("http://www.sbml.org/sbml/level1", "http://www.sbml.org/sbml/level2/version4",
+                                    "http://www.sbml.org/sbml/level3/version2/core", "urn:other")] == [1, 2, 3, None]
+    ref = etree.fromstring('<speciesReference xmlns="http://www.sbml.org/sbml/level1" species="A" stoichiometry="3" '
+                           'denominator="2"/>')
+    assert (E._stoichiometry(ref, 1), E._stoichiometry(ref, 2)) == (1.5, 3.0)
 
 
 def variant(tmp: Path, changes: dict[str, bytes | None], name: str = "variant") -> Path:

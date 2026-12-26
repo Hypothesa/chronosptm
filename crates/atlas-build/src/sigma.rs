@@ -26,6 +26,8 @@ struct Fluxes {
     format: String,
     file: String,
     columns: Vec<String>,
+    /// the unit of each column (model.json's), null where the model states none
+    units: Vec<Option<String>>,
     rows: usize,
     atol: f64,
 }
@@ -34,7 +36,6 @@ struct Fluxes {
 struct Knobs {
     reaction_pairs: Vec<Pair>,
     unpaired: Vec<String>,
-    time_unit: Option<String>,
 }
 
 /// One pair of opposite reactions (knobs.json): the species the forward reaction produces, and the two reactions.
@@ -76,6 +77,26 @@ fn finite(v: f64) -> Option<f64> {
     v.is_finite().then_some(v)
 }
 
+/// σ's unit: k_B times the rate unit of the paired reactions (fluxes.json's `units`), `k_B/min` for `1/min` (and
+/// `k_B·<unit>` for any other), when every paired reaction states the same one. None (the readout then says "in the
+/// model's units") when two disagree, one states none (or the simulation did not report the reaction), or there is
+/// no pair: a unit is never invented.
+fn unit(fluxes: &Fluxes, pairs: &[Pair]) -> Option<String> {
+    let of = |id: &str| -> Option<&str> {
+        let c = fluxes.columns.iter().position(|c| c == id)?;
+        fluxes.units[c].as_deref().filter(|u| !u.trim().is_empty())
+    };
+    let mut units = pairs.iter().flat_map(|p| [of(&p.forward), of(&p.reverse)]);
+    let first = units.next()??;
+    if !units.all(|u| u == Some(first)) {
+        return None;
+    }
+    Some(match first.strip_prefix("1/") {
+        Some(per) => format!("k_B/{per}"),
+        None => format!("k_B·{first}"),
+    })
+}
+
 fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
     let bytes = std::fs::read(path).map_err(|e| BuildError::Io(path.to_path_buf(), e))?;
     serde_json::from_slice(&bytes).map_err(|e| BuildError::Json(path.to_path_buf(), e))
@@ -100,6 +121,13 @@ fn sigma(engine: &Path, o: &Options) -> Result<Vec<u8>> {
     }
     if fluxes.columns.first().map(String::as_str) != Some("time") {
         return Err(at("the first column is not time".into()));
+    }
+    if fluxes.units.len() != fluxes.columns.len() {
+        return Err(at(format!(
+            "{} units for {} columns",
+            fluxes.units.len(),
+            fluxes.columns.len()
+        )));
     }
     let knobs: Knobs = read_json(&engine.join("knobs.json"))?;
     let data_path = engine.join(FLUXES_FILE);
@@ -145,20 +173,15 @@ fn sigma(engine: &Path, o: &Options) -> Result<Vec<u8>> {
     let output = Output {
         format: FORMAT,
         label: LABEL,
-        unit: knobs.time_unit.as_ref().map(|u| format!("k_B/{u}")),
+        unit: unit(&fluxes, pairs),
         isa: o.isa.name(),
         atol: fluxes.atol,
         fluxes: FLUXES_FILE,
         t: (0..rows).map(|r| finite(data[r * width])).collect(),
-        // a time with no term to sum has no total
-        total: (total.iter().zip(&missing))
-            .map(|(&t, &m)| {
-                if m as usize == n_pairs {
-                    None
-                } else {
-                    finite(t)
-                }
-            })
+        // a time whose every term is missing has no total (the kernel's NaN), nor has any time with no pair at all;
+        // with some terms missing the total is a lower bound (the kernel's flag)
+        total: (total.iter())
+            .map(|&t| if n_pairs == 0 { None } else { finite(t) })
             .collect(),
         bound: any.iter().map(|&b| b != 0).collect(),
         missing,
