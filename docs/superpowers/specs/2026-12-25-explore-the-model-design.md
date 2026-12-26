@@ -187,7 +187,7 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 - **Data sources drawer** for this model.
 - **Unavailable:** a model the engine could not reproduce shows its stored curves, the reason in one sentence, and no
   knobs.
-- **URL state:** `style`, `net=open|closed` (default closed), `plots=open|closed` (default open), `knobs=open|closed`, `t`, `cp=1`, `entity`,
+- **URL state:** `style`, `net=open|closed` (default closed), `plots=open|closed` (default open), `knobs=open|closed`, `t`, `cp=1`, `dd=1` (Δ change view of the dose response), `entity`,
   `sim=k[:pool]`, `zen=1`, and the changes as `x=<list>`. Copy link and Share reproduce the view exactly.
 
 ### Knobs
@@ -214,6 +214,13 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
     - the y-axis covers measured, as fitted and your change, and each dose line unless that line would make the span
       more than 3× wider; such a line runs to the chart's edge and its label says where it goes, in words
       ("100 % ↓ to −20.3 by 240 min");
+    - one tickbox "Δ" beside the Dose response switch (its accessible name and hover in words: "Δ: each dose as its
+      change from the model as fitted") turns the card into the change view: as fitted is the zero line, and your
+      change and each dose line are drawn as their difference from as fitted on the card's scale (on log2 fold change,
+      log2 of the ratio to as fitted, since the baseline is the same), so the curves fan from top to bottom as the dose
+      grows. The axis reads "Δ <scale> from as fitted (computed by the atlas)"; measured values and change points are
+      not drawn in this view and a line says so; a time where either value is missing is a gap, never zero; the same
+      label rules hold; the CSV names each Δ column so. It is in the link (`dd=1`) and is off by default;
   - no "Add an experiment" menu.
 - **How an experiment becomes a model change:** each maps to values of the lifted parameters (built in F2).
 - **Parameters:** every row of the run's `tables/parameters.parquet`, grouped by layer. Each slider shows the bounds,
