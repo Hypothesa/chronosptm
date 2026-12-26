@@ -56,7 +56,7 @@ class InWorker implements Engine {
       const id = this.next++
       this.pending.set(id, { resolve, reject })
       try {
-        // the bytes are copied to the worker; the page keeps its own (the snapshot's memory, DuckDB)
+        // the bytes are copied to the worker; the page keeps its own (the snapshot's memory)
         this.w.postMessage({ ...msg, id })
       } catch (e) {
         this.pending.delete(id)

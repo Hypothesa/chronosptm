@@ -233,9 +233,20 @@ test('the third-party licences are served, and linked from every page footer', a
   expect(res.status()).toBe(200)
   expect(res.headers()['content-type']).toMatch(/^text\/plain/)
   const text = await res.text()
-  for (const s of ['1. The chronosptm atlas site', 'phoskintime-vis v0.6.0', 'alignwave v0.1.0', 'ptmcurve v0.6.0', 'Copyright (c) 2021 Guido Zuidhof', 'SIL OPEN FONT LICENSE Version 1.1', '4. npm packages bundled into the site', 'svelte@5.59.2', 'svelteplot@0.14.2', 'hyparquet@1.33.2', 'fzstd@0.1.1', '@duckdb/duckdb-wasm@1.33.1-dev57.0', 'Stichting DuckDB Foundation', '# Copied and adapted files']) expect(text, s).toContain(s)
+  for (const s of ['1. The chronosptm atlas site', 'phoskintime-vis v0.6.0', 'alignwave v0.1.0', 'ptmcurve v0.6.0', 'Copyright (c) 2021 Guido Zuidhof', 'SIL OPEN FONT LICENSE Version 1.1', '4. npm packages bundled into the site', 'svelte@5.59.2', 'svelteplot@0.14.2', 'hyparquet@1.33.2', 'fzstd@0.1.1', '# Copied and adapted files', 'see Data sources on Home']) expect(text, s).toContain(s)
+  expect(text).not.toContain('About page')
   await go(ROUTES.study)
   await expect(link()).toHaveAttribute('href', './THIRD_PARTY-LICENSES.txt')
+})
+
+// DuckDB-WASM and the SQL page are gone: the site ships none of DuckDB's files, so its licences name none of them
+test('the licence page lists no DuckDB', async ({ request }) => {
+  const res = await request.get('/THIRD_PARTY-LICENSES.txt')
+  expect(res.status()).toBe(200)
+  expect(await res.text()).not.toMatch(/duckdb/i)
+  const manifest = (await (await request.get('/wasm/manifest.json')).json()) as { modules: Record<string, unknown> }
+  expect(Object.keys(manifest.modules).filter((k) => /duckdb/i.test(k))).toEqual([])
+  expect(existsSync('dist/wasm/duckdb'), 'dist/wasm/duckdb').toBe(false)
 })
 
 function nonPublicNames(): string[] {

@@ -111,7 +111,7 @@ origin (repository, tag, commit, path) and licence, except JSON files and fonts,
 vendor folder keeps its origin's LICENSE. "changed" for a copied file is computed by comparing it, without its
 one-line header, with \`git show <commit>:<path>\` of the origin. The built site ships the licence texts of everything
 it contains, this file included, in THIRD_PARTY-LICENSES.txt (written by the build, scripts/licenses.ts), linked from
-the About page and the footer of every page.
+the footer of Home and of every study page.
 
 ## Copied
 
@@ -138,10 +138,9 @@ ${built.map(([h, o]) => line({ here: h, origin: o, tag: `${REPOS.ptmcurve.tag}, 
   viewer.css carries no origin header, so that it stays the zip's bytes; viewer.js, patched, carries one.
 - tfopt-vis v0.3.0 is commit ad20baaa6a244b830512a1838f59b5a20520c6af. No file of kinopt-vis or tfopt-vis is copied: the
   Run page offers their bundles for download and links their demos.
-- DuckDB-WASM (MIT), copied from node_modules/@duckdb/duckdb-wasm into public/wasm/duckdb by scripts/copy-assets.mjs at
-  build time, is an npm dependency, not a copy from these repositories; so is every other package in package.json.
-- So is sbmlsim-core (MIT): scripts/copy-assets.mjs copies its engine, its math library and its pool's worker scripts
-  unchanged from node_modules/sbmlsim-core into public/wasm/sbmlsim at build time.
+- sbmlsim-core (MIT) is an npm dependency, not a copy from these repositories; so is every other package in
+  package.json. scripts/copy-assets.mjs copies its engine, its math library and its pool's worker scripts unchanged
+  from node_modules/sbmlsim-core into public/wasm/sbmlsim at build time.
 `
 if (process.argv.includes('--check')) {
   const cur = existsSync(join(here, 'COPIED.md')) ? readFileSync(join(here, 'COPIED.md'), 'utf8') : ''

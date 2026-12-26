@@ -1,7 +1,6 @@
 // Copy the WebAssembly the site loads into public/wasm/ (gitignored) and write public/wasm/manifest.json with the
 // sha256 of every module, computed here at build time: the page checks each module against it before it is compiled.
 //
-//   public/wasm/duckdb/     DuckDB-WASM 1.33.1-dev57.0 (node_modules), mvp, eh and coi bundles (SQL page only)
 //   public/wasm/atlas/      atlas-core: scalar, simd128, relaxed (scripts/build-atlas-wasm.sh at the repository root,
 //                           ATLAS_WASM_DIR, default <repo>/target/atlas-wasm/dist)
 //   public/wasm/ptmcurve/   ptmcurve's posterior: scalar, simd128 (scripts/build-ptmcurve-wasm.sh)
@@ -12,7 +11,7 @@
 // A module that is missing is listed as missing in the manifest (the page then says the feature is not built) and
 // this script prints how to build it; `--strict` makes a missing module an error.
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -40,10 +39,8 @@ function put(group, name, from, to) {
   return true
 }
 
-const duck = join(web, 'node_modules/@duckdb/duckdb-wasm/dist')
-const duckVersion = JSON.parse(readFileSync(join(web, 'node_modules/@duckdb/duckdb-wasm/package.json'), 'utf8')).version
-for (const f of ['duckdb-mvp.wasm', 'duckdb-eh.wasm', 'duckdb-coi.wasm', 'duckdb-browser-mvp.worker.js', 'duckdb-browser-eh.worker.js', 'duckdb-browser-coi.worker.js', 'duckdb-browser-coi.pthread.worker.js'])
-  put('duckdb', `@duckdb/duckdb-wasm ${duckVersion}`, join(duck, f), f)
+// the site ships no DuckDB-WASM any more: a copy an older build left in public/wasm/duckdb would reach dist/ unlisted
+rmSync(join(pub, 'duckdb'), { recursive: true, force: true })
 
 // a worker of sbmlsim-core's pool loads worker.mjs and imports the modules next to it: loader.mjs, which imports
 // calls.mjs and stepper.mjs; calls.mjs imports compile.mjs

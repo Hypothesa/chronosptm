@@ -89,7 +89,7 @@ export async function capabilities(): Promise<Caps> {
   if (!crossOriginIsolated)
     missing.push({
       what: 'cross-origin isolation (so no SharedArrayBuffer)',
-      slower: '“Compare with every curve” posts a copy of the curve rows to each worker instead of sharing one buffer (more memory, slower start); the SQL page runs DuckDB’s single-threaded bundle.',
+      slower: '“Compare with every curve” posts a copy of the curve rows to each worker instead of sharing one buffer (more memory, slower start).',
     })
   if (!simd) missing.push({ what: 'WebAssembly SIMD', slower: 'The ptmcurve posterior and the similarity kernels run their scalar builds (same numbers, slower).' })
   if (!opfs)

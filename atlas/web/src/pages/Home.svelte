@@ -61,7 +61,7 @@
       {/if}
     </div>
   </div>
-  <p class="lede"><a href={href('about')}>About this snapshot</a> (what was left out and why, failed joins, licences) · <a href={href('files')}>every file with its sha256</a> · <a href={href('sql')}>SQL over the tables</a></p>
+  <p class="lede"><a href={href('about')}>About this snapshot</a> (what was left out and why, failed joins, licences) · <a href={href('files')}>every file with its sha256</a></p>
 </section>
 
 <style>

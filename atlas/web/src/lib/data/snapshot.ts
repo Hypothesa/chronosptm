@@ -186,7 +186,7 @@ export class Snapshot {
     return JSON.parse(await this.text(path)) as T
   }
 
-  /** The verified bytes as their own ArrayBuffer (hyparquet, DuckDB, fflate). */
+  /** The verified bytes as their own ArrayBuffer (hyparquet, fflate). */
   async arrayBuffer(path: string): Promise<ArrayBuffer> {
     const b = await this.bytes(path)
     return b.buffer.byteLength === b.byteLength && b.byteOffset === 0 ? (b.buffer as ArrayBuffer) : (b.slice().buffer as ArrayBuffer)

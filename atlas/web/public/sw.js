@@ -182,8 +182,8 @@ async function shellResponse(request) {
     const hit = await cache.match(request, { ignoreSearch: true });
     if (hit) return hit;
     const res = await fetch(request);
-    // a module loaded lazily (a page, DuckDB) is kept once it has been fetched
-    if (res.ok && res.status === 200 && !request.headers.has('range') && !/\/wasm\/duckdb\//.test(request.url)) await cache.put(request, res.clone());
+    // a module loaded lazily (a page) is kept once it has been fetched
+    if (res.ok && res.status === 200 && !request.headers.has('range')) await cache.put(request, res.clone());
     return res;
 }
 

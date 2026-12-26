@@ -6,7 +6,7 @@
 //   - PKV Sans (Noto Sans and Noto Sans Math, subset and renamed by phoskintime-vis): SIL Open Font License 1.1;
 //   - every npm package rollup bundled into dist/ (main build and workers), with name, version, licence and the
 //     licence files of its package in node_modules;
-//   - the WebAssembly modules in dist/wasm/: atlas-core, ptmcurve (and the Rust crates it compiles in), DuckDB-WASM;
+//   - the WebAssembly modules in dist/wasm/: atlas-core, ptmcurve (and the Rust crates it compiles in);
 //   - sbmlsim-core, which compiles each run's model (runs/<run_id>/engine/model.wasm) and simulates it, with its
 //     runtime's third-party notices (SUNDIALS, AMD and the rest of its runtime/THIRD_PARTY.md);
 //   - COPIED.md itself.
@@ -28,12 +28,7 @@ const HEADER_NOTICE: Record<string, { file: string; note: string }> = {
 }
 
 /** npm packages whose package ships no licence file: the text kept in licenses/, and where it was read */
-const NO_FILE: Record<string, { file: string; note: string }> = {
-  '@duckdb/duckdb-wasm': {
-    file: 'licenses/duckdb-wasm.LICENSE',
-    note: 'The npm package ships no licence file (its package.json states MIT). The text below is the LICENSE of the duckdb-wasm repository (https://github.com/duckdb/duckdb-wasm, branch main, read 2026-12-25).',
-  },
-}
+const NO_FILE: Record<string, { file: string; note: string }> = {}
 
 /** Can the SPDX expression be satisfied with ALLOWED licences only? AND needs both sides, OR either; WITH never. */
 export function allowedLicence(expr: string | null | undefined, allowed: readonly string[] = ALLOWED): boolean {
@@ -211,28 +206,9 @@ export function render(packages: BundledPackage[], web: string, version: string)
   part5 += `${sub}\nptmcurve's posterior (${ptm.join(', ') || 'not shipped in this build'})\n${sub}\nBuilt from ptmcurve ${tags.ptmcurve ?? 'v0.6.0'}, crate ptmcurve-wasm (scripts/build-ptmcurve-wasm.sh): ptmcurve's licence is in part 2${repos.has('ptmcurve') ? '' : ' (below)'}.\n`
   if (!repos.has('ptmcurve')) part5 += `\n${read(join(repoRoot, 'atlas/LICENSES/ptmcurve.txt'))}\n`
   part5 += `\nThe Rust crates compiled into it:\n\n${read(join(web, 'licenses/ptmcurve-wasm-crates.txt'))}\n\n`
-  const duck = shipped('duckdb')
-  part5 += `${sub}\nDuckDB-WASM (${duck.join(', ') || 'not shipped in this build'})\n${sub}\n`
-  if (!duck.length || packages.some((p) => p.name === '@duckdb/duckdb-wasm')) {
-    part5 += 'The files of the npm package @duckdb/duckdb-wasm, copied unchanged (the package and its licence are in part 4). The\n'
-  } else {
-    // its files are served, though no page bundles the package: its licence is given here
-    const pj = JSON.parse(readFileSync(join(web, 'node_modules/@duckdb/duckdb-wasm/package.json'), 'utf8'))
-    const nf = NO_FILE['@duckdb/duckdb-wasm']
-    part5 += `The files of the npm package @duckdb/duckdb-wasm@${pj.version} (licence: ${pj.license}), copied unchanged. No page bundles\n`
-    part5 += `the package, so its licence is here and not in part 4. ${nf.note}\n\n[${nf.file}]\n${read(join(web, nf.file))}\n\nThe\n`
-  }
-  part5 += 'workers keep their own banner, which names js-sha256 (MIT, Chen, Yi-Cyuan 2014-2025). The modules are DuckDB compiled\n'
-  part5 += 'to WebAssembly; the LICENSE of the DuckDB repository (https://github.com/duckdb/duckdb, branch main, read 2026-12-25):\n\n'
-  part5 += `${read(join(web, 'licenses/duckdb.LICENSE'))}\n`
-  part5 += `\n${sbmlsimCore(web)}`
+  part5 += sbmlsimCore(web)
   out += section('5. WebAssembly modules (dist/wasm/, and the compiled models of the snapshot)', part5)
-  out += section(
-    '6. Notes',
-    'DuckDB bundles third-party libraries of its own (its repository lists them under third_party/, each with its licence).\n' +
-      'Neither the npm package nor this file reproduces those notices; atlas/web/GAPS-web.md lists this as a gap.\n' +
-      'The snapshot data (dist/data/) carries its own licences: see the About page and each study and run.',
-  )
+  out += section('6. Notes', 'The snapshot data (dist/data/) carries its own licences: see Data sources on Home and each study and run.')
   out += section('7. COPIED.md', copied)
   return out.replace(/[ \t]+$/gm, '').replace(/\n*$/, '\n')
 }

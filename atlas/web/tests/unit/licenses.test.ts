@@ -15,7 +15,7 @@ describe('licences of the built site', () => {
   })
   it('finds the package of a module id', () => {
     expect(packageDir('/w/node_modules/svelte/src/index.js')).toBe('/w/node_modules/svelte')
-    expect(packageDir('\0/w/node_modules/@duckdb/duckdb-wasm/dist/x.mjs?commonjs-proxy')).toBe('/w/node_modules/@duckdb/duckdb-wasm')
+    expect(packageDir('\0/w/node_modules/@scope/pkg/dist/x.mjs?commonjs-proxy')).toBe('/w/node_modules/@scope/pkg')
     expect(packageDir('/w/node_modules/jspdf/node_modules/fast-png/lib/index.js')).toBe('/w/node_modules/jspdf/node_modules/fast-png')
     expect(packageDir('/w/src/main.ts')).toBeNull()
   })
@@ -55,13 +55,13 @@ describe('licences of the built site', () => {
     }
     for (const n of ['svelte', 'svelteplot', 'hyparquet', 'fzstd', 'fflate', 'jspdf', 'svg2pdf.js']) expect([...names].some((x) => x.startsWith(`${n}@`)), `${n} is bundled`).toBe(true)
     for (const n of names) expect(text, n).toContain(`\n  ${n}  `)
-    // DuckDB-WASM's files are still served (wasm/duckdb), though no routed page bundles its package any more (the SQL
-    // page is not reached): its licence is in part 5
-    expect([...names].some((x) => x.startsWith('@duckdb/duckdb-wasm@')), '@duckdb/duckdb-wasm is bundled').toBe(false)
-    const pj = JSON.parse(readFileSync(join(web, 'node_modules/@duckdb/duckdb-wasm/package.json'), 'utf8'))
-    const part5 = text.slice(text.indexOf('5. WebAssembly modules'), text.indexOf('6. Notes'))
-    expect(part5).toContain(`The files of the npm package @duckdb/duckdb-wasm@${pj.version} (licence: MIT), copied unchanged.`)
-    expect(part5).toContain(readFileSync(join(web, 'licenses/duckdb-wasm.LICENSE'), 'utf8').split('\n')[0])
-    for (const s of ['SIL OPEN FONT LICENSE Version 1.1', 'Copyright (c) 2021 Guido Zuidhof', 'Stichting DuckDB Foundation', '7. COPIED.md', '# Copied and adapted files', 'phoskintime-vis v0.6.0', 'alignwave v0.1.0', 'ptmcurve v0.6.0', 'sbmlsim-core 0.106.0 (https://github.com/matthiaskoenig/sbmlsim-core), MIT', 'Copyright (c) 2026 Matthias König', 'Lawrence Livermore National Security', 'AMD (SuiteSparse)']) expect(text).toContain(s)
+    // DuckDB-WASM and the SQL page are gone: the site ships none of DuckDB's files and names none
+    expect(text).not.toMatch(/duckdb/i)
+    // the snapshot's licences are in Home's Data sources (the About page is gone)
+    const notes = text.indexOf('\n6. Notes\n')
+    expect(notes).toBeGreaterThan(0)
+    expect(text.slice(notes, text.indexOf('\n7. COPIED.md\n', notes))).toContain('see Data sources on Home')
+    expect(text).not.toContain('About page')
+    for (const s of ['SIL OPEN FONT LICENSE Version 1.1', 'Copyright (c) 2021 Guido Zuidhof', '7. COPIED.md', '# Copied and adapted files', 'phoskintime-vis v0.6.0', 'alignwave v0.1.0', 'ptmcurve v0.6.0', 'sbmlsim-core 0.106.0 (https://github.com/matthiaskoenig/sbmlsim-core), MIT', 'Copyright (c) 2026 Matthias König', 'Lawrence Livermore National Security', 'AMD (SuiteSparse)']) expect(text).toContain(s)
   })
 })

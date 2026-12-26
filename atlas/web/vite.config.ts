@@ -8,8 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { thirdPartyLicences } from './scripts/licenses.ts'
 import { shellManifest } from './scripts/shell.ts'
 
-/** dist/shell.json: the files the service worker keeps for offline use (everything but the snapshot and DuckDB), the
- *  wasm variants apart: the worker keeps only those the page validated (scripts/shell.ts). */
+/** dist/shell.json: the files the service worker keeps for offline use (everything but the snapshot), the wasm
+ *  variants apart: the worker keeps only those the page validated (scripts/shell.ts). */
 function shellList(): Plugin {
   let outDir = ''
   let write = true
@@ -29,7 +29,7 @@ function shellList(): Plugin {
           const p = join(d, n)
           const rel = relative(dist, p).split('\\').join('/')
           if (statSync(p).isDirectory()) {
-            if (rel === 'data' || rel === 'wasm/duckdb') continue
+            if (rel === 'data') continue
             walk(p)
           } else if (rel !== 'shell.json' && rel !== 'sw.js') files.push(rel)
         }

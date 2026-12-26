@@ -23,8 +23,6 @@
     "copied": "node scripts/copied.mjs"
   },
   "dependencies": {
-    "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
-    "apache-arrow": "17.0.0",
     "fflate": "0.8.3",
     "fzstd": "0.1.1",
     "hyparquet": "1.33.2",
