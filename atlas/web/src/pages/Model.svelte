@@ -714,7 +714,6 @@
         {:else}
           <b>Knobs</b>
         {/if}
-        {#if !SOLO && !glass && CAN_DETACH}<button type="button" class="ghost fold" aria-label="Open the knobs in their own window" title="Open in its own window" data-testid="detach-knobs" onclick={() => detachPanel('knobs')}>⧉</button>{/if}
         {#if !SOLO}<button type="button" class="ghost fold" aria-expanded="true" aria-controls="explore-knobs" aria-label="Hide the knobs" title="Hide the knobs" data-testid="knobs-toggle" onclick={() => fold(false)}>»</button>{/if}
       </div>
       <div class="knobs-body" data-scroll-panel>
@@ -747,6 +746,8 @@
         <div class="logs" role="group" aria-label="Log axes">
           <label title={logUnit === null ? 'The run has no positive time to scale log time by' : 'Time on a log axis: log(1 + t / t₁), t₁ the first measured time'}><input type="checkbox" data-testid="log-x" checked={s.lx && logUnit !== null} disabled={logUnit === null} onchange={(e) => setState({ lx: e.currentTarget.checked })} /> log x</label>
           <label title={scale === 'log2' ? 'log2 fold change is already on a log scale' : delta ? 'Not in the Δ view: its lines are changes around 0' : 'Values on a log10 axis; a value ≤ 0 is not drawn'}><input type="checkbox" data-testid="log-y" checked={s.ly && scale === 'fc'} disabled={scale === 'log2'} onchange={(e) => setState({ ly: e.currentTarget.checked })} /> log y</label>
+          <!-- the knobs to a window of their own (detach.svelte.ts): here, as the head's tabs take its width -->
+          {#if !SOLO && !glass && CAN_DETACH}<button type="button" class="ghost detach" aria-label="Open the knobs in their own window" title="Open in its own window" data-testid="detach-knobs" onclick={() => detachPanel('knobs')}>⧉</button>{/if}
         </div>
       </div>
       {/if}
@@ -787,6 +788,7 @@
   .foot-label { color: var(--atlas-ink-2); font-weight: 700; }
   .knobs-foot .seg > button { padding: 4px 9px; white-space: nowrap; }
   .logs { flex-basis: 100%; display: flex; gap: 14px; padding-left: 2px; }
+  .logs .detach { margin-left: auto; padding: 0 6px; font-size: 0.95rem; line-height: 1.2; color: var(--atlas-ink-3); }
   .logs label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--atlas-ink-2); }
   .tr { grid-area: tr; }
   .split { grid-area: split; display: flex; }
