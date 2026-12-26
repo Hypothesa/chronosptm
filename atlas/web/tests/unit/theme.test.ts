@@ -11,7 +11,7 @@ const SPEC_MIDNIGHT = spec('#0b0f1a #121829 #182036 #232c45 #33405f #e7eaf6 #b4b
 const css = readFileSync(new URL('../../src/atlas.css', import.meta.url), 'utf8')
 /** The declarations of the rule whose whole selector is `selector` (the print rule's selector list does not match). */
 function block(selector: string): Record<string, string> {
-  const escaped = selector.replace(/[[\]]/g, '\\$&')
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const rules = [...css.matchAll(new RegExp(`^\\s*${escaped}\\s*\\{([^}]*)\\}`, 'gm'))]
   return Object.fromEntries(rules.flatMap((r) => [...r[1].matchAll(/(--[\w-]+):\s*([^;]+);/g)].map((d) => [d[1], d[2].trim()])))
 }
