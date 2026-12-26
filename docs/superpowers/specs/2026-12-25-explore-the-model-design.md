@@ -201,8 +201,10 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
     interaction (toggle per TF → gene or kinase → site edge), Withdraw a stimulus (two sliders: at t_off, over τ),
     Preset D5 (one row with Apply: every kinase inhibited to 50 %, every gene's transcription halved);
   - a row's `⋯` opens its options: the time window t_on … t_off for an inhibition, and Dose response (that row at 0,
-    25, 50, 75 and 100 %, drawn as a fan; the five runs go one after another, because a newer simulation aborts an
-    older one);
+    25, 50, 75 and 100 %, drawn as a fan; the runs go one after another, because a newer simulation aborts an
+    older one). At 0 % the model is the model as fitted, with the same baseline: the 0 % line is the as-fitted curve,
+    taken from the as-fitted result, not simulated again, and every dose line's fold change is over that baseline,
+    so a note about it ("no fold change") is said once for as fitted and all the dose lines;
   - no "Add an experiment" menu.
 - **How an experiment becomes a model change:** each maps to values of the lifted parameters (built in F2).
 - **Parameters:** every row of the run's `tables/parameters.parquet`, grouped by layer. Each slider shows the bounds,
