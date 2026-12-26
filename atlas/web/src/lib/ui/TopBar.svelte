@@ -1,11 +1,12 @@
 <script lang="ts">
   import { app } from '../../vendor/pkv/lib/ui/state.svelte'
   import { site } from '../state.svelte'
+  import { rememberSidebar } from './sidebar'
   let { onhelp }: { onhelp: () => void } = $props()
 </script>
 
 <header class="top">
-  <button class="ghost icon" aria-label={app.sidebarOpen ? 'Hide the navigation' : 'Show the navigation'} aria-expanded={app.sidebarOpen} aria-controls="side-nav" onclick={() => (app.sidebarOpen = !app.sidebarOpen)}>☰</button>
+  <button class="ghost icon" aria-label={app.sidebarOpen ? 'Hide the navigation' : 'Show the navigation'} aria-expanded={app.sidebarOpen} aria-controls="side-nav" onclick={() => rememberSidebar((app.sidebarOpen = !app.sidebarOpen))}>☰</button>
   <a class="brand" href="#/"><span class="mark" aria-hidden="true"></span>chronosptm atlas</a>
   {#if site.atlas}<span class="snap" title="the snapshot this site reads">snapshot <code>{site.atlas.json.snapshot}</code></span>{/if}
   <span class="grow"></span>

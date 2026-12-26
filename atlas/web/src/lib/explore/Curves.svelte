@@ -120,7 +120,7 @@
         <label class="muted"><input type="checkbox" disabled /> Show where the dynamics change</label>
       </span>
     </div>
-    <div class="cards" data-scroll-panel bind:clientHeight={areaH} style:grid-auto-rows="{rowH}px">
+    <div class="cards" data-scroll-panel bind:clientHeight={areaH} style:grid-auto-rows="minmax({rowH}px, auto)">
       {#each cards as card (card.key)}
         <CurveCard {card} {t} {t0} {t1} {timeUnit} height={rowH} chip={chips?.(card) ?? null} />
       {:else}

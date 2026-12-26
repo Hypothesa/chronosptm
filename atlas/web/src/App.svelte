@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import { setPlotDefaults } from 'svelteplot'
   import { app } from './vendor/pkv/lib/ui/state.svelte'
   import { okabeIto } from './vendor/pkv/lib/ui/palette'
@@ -9,6 +10,7 @@
   import Banners from './lib/ui/Banners.svelte'
   import Palette from './lib/ui/Palette.svelte'
   import Help from './lib/ui/Help.svelte'
+  import { sidebarChoice, sidebarOpenFor } from './lib/ui/sidebar'
   import Home from './pages/Home.svelte'
   import SitePage from './pages/Site.svelte'
   import Protein from './pages/Protein.svelte'
@@ -51,6 +53,13 @@
     main?.focus({ preventScroll: true })
   })
   const r = $derived(router.route)
+  // the sidebar on each page (lib/ui/sidebar.ts): the Model page starts with it folded in a narrow window, unless the
+  // visitor chose otherwise this session
+  const onModel = $derived(r.page === 'model')
+  $effect(() => {
+    const model = onModel
+    untrack(() => (app.sidebarOpen = sidebarOpenFor(model, window.innerWidth, sidebarChoice())))
+  })
   const titles: Record<string, string> = { home: 'Home', site: 'Site', protein: 'Protein', kinase: 'Kinase', tf: 'Transcription factor', study: 'Study', run: 'Run', model: 'Model', network: 'Network', files: 'Files', sql: 'SQL', source: 'ptmcurve source', similar: 'Similar curves', about: 'About this snapshot', notfound: 'Not found' }
   $effect(() => {
     document.title = `${r.id ? `${r.id} · ` : ''}${titles[r.page]} · chronosptm atlas`

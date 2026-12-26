@@ -17,7 +17,7 @@
     t0: number
     t1: number
     timeUnit: string | null
-    /** the card's height in px */
+    /** the card's least height in px (it grows to keep its plot at least PLOT_MIN tall) */
     height: number
     /** the distance of the card's entity to its measured values, as fitted and of your change; null: not measured */
     chip?: { fitted: Distance | null; changed: Distance | null } | null
@@ -40,7 +40,9 @@
     if (r.height > 0) line = { h: r.height, ch: r.width / (probe.textContent?.length || 1) }
   })
   const GAP = $derived(Math.ceil(line.h) + 1)
-  const plotH = $derived(Math.max(60, boxH))
+  /** no card loses its plot: the card grows to keep it this tall (its row in Curves.svelte grows with it) */
+  const PLOT_MIN = 120
+  const plotH = $derived(Math.max(PLOT_MIN, boxH))
   const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
 
   /** the Δ view (cards.ts deltaLines): only the dose lines, as change from as fitted, which is the zero line */
@@ -153,6 +155,8 @@
   const head = $derived(Math.min(Math.max(t, t0), t1))
   /** "N %" kept on one line */
   const nb = (s: string | null) => (s ?? '').replace(/ %/g, '\u00a0%')
+  /** words with the tokens a browser would break at their hyphen ("1e-8)", "sbmlsim-core") apart, to keep them whole */
+  const pieces = (s: string | null) => (s ?? '').split(/(\S*\w-\w\S*)/).map((t, i) => ({ t, whole: i % 2 === 1 })).filter((p) => p.t)
   const doseWords = $derived(nb(card.labels.doses))
   /** the line under the legend: in the Δ view what it leaves out first, then only the notes of the lines it draws */
   const notes = $derived(
@@ -167,32 +171,36 @@
   )
 </script>
 
-<article class="card" data-testid="card" style:height="{height}px" aria-labelledby="card-{card.key}">
+{#snippet words(text: string | null)}{#each pieces(text) as p, i (i)}{#if p.whole}<span class="nb">{p.t}</span>{:else}{p.t}{/if}{/each}{/snippet}
+
+<article class="card" data-testid="card" style:min-height="{height}px" style:--plot-min="{PLOT_MIN}px" aria-labelledby="card-{card.key}">
   <header>
-    <h3 id="card-{card.key}">{card.title}</h3>
-    {#if dview}
-      <span class="scale" data-testid="delta-axis">{card.deltaAxis}</span>
-    {:else}
-      <span class="scale">{card.scale}</span>
-      {#if chip?.fitted}
-        <span class="chip" data-testid="distance" title={chipTitle}>distance {rss(chip.fitted)}{chip.changed ? ' → ' : ''}{#if chip.changed}<b>{rss(chip.changed)}</b>{/if}</span>
+    <div class="head-text">
+      <h3 id="card-{card.key}">{card.title}</h3>
+      {#if dview}
+        <span class="scale" data-testid="delta-axis">{@render words(card.deltaAxis)}</span>
+      {:else}
+        <span class="scale">{@render words(card.scale)}</span>
       {/if}
+    </div>
+    {#if !dview && chip?.fitted}
+      <span class="chip" data-testid="distance" title={chipTitle}>distance {rss(chip.fitted)}{chip.changed ? ' → ' : ''}{#if chip.changed}<b>{rss(chip.changed)}</b>{/if}</span>
     {/if}
   </header>
   <ul class="legend" data-testid="legend">
     {#if dview}
-      {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg>{card.labels.fitted}: the zero line</li>{/if}
-      <li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{doseWords}: each dose as change from as fitted <span class="dnote">· {nb(card.doseNote)}</span></span></li>
+      {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg><span>{@render words(card.labels.fitted)}: the zero line</span></li>{/if}
+      <li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{@render words(doseWords)}: each dose as change from as fitted <span class="dnote">· {@render words(nb(card.doseNote))}</span></span></li>
     {:else}
-      {#if card.measured.length}<li><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="3" class="meas" /></svg>{card.labels.measured}</li>{/if}
-      {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg>{card.labels.fitted}</li>{/if}
-      {#if card.changed}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="changed" /></svg>{card.labels.changed}</li>{/if}
-      {#if card.doses}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{doseWords} <span class="dnote">· {nb(card.doseNote)}</span></span></li>{/if}
-      {#if card.derived}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="derived" /></svg>{card.labels.derived}</li>{/if}
+      {#if card.measured.length}<li><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="3" class="meas" /></svg><span>{@render words(card.labels.measured)}</span></li>{/if}
+      {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg><span>{@render words(card.labels.fitted)}</span></li>{/if}
+      {#if card.changed}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="changed" /></svg><span>{@render words(card.labels.changed)}</span></li>{/if}
+      {#if card.doses}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{@render words(doseWords)} <span class="dnote">· {@render words(nb(card.doseNote))}</span></span></li>{/if}
+      {#if card.derived}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="derived" /></svg><span>{@render words(card.labels.derived)}</span></li>{/if}
     {/if}
   </ul>
   {#if notes.length}
-    <p class="note" data-testid="card-note">{notes.join(' · ')}</p>
+    <p class="note" data-testid="card-note">{@render words(notes.join(' · '))}</p>
   {/if}
   <div class="plot" bind:clientWidth={width} bind:clientHeight={boxH}>
     {#if !domain}
@@ -237,13 +245,16 @@
 <style>
   .card { box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; padding: 8px 12px 4px; }
   header { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-  h3 { margin: 0; font-size: var(--pkv-text-md, 0.95rem); white-space: nowrap; }
-  /* the axis words wrap, never cut: "(computed by the atlas)" is always read whole */
-  .scale { min-width: 0; color: var(--atlas-ink-3); font-size: var(--pkv-text-xs); line-height: 1.25; overflow-wrap: break-word; }
+  .head-text { flex: 1 1 auto; min-width: 0; }
+  h3 { display: inline; margin: 0 4px 0 0; font-size: var(--pkv-text-md, 0.95rem); white-space: nowrap; }
+  /* the axis words: on the title's line where they fit, else under it as a whole (an inline block goes to the next
+     line), wrapping between words only, never inside one; never cut, so "(computed by the atlas)" is always read whole */
+  .scale { display: inline-block; max-width: 100%; vertical-align: baseline; color: var(--atlas-ink-3); font-size: var(--pkv-text-xs); line-height: 1.25; overflow-wrap: normal; word-break: normal; }
   .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
   .legend li { display: inline-flex; align-items: center; gap: 4px; }
   .note { margin: 2px 0 0; font-size: 0.7rem; line-height: 1.3; color: var(--atlas-ink-3); }
-  .plot { flex: 1; min-height: 0; overflow: hidden; }
+  /* a basis of 0 (not 0 %): the drawing never sizes its own box; the box keeps the plot's minimum, the card grows */
+  .plot { flex: 1 1 0px; min-height: var(--plot-min); overflow: hidden; }
   .empty-card { margin: 12px 0; color: var(--atlas-ink-3); font-size: var(--pkv-text-sm); }
   svg { display: block; overflow: visible; }
   .grid { stroke: var(--atlas-grid); }
@@ -257,6 +268,7 @@
   .leader { stroke: var(--atlas-ink-3); stroke-width: 0.6; }
   .dose-label { font-size: 9.5px; fill: var(--atlas-ink-2); font-variant-numeric: tabular-nums; }
   .dnote { color: var(--atlas-ink-3); }
+  .nb { white-space: nowrap; }
   .chip { margin-left: auto; flex: none; padding: 0 8px; border-radius: 999px; background: var(--atlas-surface-2); color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .chip b { color: var(--atlas-change); }
   .meas { fill: var(--atlas-surface); stroke: var(--atlas-ink); stroke-width: 1.4; }

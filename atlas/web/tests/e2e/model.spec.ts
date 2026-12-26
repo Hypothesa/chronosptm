@@ -1075,3 +1075,98 @@ test('at 1024 px the transport keeps the scrubber wide and every control inside 
   expect(status.height).toBeLessThanOrEqual(36)
   expect(status.x + status.width).toBeLessThanOrEqual(bar.x + bar.width)
 })
+
+// The cards at the desktop's narrowest widths, with the site's sidebar open and folded: no card loses its plot, and no
+// word is cut (the axis words wrap between words only, under the title when the header is tight).
+test.describe('the cards at 1024 and 1280 px', () => {
+  const DOSE = x(['dose', ['inhibit', 'K10001', 0.8]])
+  const VIEWS = [
+    ['fold change', ''],
+    ['log2 fold change with the dose response and the band open', `scale=log2&net=open&x=${DOSE}`],
+    ['Δ', `x=${DOSE}&dd=1`],
+  ] as const
+  const nav = (page: Page) => page.locator('nav#side-nav')
+
+  /** Every card's plot is at least 120 px tall; no word of a card's title, axis, chip, legend or note is broken across
+   *  lines or wider than its box. */
+  async function readable(page: Page, what: string) {
+    const bad = await page.evaluate(() => {
+      const out: string[] = []
+      const cards = [...document.querySelectorAll('[data-testid=card]')]
+      if (!cards.length) out.push('no card')
+      for (const card of cards) {
+        const title = card.querySelector('h3')?.textContent ?? '?'
+        const plot = card.querySelector('.plot')!.getBoundingClientRect().height
+        const svg = card.querySelector('.plot svg')?.getBoundingClientRect().height ?? 0
+        if (plot < 120 || svg < 120) out.push(`${title}: the plot is ${plot} px (its drawing ${svg} px)`)
+        for (const el of card.querySelectorAll('h3, .scale, .chip, .legend li, .note')) {
+          const box = el.getBoundingClientRect()
+          const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+          for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+            for (const m of (n.textContent ?? '').matchAll(/\S+/g)) {
+              const r = document.createRange()
+              r.setStart(n, m.index!)
+              r.setEnd(n, m.index! + m[0].length)
+              const rects = [...r.getClientRects()].filter((x) => x.width > 0)
+              if (rects.length > 1) out.push(`${title}: "${m[0]}" is broken across ${rects.length} lines in .${el.className}`)
+              for (const x of rects) if (x.left < box.left - 1 || x.right > box.right + 1) out.push(`${title}: "${m[0]}" is wider than its box .${el.className} (${Math.round(box.width)} px)`)
+            }
+          }
+        }
+      }
+      return out
+    })
+    expect(bad, what).toEqual([])
+  }
+
+  async function everyView(page: Page, size: string) {
+    for (const [name, query] of VIEWS) {
+      await page.evaluate((h) => (location.hash = h), `#${MODEL}${query ? `?${query}` : ''}`)
+      const card = page.getByTestId('card').first()
+      if (name === 'Δ') await expect(card.getByTestId('delta-axis')).toBeVisible()
+      else if (query) await expect(card.locator('path.dose')).toHaveCount(4)
+      if (query.includes('log2')) await expect(card.locator('header .scale')).toContainText('log2')
+      await readable(page, `${size}, ${name}`)
+    }
+  }
+
+  test('at 1024 × 768 the sidebar starts folded; folded and open, every card keeps its plot and every word whole', async ({ page, go }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await go(MODEL)
+    await answered(page)
+    await expect(nav(page)).toHaveCount(0)
+    await everyView(page, '1024, sidebar folded')
+    await page.getByRole('button', { name: 'Show the navigation' }).click()
+    await expect(nav(page)).toBeVisible()
+    await everyView(page, '1024, sidebar open')
+  })
+
+  test('at 1280 × 800 the sidebar starts open; open and folded, every card keeps its plot and every word whole', async ({ page, go }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await go(MODEL)
+    await answered(page)
+    await expect(nav(page)).toBeVisible()
+    await everyView(page, '1280, sidebar open')
+    await page.getByRole('button', { name: 'Hide the navigation' }).click()
+    await expect(nav(page)).toHaveCount(0)
+    await everyView(page, '1280, sidebar folded')
+  })
+
+  test('the visitor’s choice of the sidebar is kept for the session; other pages keep it open', async ({ page, go }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await go('/about')
+    await expect(nav(page)).toBeVisible()
+    await go(MODEL)
+    await answered(page)
+    await expect(nav(page)).toHaveCount(0)
+    await page.getByRole('button', { name: 'Show the navigation' }).click()
+    await expect(nav(page)).toBeVisible()
+    await page.reload()
+    await answered(page)
+    await expect(nav(page)).toBeVisible()
+    await page.getByRole('button', { name: 'Hide the navigation' }).click()
+    await page.reload()
+    await answered(page)
+    await expect(nav(page)).toHaveCount(0)
+  })
+})
