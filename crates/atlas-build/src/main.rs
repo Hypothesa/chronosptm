@@ -16,7 +16,8 @@ usage:
                                   [--threads N] [--isa auto|scalar|avx2|neon]
       reads SNAPSHOT/similarity/input.json and writes index.json, rows-NNNN.f32, topk.i32
       and topk.f32 next to it; then, if there is SNAPSHOT/runs/changepoints-input.json, writes
-      each run's engine/changepoints.json
+      each run's engine/changepoints.json; and if there is SNAPSHOT/runs/distances-input.json,
+      writes SNAPSHOT/runs/distances.json
   atlas-build bench SNAPSHOT [--isa auto|scalar|avx2|neon] [--queries 64] [--resolution 64]
                              [--grid 32] [--min-overlap 0.5] [--frechet MINUTES]
       times the distance kernel (and Frechet with --frechet) on one thread per instruction

@@ -1,13 +1,17 @@
 // The distance to the measured data in the browser's code path (src/lib/wasm/rss.ts, atlas-core's rss_batch): equal
-// to the compute/residuals.ts rules on INVENTED rows, and the same bits in every module and instruction set.
+// to the compute/residuals.ts rules on INVENTED rows, the same bits in every module and instruction set, and equal to
+// what atlas-build precomputed natively for the demo snapshot (runs/distances.json; the gather's pairing in Python
+// mirrors residuals.ts, and this test keeps the two from drifting apart).
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { readFileSync, existsSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { AtlasCore, type Isa } from '../../src/lib/wasm/atlas-core'
 import { rssBatch, rssWith } from '../../src/lib/wasm/rss'
-import { residuals, summarize } from '../../src/lib/compute/residuals'
+import { baselinesOf, fittedTrajectories, LAYER_KIND, residuals, summarize, type LeftOut } from '../../src/lib/compute/residuals'
+import { Snapshot } from '../../src/lib/data/snapshot'
+import { Atlas } from '../../src/lib/data/atlas'
 import type { Measurement, Trajectory } from '../../src/lib/data/types'
-import { folderFetcher } from './helpers'
+import { SNAPSHOT, folderFetcher, haveSnapshot } from './helpers'
 
 const manifestPath = 'public/wasm/manifest.json'
 const manifest = existsSync(manifestPath) ? JSON.parse(readFileSync(manifestPath, 'utf8')) : { modules: {} }
@@ -127,5 +131,70 @@ describe.skipIf(!have)('the distance to the measured data in the browser (atlas-
     const { atlasCore, selfCheck } = await import('../../src/lib/wasm/atlas-core')
     const loaded = await atlasCore()
     expect(selfCheck(loaded.core, loaded.isaCode)).toBe(true)
+  })
+})
+
+interface Distances {
+  format: string
+  isa: string
+  runs: { run_id: string; study_key: string; total: Distance; entities: (Distance & { entity_id: string; entity_kind: string })[] }[]
+}
+interface Distance {
+  rss: number | null
+  n: number
+  left_out: LeftOut[]
+}
+
+const reasons = (l: LeftOut[]) => Object.fromEntries(l.map((x) => [x.reason, x.count]))
+
+describe.skipIf(!have || !haveSnapshot)('distances.json of the demo snapshot', () => {
+  beforeAll(() => {
+    vi.stubGlobal('fetch', folderFetcher('public'))
+  })
+  afterAll(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('distances.json of the demo snapshot equals residuals() through rssBatch', async () => {
+    const a = new Atlas(await Snapshot.load({ base: './data/', fetcher: folderFetcher(SNAPSHOT), cache: null }))
+    expect(a.snap.has('runs/distances.json'), 'run the rebuild of the demo snapshot (atlas-build precompute)').toBe(true)
+    const d = await a.snap.json<Distances>('runs/distances.json')
+    expect(d.format).toBe('chronosptm-atlas-distances/1')
+    const runs = (await a.runs()).runs
+    expect(d.runs.map((r) => r.run_id)).toEqual(runs.map((r) => r.run_id))
+    let pairs = 0
+    for (const run of runs) {
+      const got = d.runs.find((r) => r.run_id === run.run_id)!
+      expect(got.study_key).toBe(run.study_key)
+      const traj = await a.trajectoriesOfRun(run.run_id)
+      const meas = await a.measurementsOfStudy(run.study_key)
+      const baselines = baselinesOf(run, (await a.study(run.study_key))?.baseline_time ?? null)
+      const check = async (have: Distance, rows: Measurement[], what: string) => {
+        const r = residuals(run.run_id, run.study_key, rows, traj, baselines)
+        const k = await rssBatch(Float64Array.from(r.points, (p) => p.measured), Float64Array.from(r.points, (p) => p.model_on_measured_scale), 1, r.points.length)
+        expect(have.n, what).toBe(r.points.length)
+        expect(k.n[0], what).toBe(r.points.length)
+        if (r.points.length === 0) expect(have.rss, what).toBeNull()
+        else expect(close(have.rss!, k.rss[0]), `${what}: ${have.rss} vs ${k.rss[0]}`).toBe(true)
+        expect(reasons(have.left_out), what).toEqual(reasons(r.leftOut))
+        expect(have.left_out.map((l) => l.reason), what).toEqual(have.left_out.map((l) => l.reason).sort())
+        return r.points.length
+      }
+      pairs += await check(got.total, meas, `${run.run_id} total`)
+      // the entities listed: those of the study's measured values that the run's fitted, observed trajectories hold
+      const key = (id: string, kind: string) => `${id}\u0000${kind}`
+      const held = new Set(
+        fittedTrajectories(traj)
+          .filter((t) => (!t.role || t.role === 'observed') && t.entity_id && t.layer && LAYER_KIND[t.layer])
+          .map((t) => key(t.entity_id!, LAYER_KIND[t.layer!])),
+      )
+      const listed = [...new Set(meas.map((m) => key(m.entity_id, m.entity_kind)))].filter((k) => held.has(k)).sort()
+      expect(got.entities.map((e) => key(e.entity_id, e.entity_kind))).toEqual(listed)
+      expect(listed.length).toBeGreaterThan(3)
+      let sum = 0
+      for (const e of got.entities) sum += await check(e, meas.filter((m) => m.entity_id === e.entity_id && m.entity_kind === e.entity_kind), `${run.run_id} ${e.entity_id}`)
+      expect(sum).toBe(got.total.n)
+    }
+    expect(pairs).toBeGreaterThan(20)
   })
 })

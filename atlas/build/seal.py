@@ -17,7 +17,10 @@ KIND = {"export/measurements.parquet": "measured", "derived/curves.parquet": "de
         "derived/observations.parquet": "measured (as ptmcurve read it)", "runs/trajectories.parquet": "model",
         "runs/kinopt_contributions.parquet": "model", "runs/tfopt_weights.parquet": "model",
         "runs/tfopt_contributions.parquet": "model",
-        "runs/changepoints-input.json": "computed by the atlas (change-point input from the stored trajectories)"}
+        "runs/changepoints-input.json": "computed by the atlas (change-point input from the stored trajectories)",
+        "runs/distances-input.json": "computed by the atlas (distance input from the stored trajectories and the "
+                                     "measured values)",
+        "runs/distances.json": "computed by the atlas (distance to measured)"}
 
 
 #: the files of a run's engine/ (atlas/build/engine.py), by name

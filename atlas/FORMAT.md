@@ -39,6 +39,8 @@ runs/                           registered public runs of phoskintime-models
                                 bundle's own observed values are not copied here (the measured values are the
                                 export's); the rows that repeat a prediction once per observation are written once.
   changepoints-input.json       the stored trajectories atlas-build searches for change points (below)
+  distances-input.json          each run's measured values paired with its stored fitted values (below)
+  distances.json                each run's distance to the measured data, written by atlas-build precompute (below)
   kinopt_contributions.parquet  kind "model": run_id, study_key, bundle, bundle_id, site_id, entity_id (null if the
                                 study does not hold the site), kinase_id, kinase_gene, time, time_unit, time_min (null
                                 if the bundle states no unit), contribution (KinOpt's contributions table)
@@ -258,6 +260,54 @@ there is one, counts the stretches of missing or non-finite values. A series wit
 and `skipped` with the reason in words: fewer than 3 points, times that do not strictly increase, or no run of 3 or
 more finite points. The site labels these "change point (computed by the atlas, cpdust)".
 
+### Distance to measured
+
+The gather writes `runs/distances-input.json`; `atlas-build precompute <snapshot>` reads it and writes
+`runs/distances.json`, the residual sum of squares of every run against its study's measured values, which the Model
+page's run switcher shows without computing it in the page. A snapshot without the input file gets no
+distances, and that is not an error.
+
+```json
+{"format": "chronosptm-atlas-distances-input/1",
+ "runs": [{"run_id": "…", "study_key": "…",
+   "left_out": [{"reason": "the measured value is null (missing)", "count": 2}],
+   "entities": [{"entity_id": "…", "entity_kind": "ptm_site", "times": [0.0, 15.0, 30.0],
+     "measured": [0.0, 0.93, 1.2], "model": [0.0, 1.01, null],
+     "left_out": [{"reason": "the run’s value at this time is null", "count": 1}]}]}]}
+```
+
+Every run of `runs/runs.json` is listed, in its order. The pairs follow the site's residual rules
+(`atlas/web/src/lib/compute/residuals.ts`; the gather's `atlas/build/residuals.py` is the same rules in Python, and a
+test of the site checks the two give the same numbers on the demo snapshot). A measured value of the run's study
+(`export/measurements.parquet`) is paired with the run's stored value (`runs/trajectories.parquet`) of the same
+entity, condition and time exactly (minutes, to 1e-9; never interpolated), from the fitted trajectory only: scenario
+`fit` (or none), the run's best sample, role `observed`, the layer joined to the entity kind (phospho to ptm_site,
+protein to protein, rna to transcript). They are compared on the measured scale: the same quantity as stored, or a
+log2 fold change against log2 of the model's fold change, when the run's baseline (`fold_change_baseline` of its layer
+in `runs.json`) and the study's (`baseline_time`) are not stated to differ. `measured` is the measured value and
+`model` the model's on that scale, the two of equal length, in the order of the measured rows; `times` are the measured
+times in minutes. A point whose model side is missing (the stored value is null, or a fold change of 0 or less has no
+log2) has `model` null: it is listed, left out of the sum and counted. A measured value that cannot be paired is not
+listed and is counted with its reason, in residuals.ts's words: the measured value is null; its time unit is not
+minutes; the run has no fitted value there; the run stores more than one value there; the two are not a pair of scales
+the atlas compares; the two baselines differ. `left_out` (of a run and of each entity) counts the reasons, sorted by
+reason. An entity is listed when the run's fitted, observed trajectories hold it and its study measured it; a measured
+value of an entity the run does not hold is counted in the run's `left_out` only.
+
+`runs/distances.json`:
+
+```json
+{"format": "chronosptm-atlas-distances/1", "isa": "avx2",
+ "runs": [{"run_id": "…", "study_key": "…", "total": {"rss": 0.0148, "n": 2, "left_out": [{"reason": "…", "count": 3}]},
+   "entities": [{"entity_id": "…", "entity_kind": "ptm_site", "rss": 0.0064, "n": 2, "left_out": […]}]}]}
+```
+
+`rss` is Σ (measured − model)² over the entity's listed points where neither side is null, and `n` how many points
+that is; `total` sums every listed point of the run, all its entities as one series in the order listed. `rss` is null
+when `n` is 0 (nothing was compared; it is never 0 for "nothing"). The `left_out` lists are the input's. The sums are
+atlas-core's `rss_batch` (below); `isa` names the instruction set that ran, and every instruction set gives the same
+bytes otherwise. The site labels these "computed by the atlas (distance to measured)".
+
 ## forge/releases.json
 
 `{"releases": [{"key", "study_key", "study": {"id", "file", "accessions": {"pride", "geo", "sra", "doi"}},
@@ -353,6 +403,13 @@ no default: the user chooses it.
 **Top-k**: among the comparable candidates of the pool, leaving out the query itself and every curve of the same study
 and entity, the K smallest distances, ties broken by the lower row. Flat curves (all knot values equal) and curves with
 one time are not in any pool; they are counted in `left_out`.
+
+**Distance to measured** (`rss_batch`, IEEE float64, not float32): for each series of measured values m_i and simulated
+values s_i, i = 0..N-1 (a shorter series padded with NaN; NaN on either side is missing: left out and not counted),
+d_i = m_i - s_i, and the square d_i * d_i of each point where neither is NaN goes to accumulator a_(i mod 4) for the
+points of the whole blocks of four (i < 4 * floor(N / 4)), each accumulator summed in order of i; then
+rss = (a_0 + a_1) + (a_2 + a_3), then the points of the last partial block added in order of i; n is the number of
+points summed. No points give rss 0 and n 0. A NaN sum (an infinity on both sides of a point) is the canonical NaN.
 
 The method sentence shown with every result: "Linear interpolation of each curve onto R points over its own time
 range (minutes), compared on S points over the range both curves share (at least half of this curve's range), as the

@@ -1,14 +1,16 @@
 //! `atlas-build`: the similarity files of an atlas snapshot (`atlas/FORMAT.md`, "similarity/"), the change points
-//! of its runs' stored trajectories, and a benchmark of the kernels. The kernels are `atlas-core`'s; this crate
-//! reads `similarity/input.json`, builds the pools, resamples, runs the top-k search in parallel and writes the
-//! files.
+//! of its runs' stored trajectories, the distance of each run to the measured data, and a benchmark of the kernels.
+//! The kernels are `atlas-core`'s; this crate reads `similarity/input.json`, builds the pools, resamples, runs the
+//! top-k search in parallel and writes the files.
 //!
 //! The output depends only on the input and the options: rows are ordered by pool and then by curve id, every
 //! query is computed independently (so the thread count does not matter), and every instruction set gives the
-//! same bits. Only the `isa` field of `index.json` and `changepoints.json` names the instruction set that ran.
+//! same bits. Only the `isa` field of `index.json`, `changepoints.json` and `distances.json` names the instruction set
+//! that ran.
 
 pub mod bench;
 pub mod changepoints;
+pub mod distances;
 pub mod input;
 pub mod precompute;
 
@@ -33,6 +35,8 @@ pub enum BuildError {
     Input(String),
     /// `changepoints-input.json` breaks a rule of `FORMAT.md`.
     Changepoints(String),
+    /// `distances-input.json` breaks a rule of `FORMAT.md`.
+    Distances(String),
     /// An option is out of range.
     Options(String),
     /// A kernel refused its inputs.
@@ -46,6 +50,7 @@ impl fmt::Display for BuildError {
             BuildError::Json(p, e) => write!(f, "{}: {e}", p.display()),
             BuildError::Input(m) => write!(f, "input.json: {m}"),
             BuildError::Changepoints(m) => write!(f, "changepoints-input.json: {m}"),
+            BuildError::Distances(m) => write!(f, "distances-input.json: {m}"),
             BuildError::Options(m) => write!(f, "{m}"),
             BuildError::Kernel(e) => write!(f, "kernel: {e}"),
         }

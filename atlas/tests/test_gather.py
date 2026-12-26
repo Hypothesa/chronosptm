@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import shutil
 import zipfile
+from collections import defaultdict
 from pathlib import Path
 
 import pyarrow.parquet as pq
@@ -13,7 +15,7 @@ import pytest
 import invented
 from atlas.build.__main__ import main
 from atlas.build.common import GatherError, write_json
-from atlas.build.gather import changepoints_input, gather
+from atlas.build.gather import changepoints_input, distances_input, gather
 from atlas.build.release import pack
 from atlas.build.seal import kind_of, seal
 from atlas.build.verify import verify
@@ -466,3 +468,136 @@ def test_the_changepoint_input_keeps_null_and_the_runs_own_time(tmp_path):
 
 def test_seal_names_the_change_points_of_a_run():
     assert kind_of("runs/r/engine/changepoints.json") == "computed by the atlas (change points, cpdust)"
+
+
+# ------------------------------------------------------------------ distance to measured (runs/distances-input.json)
+def _m(**o) -> dict:
+    return {"study_key": "S", "entity_id": "X-S-1-phospho", "entity_kind": "ptm_site", "condition": None,
+            "replicate": "r1", "time": 0.0, "time_unit": "minutes", "value": 0.5, "value_type": "log2_fc", **o}
+
+
+def _t(**o) -> dict:
+    return {"run_id": "A", "study_key": "S", "entity_id": "X-S-1-phospho", "layer": "phospho", "condition": None,
+            "time_min": 0.0, "value_pred": 2.0, "unit": "fold change", "scenario": "fit", "sample_id": "best",
+            "role": "observed", **o}
+
+
+NO_VALUE = "the run has no fitted value at this entity, condition and measured time"
+SCALE = ("the measured value type (intensity) and the model unit (fold change) are not a pair the atlas knows how to "
+         "compare")
+
+
+def test_the_distance_input_pairs_and_leaves_out_by_the_residuals_ts_rules():
+    measured = [
+        _m(time=0.0, value=0.5),                      # paired: log2(2) = 1
+        _m(time=5.0, value=None),                     # measured missing
+        _m(time=10.0, time_unit="h"),                 # not minutes
+        _m(time=15.0),                                # no fitted value at 15 (only an unobserved state there)
+        _m(time=30.0),                                # the run's value is null: a pair with the model side null
+        _m(time=60.0),                                # two values at one time
+        _m(time=90.0, value=1.0),                     # a fold change of 0 has no log2: model side null
+        _m(entity_id="P1", entity_kind="protein"),    # the run's protein baseline is 5, the study's 0
+        _m(entity_id="G1", entity_kind="transcript", value_type="intensity"),  # no known scale
+        _m(entity_id="Q-T-2-phospho"),                # an entity the run does not hold: in the total only
+        _m(study_key="other"),                        # another study: not counted at all
+        _m(time=0.0, replicate="r2", value=-0.5),     # the second replicate, paired
+    ]
+    traj = [
+        _t(time_min=0.0, value_pred=2.0), _t(time_min=30.0, value_pred=None),
+        _t(time_min=60.0, value_pred=1.0), _t(time_min=60.0, value_pred=1.5), _t(time_min=90.0, value_pred=0.0),
+        _t(value_pred=7.0, sample_id="2"),            # not the best sample
+        _t(value_pred=7.0, scenario="knockout"),      # not the fit
+        _t(time_min=15.0, value_pred=7.0, role="unobserved"),
+        _t(entity_id="P1", layer="protein"), _t(entity_id="G1", layer="rna"),
+        _t(run_id="B", time_min=15.0),                # another run
+    ]
+    runs = [{"run_id": "A", "study_key": "S", "layers": [{"id": "protein", "fold_change_baseline": {"time": 5.0}},
+                                                         {"id": "phospho", "fold_change_baseline": {"time": 0.0}}]}]
+    got = distances_input(measured, [{"study_key": "S", "baseline_time": 0.0}], runs, traj)
+    baseline = "the run’s fold change is relative to time 5, the study’s log2 fold change to time 0"
+    site_out = [{"reason": r, "count": 1} for r in sorted([
+        "the measured value is null (missing)", "the measured time unit is h, not minutes", NO_VALUE,
+        "the run’s value at this time is null", "the run stores more than one value at this time (not compared)",
+        "the model value is ≤ 0, so it has no log2"])]
+    total = sorted([*site_out, {"reason": baseline, "count": 1}, {"reason": SCALE, "count": 1}],
+                   key=lambda x: x["reason"])
+    total[[x["reason"] for x in total].index(NO_VALUE)] = {"reason": NO_VALUE, "count": 2}
+    assert got == {"format": "chronosptm-atlas-distances-input/1", "runs": [{
+        "run_id": "A", "study_key": "S", "left_out": total, "entities": [
+            {"entity_id": "G1", "entity_kind": "transcript", "times": [], "measured": [], "model": [],
+             "left_out": [{"reason": SCALE, "count": 1}]},
+            {"entity_id": "P1", "entity_kind": "protein", "times": [], "measured": [], "model": [],
+             "left_out": [{"reason": baseline, "count": 1}]},
+            {"entity_id": "X-S-1-phospho", "entity_kind": "ptm_site", "times": [0.0, 30.0, 90.0, 0.0],
+             "measured": [0.5, 0.5, 1.0, -0.5], "model": [1.0, None, None, 1.0], "left_out": site_out}]}]}
+
+
+def test_the_distance_input_compares_the_same_quantity_as_stored_and_skips_unstated_baselines():
+    measured = [_m(value_type="fold change", value=1.5), _m(time=5.0, value=2.0)]
+    traj = [_t(value_pred=1.25), _t(time_min=5.0, value_pred=4.0)]
+    # no study baseline: the log2 comparison is made under its assumption, not refused
+    runs = [{"run_id": "A", "study_key": "S", "layers": [{"id": "phospho", "fold_change_baseline": {"time": 3.0}}]}]
+    got = distances_input(measured, [{"study_key": "S", "baseline_time": None}], runs, traj)["runs"][0]
+    assert got["entities"][0]["measured"] == [1.5, 2.0] and got["entities"][0]["model"] == [1.25, 2.0]
+    assert got["left_out"] == []
+    # a run without trajectories holds no entity, and every measured value is counted as left out
+    empty = distances_input(measured, [], [{"run_id": "Z", "study_key": "S"}], traj)["runs"][0]
+    assert empty == {"run_id": "Z", "study_key": "S", "entities": [],
+                     "left_out": [{"reason": NO_VALUE, "count": 2}]}
+
+
+def test_a_baseline_is_written_as_javascript_writes_the_number():
+    from atlas.build.residuals import js_number
+
+    cases = {0.0: "0", -0.0: "0", 5.0: "5", 1.5: "1.5", 1e21: "1e+21", 1e-7: "1e-7", 1.2e-7: "1.2e-7", 1e-6: "0.000001",
+             123456789012345680000.0: "123456789012345680000", 2.0 ** 53: "9007199254740992", -0.25: "-0.25",
+             float("nan"): "NaN", float("inf"): "Infinity", 1.7976931348623157e308: "1.7976931348623157e+308",
+             5e-324: "5e-324", 100.0: "100", 0.1 + 0.2: "0.30000000000000004"}
+    assert {x: js_number(x) for x in cases} == cases
+    assert js_number(0) == "0" and js_number(60) == "60"
+
+
+def test_the_distance_input_of_the_snapshot_pairs_every_measured_value_it_can(snapshot):
+    got = json.loads((snapshot / "runs" / "distances-input.json").read_text())
+    assert got["format"] == "chronosptm-atlas-distances-input/1"
+    assert [(r["run_id"], r["study_key"]) for r in got["runs"]] == [("run-open-1", invented.OPEN),
+                                                                     ("run-open-2", invented.OPEN)]
+    stored = rows(snapshot / "runs" / "trajectories.parquet")
+    measured = [m for m in rows(snapshot / "export" / "measurements.parquet") if m["study_key"] == invented.OPEN]
+    kind = {"phospho": "ptm_site", "protein": "protein", "rna": "transcript"}
+    for run in got["runs"]:
+        # independent: every measured value against every stored row
+        want = defaultdict(list)
+        for m in measured:
+            if m["value"] is None:
+                continue
+            hits = {t["value_pred"] for t in stored if t["run_id"] == run["run_id"] and t["role"] == "observed"
+                    and t["scenario"] == "fit" and kind.get(t["layer"]) == m["entity_kind"]
+                    and t["entity_id"] == m["entity_id"] and t["time_min"] == m["time"] and t["value_pred"] is not None}
+            if len(hits) == 1 and min(hits) > 0:
+                want[m["entity_id"], m["entity_kind"]].append((m["value"], math.log2(min(hits))))
+        have = {(e["entity_id"], e["entity_kind"]): [(a, b) for a, b in zip(e["measured"], e["model"], strict=True)
+                                                     if a is not None and b is not None] for e in run["entities"]}
+        assert {k: v for k, v in have.items() if v} == dict(want) and len(want) > 3
+        assert all(len(e["times"]) == len(e["measured"]) == len(e["model"]) for e in run["entities"])
+        counted = sum(len(v) for v in want.values()) + sum(x["count"] for x in run["left_out"])
+        assert counted == len(measured)
+    listed = {f["path"]: f["kind"] for f in atlas(seal_copy(snapshot))["files"]}
+    assert listed["runs/distances-input.json"] == ("computed by the atlas (distance input from the stored trajectories "
+                                                   "and the measured values)")
+
+
+def test_distances_json_is_sealed_and_listed(snapshot, tmp_path):
+    out = tmp_path / "with-distances"
+    shutil.copytree(snapshot, out)
+    # what atlas-build precompute writes (invented numbers)
+    write_json(out / "runs" / "distances.json", {"format": "chronosptm-atlas-distances/1", "isa": "scalar", "runs": [
+        {"run_id": "run-open-1", "study_key": invented.OPEN, "total": {"rss": 1.5, "n": 3, "left_out": []},
+         "entities": []}]})
+    seal(out)
+    listed = {f["path"]: f for f in atlas(out)["files"]}
+    assert listed["runs/distances.json"]["kind"] == "computed by the atlas (distance to measured)"
+    assert listed["runs/distances.json"]["sha256"] == hashlib.sha256((out / "runs" / "distances.json").read_bytes()
+                                                                     ).hexdigest()
+    assert verify(out) == []
+    assert kind_of("runs/distances.json") == "computed by the atlas (distance to measured)"

@@ -786,6 +786,36 @@ def changepoints_input(out: Path, runs: dict) -> dict:
     return {"format": "chronosptm-atlas-changepoints-input/1", "runs": listed}
 
 
+# ------------------------------------------------------------------ distance-to-measured input
+def distances_input(measurements: list[dict], studies: list[dict], runs: list[dict], trajectories: list[dict]) -> dict:
+    """runs/distances-input.json (atlas/FORMAT.md): for every run, its study's measured values paired with the run's
+    stored fitted values by the rules of the site's residuals (atlas/build/residuals.py), per entity the run holds,
+    and what was left out with its reason; atlas-build sums the squares. The rows are those the site reads, in the
+    order it reads them (export/measurements.parquet, runs/trajectories.parquet)."""
+    from atlas.build.residuals import baselines_of, pair
+
+    study_baseline: dict = {}
+    for s in studies:
+        study_baseline.setdefault(s["study_key"], s.get("baseline_time"))
+    by_run: dict[str, list] = defaultdict(list)
+    for t in trajectories:
+        by_run[t["run_id"]].append(t)
+
+    def counts(c: dict) -> list[dict]:
+        return [{"reason": r, "count": n} for r, n in sorted(c.items())]
+
+    listed = []
+    for run in runs:
+        p = pair(run["run_id"], run["study_key"], measurements, by_run.get(run["run_id"], []),
+                 baselines_of(run, study_baseline.get(run["study_key"])))
+        entities = [{"entity_id": entity, "entity_kind": kind, "times": e.times, "measured": e.measured,
+                     "model": e.model, "left_out": counts(e.left_out)}
+                    for (entity, kind), e in sorted(p.entities.items()) if (entity, kind) in p.held]
+        listed.append({"run_id": run["run_id"], "study_key": run["study_key"], "left_out": counts(p.left_out),
+                       "entities": entities})
+    return {"format": "chronosptm-atlas-distances-input/1", "runs": listed}
+
+
 # ------------------------------------------------------------------ the whole gather
 def gather(config_path: Path) -> Path:
     with open(config_path, "rb") as handle:
@@ -826,6 +856,9 @@ def gather(config_path: Path) -> Path:
     write_json(partial / "similarity" / "input.json", {"format": "chronosptm-atlas-similarity-input/1",
                                                        "curves": similarity_input(export, derived, runs, rec)})
     write_json(partial / "runs" / "changepoints-input.json", changepoints_input(partial, runs))
+    write_json(partial / "runs" / "distances-input.json", distances_input(
+        export["tables"]["measurements"], export["tables"]["studies"], runs["runs"],
+        _rows(partial / "runs" / "trajectories.parquet")))
     import importlib.metadata as metadata
 
     used = {name: {k: v for k, v in s.items() if k in ("version", "tag", "commit", "repository", "what")}

@@ -1,7 +1,8 @@
 //! `atlas-build precompute`: `similarity/index.json`, `rows-NNNN.f32`, `topk.i32`, `topk.f32`, then the change
-//! points of the runs ([`crate::changepoints`]).
+//! points of the runs ([`crate::changepoints`]) and their distance to the measured data ([`crate::distances`]).
 
 use crate::changepoints::changepoints;
+use crate::distances::distances_step;
 use crate::input::{self, LeftOut, Prepared};
 use crate::{method_sentence, sha256_hex, BuildError, Result, ROWS_PER_FILE, RUSTC, VERSION};
 use atlas_core::{Isa, Params};
@@ -309,6 +310,7 @@ pub fn precompute(snapshot: &Path, o: &Options) -> Result<Summary> {
     write(&path, &json)?;
     written.push(path);
     written.extend(changepoints(snapshot, o)?);
+    written.extend(distances_step(snapshot, o)?);
     Ok(Summary {
         rows: n,
         pools: prepared.pools.len(),

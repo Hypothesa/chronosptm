@@ -192,6 +192,28 @@ fn changepoints_input() -> Value {
            "runs": [{"run_id": "invented-run", "time_unit": "min", "series": series}]})
 }
 
+/// Invented pairs: 6 entities of 0 to 61 points, one in 7 missing on either side.
+fn distances_input() -> Value {
+    let entities: Vec<Value> = (0..6)
+        .map(|k| {
+            let n = [0, 1, 4, 13, 37, 61][k];
+            let side = |i: usize, salt: usize| -> Value {
+                if (i * 5 + k + salt) % 7 == 0 {
+                    Value::Null
+                } else {
+                    json!(((i * 37 + k * 11 + salt) % 97) as f64 / 13.0 - 3.5)
+                }
+            };
+            json!({"entity_id": format!("Q0000{k}"), "entity_kind": "protein",
+                   "times": (0..n).map(|i| i as f64).collect::<Vec<_>>(),
+                   "measured": (0..n).map(|i| side(i, 0)).collect::<Vec<_>>(),
+                   "model": (0..n).map(|i| side(i, 3)).collect::<Vec<_>>(), "left_out": []})
+        })
+        .collect();
+    json!({"format": "chronosptm-atlas-distances-input/1",
+           "runs": [{"run_id": "invented-run", "study_key": "Invented2026", "left_out": [], "entities": entities}]})
+}
+
 fn fresh(name: &str, input: &Value) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("atlas-build-tests")
@@ -207,6 +229,11 @@ fn fresh(name: &str, input: &Value) -> PathBuf {
     std::fs::write(
         dir.join("runs/changepoints-input.json"),
         serde_json::to_vec(&changepoints_input()).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("runs/distances-input.json"),
+        serde_json::to_vec(&distances_input()).unwrap(),
     )
     .unwrap();
     dir
@@ -226,21 +253,22 @@ fn run(snapshot: &Path, extra: &[&str]) {
     );
 }
 
-/// The output files of a snapshot, name -> bytes. index.json and changepoints.json are also listed with their
-/// `isa` removed, under `<name>~`.
+/// The output files of a snapshot, name -> bytes. index.json, changepoints.json and distances.json are also listed
+/// with their `isa` removed, under `<name>~`.
 fn outputs(snapshot: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut m = BTreeMap::new();
     let similarity = std::fs::read_dir(snapshot.join("similarity")).unwrap();
-    let paths = similarity
-        .map(|e| e.unwrap().path())
-        .chain([snapshot.join("runs/invented-run/engine/changepoints.json")]);
+    let paths = similarity.map(|e| e.unwrap().path()).chain([
+        snapshot.join("runs/invented-run/engine/changepoints.json"),
+        snapshot.join("runs/distances.json"),
+    ]);
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         if name == "input.json" {
             continue;
         }
         let bytes = std::fs::read(path).unwrap();
-        if name == "index.json" || name == "changepoints.json" {
+        if ["index.json", "changepoints.json", "distances.json"].contains(&name.as_str()) {
             let mut v: Value = serde_json::from_slice(&bytes).unwrap();
             v.as_object_mut().unwrap().remove("isa");
             m.insert(format!("{name}~"), serde_json::to_vec(&v).unwrap());
@@ -272,6 +300,7 @@ fn same_bytes_across_runs_threads_and_isas() {
             && want.contains_key("topk.i32")
             && want.contains_key("topk.f32")
             && want.contains_key("changepoints.json")
+            && want.contains_key("distances.json")
     );
     let mut variants: Vec<(&str, Vec<&str>)> = vec![
         ("det-b", vec![]),
