@@ -31,7 +31,7 @@ const KNOBS: Knobs = {
   sites: [{ id: 'P1_S_5', gene: 'P1', label: 'S_5' }],
   edges: [{ kind: 'kinase-site', from: 'K1', to: 'P1_S_5', param: 'atlas_w_K1__P1_S_5', value: 1 },
     { kind: 'tf-gene', from: 'T1', to: 'P2', param: 'atlas_w_T1__P2', value: -0.5 }],
-  species: [], omitted: [], t_end: 240, measured_times: [0, 5], time_unit: 'min',
+  species: [], omitted: [], reaction_pairs: [], unpaired: [], t_end: 240, measured_times: [0, 5], time_unit: 'min',
   solver: { atol: 1e-8, rtol: 1e-8, max_steps: 200000, from: { atol: null, rtol: null, max_steps: null } },
 }
 const NAMES: Record<string, string> = { P1: 'GENEA', P2: 'GENEB', T1: 'GENET' }
