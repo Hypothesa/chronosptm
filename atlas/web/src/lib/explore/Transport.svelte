@@ -2,7 +2,7 @@
   // The Explorer's transport: play or pause and loop, the time, the scrubber with a tick at each measured time, the
   // speed, linear or log time, the engine's state, and the data sources (F9). `t` is the page's; a pause, a step, the
   // end of a drag or of a play commits it (to the link). Space and the arrows drive it while the focus is on the page
-  // itself or in here, never in a knob, a field or a menu.
+  // itself or in here, never in a knob, a field or a menu; on the page itself Up and Down stay the page's, to scroll.
   import { fmtNum } from '../plots/segments'
   import { advance, frameClock, measuredStep, SPEEDS, timeMap } from './transport'
 
@@ -82,6 +82,9 @@
       e.preventDefault()
       if (!e.repeat) toggle()
     } else if (Object.hasOwn(STEPS, e.key)) {
+      // without a measured time to step to, the scrubber's arrows stay its own (hence its step of 1 % then: with
+      // step="any" Firefox's arrows go the whole way)
+      if (!measured.length || (!inside && (e.key === 'ArrowUp' || e.key === 'ArrowDown'))) return
       e.preventDefault()
       const to = measuredStep(measured, t, STEPS[e.key])
       if (to === null) return
@@ -96,17 +99,25 @@
 
 <div class="transport" data-testid="transport" bind:this={root}>
   <button type="button" class="play primary" aria-label={playing ? 'Pause' : 'Play'} data-testid="play" onclick={toggle}>{playing ? '❚❚' : '▶'}</button>
-  <button type="button" class="ghost" aria-label="Back to the start" title="Back to the start" onclick={restart}>⇤</button>
-  <button type="button" class="loop ghost" aria-label="Loop" title="Loop: play the time course again and again" aria-pressed={loop} onclick={() => (loop = !loop)}>⟲</button>
+  <button type="button" class="icon ghost" aria-label="Back to the start" title="Back to the start" onclick={restart}>
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 5v14M19 5l-10 7 10 7z" /></svg>
+  </button>
+  <button type="button" class="icon loop ghost" aria-label="Loop" title="Loop: {loop ? 'on' : 'off'}" aria-pressed={loop} onclick={() => (loop = !loop)}>
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" /></svg>
+  </button>
   <output class="time" data-testid="time" aria-live="off"><b>{fmtNum(+t.toPrecision(4))}</b> {timeUnit ?? '(time unit not stated)'}</output>
-  <div class="scrubber">
-    <div class="track" aria-hidden="true"><div class="done" style:width="{at * 100}%"></div></div>
-    <div class="marks" aria-hidden="true">
-      {#each measured as m (m)}<span class="mt" data-testid="measured-tick" style:left="{map.pos(m) * 100}%" title="measured at {words(m)}"></span>{/each}
-      <span class="head" data-testid="scrub-head" style:left="{at * 100}%"></span>
+  <div class="scrub-col">
+    <div class="scrubber">
+      <div class="track" aria-hidden="true"><div class="done" style:width="{at * 100}%"></div></div>
+      <div class="marks" aria-hidden="true">
+        {#each measured as m (m)}<span class="mt" data-testid="measured-tick" style:left="{map.pos(m) * 100}%"></span>{/each}
+        <span class="head" data-testid="scrub-head" style:left="{at * 100}%"></span>
+      </div>
+      <input class="scrub" type="range" min="0" max="1" step={measured.length ? 'any' : 0.01} value={at} aria-label="Time, {timeUnit ?? 'unit not stated'}{log && logUnit !== null ? ', log scale' : ''}" aria-valuetext={words(t)} aria-describedby={measured.length ? 'tick-words' : undefined} data-testid="scrubber"
+        oninput={(e) => { halt(); t = map.time(Number(e.currentTarget.value)) }} onchange={() => oncommit(t)} />
     </div>
-    <input class="scrub" type="range" min="0" max="1" step="any" value={at} aria-label="Time, {timeUnit ?? 'unit not stated'}{log && logUnit !== null ? ', log scale' : ''}" aria-valuetext={words(t)} data-testid="scrubber"
-      oninput={(e) => { halt(); t = map.time(Number(e.currentTarget.value)) }} onchange={() => oncommit(t)} />
+    <!-- the marks are unnamed shapes without these words (the range takes every hover, so no tooltip could say it) -->
+    {#if measured.length}<span class="tick-words" id="tick-words" data-testid="tick-words">ticks: {measured.length} measured time{measured.length === 1 ? '' : 's'}</span>{/if}
   </div>
   <select class="speed" aria-label="Speed" title="Speed: at 1× the time course takes 8 s" bind:value={speed}>
     {#each SPEEDS as s (s)}<option value={s}>{s}×</option>{/each}
@@ -126,11 +137,15 @@
   .transport { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 14px; border-top: 1px solid var(--atlas-border); background: var(--atlas-surface); }
   .transport > button, .speed, .seg { flex: none; }
   .play { width: 40px; height: 34px; padding: 0; font-size: 0.95rem; }
-  .loop[aria-pressed='true'] { background: var(--atlas-surface-2); color: var(--atlas-accent); box-shadow: inset 0 0 0 1px var(--atlas-accent); }
+  .icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 34px; padding: 0; color: var(--atlas-ink); }
+  .icon svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .loop[aria-pressed='true'] { background: var(--atlas-accent); color: var(--atlas-surface); }
   .time { flex: none; min-width: 84px; font-size: var(--pkv-text-sm); color: var(--atlas-ink-2); font-variant-numeric: tabular-nums; }
   .time b { font-size: 1.2rem; color: var(--atlas-ink); }
   /* the marks share the range's own travel: the thumb's centre runs from half a thumb in, to half a thumb from the end */
-  .scrubber { --thumb: 18px; position: relative; flex: 1 1 220px; height: 30px; }
+  .scrub-col { display: flex; flex-direction: column; flex: 1 1 220px; }
+  .scrubber { --thumb: 18px; position: relative; height: 30px; }
+  .tick-words { padding-left: calc(18px / 2); font-size: var(--pkv-text-xs); line-height: 1.1; color: var(--atlas-ink-2); }
   .track { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 12px; height: 6px; border-radius: 3px; background: var(--atlas-surface-2); border: 1px solid var(--atlas-border); box-sizing: border-box; overflow: hidden; }
   .done { height: 100%; background: var(--atlas-accent); }
   .marks { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 0; bottom: 0; }

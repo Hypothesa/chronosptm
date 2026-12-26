@@ -11,10 +11,9 @@ const LABEL = 'simulated by the atlas (sbmlsim-core 0.106.0)'
 const x = (...items: unknown[]) => encodeURIComponent(JSON.stringify(items))
 const KNOCKOUT = x(['knockout', 'K10001'])
 
-/** The page's run-open-1 with its parity.json changed (atlas.json then lists the new sha256, as a snapshot sealed that
+/** The page's run-open-1 with one of its JSON files changed (atlas.json then lists the new sha256, as a snapshot sealed that
  *  way would). The service worker is blocked in the tests that use it, so every file comes from the routes. */
-async function patchParity(page: Page, change: (p: any) => void) {
-  const path = 'runs/run-open-1/engine/parity.json'
+async function patchJson(page: Page, path: string, change: (p: any) => void) {
   const parity = JSON.parse(readFileSync(`dist/data/${path}`, 'utf8'))
   change(parity)
   const body = Buffer.from(JSON.stringify(parity))
@@ -27,6 +26,8 @@ async function patchParity(page: Page, change: (p: any) => void) {
   })
   await page.route(`**/data/${path}`, (route) => route.fulfill({ status: 200, contentType: 'application/json', body }))
 }
+
+const patchParity = (page: Page, change: (p: any) => void) => patchJson(page, 'runs/run-open-1/engine/parity.json', change)
 
 const box = async (page: Page, testid: string) => (await page.getByTestId(testid).boundingBox())!
 /** A path's curve whatever the plot's height: its x in px, its y over the path's own range (0 to 1). */
@@ -965,6 +966,101 @@ test.describe('the transport', () => {
     expect((await box(page, 'net-band')).height).toBeLessThan(700)
     await page.getByTestId('split-knobs').press('ArrowLeft')
     expect(await page.evaluate(() => JSON.parse(localStorage.getItem('atlas.panels')!))).toEqual({ bandHeight: 900, knobsWidth: 346 })
+  })
+
+  test('the ticks are named in words, to the eye and to the scrubber', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    const words = 'ticks: 9 measured times'
+    await expect(page.getByTestId('tick-words')).toBeVisible()
+    await expect(page.getByTestId('tick-words')).toHaveText(words)
+    await expect(page.getByTestId('scrubber')).toHaveAccessibleDescription(words)
+    // no hover text under the range, which takes every hover
+    await expect(page.getByTestId('measured-tick').first()).not.toHaveAttribute('title')
+  })
+
+  test('outside the transport Up and Down are left to the page; on the scrubber they step', async ({ page, go }) => {
+    await go(`${MODEL}?t=1`)
+    await answered(page)
+    await page.evaluate(() => {
+      const w = window as unknown as { taken: boolean[] }
+      w.taken = []
+      window.addEventListener('keydown', (e) => w.taken.push(e.defaultPrevented))
+    })
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowDown')
+    expect(await page.evaluate(() => (window as unknown as { taken: boolean[] }).taken)).toEqual([false, false])
+    await expect(time(page)).toHaveText('1')
+    await page.getByTestId('scrubber').focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(time(page)).toHaveText('5')
+    await page.keyboard.press('ArrowDown')
+    await expect(time(page)).toHaveText('1')
+  })
+
+  test('a drag, Home, End and the end of a play write t to the link, the default left out', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    const scrub = page.getByTestId('scrubber')
+    const b = (await scrub.boundingBox())!
+    await page.mouse.move(b.x + b.width - 9, b.y + b.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 5 })
+    await page.mouse.up()
+    const dragged = Number(await time(page).textContent())
+    expect(dragged).toBeGreaterThan(100)
+    expect(dragged).toBeLessThan(140)
+    await expect.poll(() => Number(/[?&]t=([0-9.]+)/.exec(link(page))?.[1])).toBeCloseTo(dragged, 0)
+    await scrub.press('Home')
+    await expect(time(page)).toHaveText('0')
+    await expect.poll(() => link(page)).toMatch(/[?&]t=0(&|$)/)
+    // the end of the run is the default t, so the link has none
+    await scrub.press('End')
+    await expect(time(page)).toHaveText('240')
+    await expect(page).not.toHaveURL(/[?&]t=/)
+    await scrub.press('Home')
+    await expect.poll(() => link(page)).toContain('t=0')
+    await page.getByLabel('Speed').selectOption('4')
+    await play(page).click()
+    await expect(play(page)).toHaveAccessibleName('Play', { timeout: 30_000 })
+    await expect(time(page)).toHaveText('240')
+    await expect(page).not.toHaveURL(/[?&]t=/)
+  })
+
+  test('back to the start and loop are drawn in the text colour, named in words, and loop shows when it is on', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    const start = page.getByRole('button', { name: 'Back to the start' })
+    const loop = page.getByRole('button', { name: 'Loop' })
+    await expect(start).toHaveAttribute('title', 'Back to the start')
+    await expect(loop).toHaveAttribute('title', 'Loop: off')
+    const ink = await page.getByTestId('time').locator('b').evaluate((e) => getComputedStyle(e).color)
+    for (const button of [start, loop]) {
+      await expect(button).toHaveCSS('color', ink)
+      expect((await button.locator('svg').boundingBox())!.width).toBeGreaterThanOrEqual(18)
+    }
+    const off = await loop.evaluate((e) => getComputedStyle(e).backgroundColor)
+    await loop.click()
+    await expect(loop).toHaveAttribute('title', 'Loop: on')
+    await expect(loop).toHaveAttribute('aria-pressed', 'true')
+    await expect(loop).not.toHaveCSS('background-color', off)
+  })
+})
+
+test.describe('the transport without measured times', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  test('the scrubber keeps its own arrow keys', async ({ page, go }) => {
+    await patchJson(page, 'runs/run-open-1/engine/knobs.json', (k) => (k.measured_times = []))
+    await go(`${MODEL}?t=30`)
+    await answered(page)
+    await expect(page.getByTestId('measured-tick')).toHaveCount(0)
+    await expect(page.getByTestId('tick-words')).toHaveCount(0)
+    await page.getByTestId('scrubber').press('ArrowRight')
+    await expect.poll(async () => Number(await page.getByTestId('time').locator('b').textContent())).toBeGreaterThan(30)
+    // a step of 1 %, not the whole way
+    expect(Number(await page.getByTestId('time').locator('b').textContent())).toBeLessThan(40)
+    await expect(page).toHaveURL(/[?&]t=(?!30(&|$))/)
   })
 })
 
