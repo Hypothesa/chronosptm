@@ -36,7 +36,7 @@ const shape = (d: string | null) => {
   return pts.map(([px, py]) => [px, (py - lo) / (hi - lo || 1)])
 }
 /** The engine has answered: a simulation, or the stored curves when the model does not run here. */
-const answered = (page: Page) => expect(page.getByTestId('engine-status')).toHaveText(/simulated by the atlas|stored curves only/)
+const answered = (page: Page) => expect(page.getByTestId('engine-status')).toHaveText(/simulated by the atlas|stored trajectories/)
 
 test.describe('the Explorer', () => {
   test('model opens with the band closed, cascade, and the knobs shown', async ({ page, go }) => {
@@ -190,7 +190,7 @@ test.describe('the Explorer', () => {
     await expect(page.getByTestId('entity-strip')).toContainText('P10001')
     await page.getByTestId('entity-picker').click()
     await page.getByTestId('entity-search').fill('GENEP2')
-    await expect(page.getByRole('option')).toHaveCount(1)
+    await expect(page.locator('#entity-list').getByRole('option')).toHaveCount(1)
     await page.getByRole('option', { name: /GENEP2/ }).click()
     await expect(page).toHaveURL(/[?&]entity=P10002/)
     await expect(page.getByTestId('entity-name')).toHaveText('GENEP2')
@@ -239,7 +239,7 @@ test.describe('a model that cannot run here', () => {
     const knobs = page.getByTestId('knobs')
     await expect(knobs.getByRole('tab')).toHaveCount(0)
     await expect(knobs).toContainText('No knobs')
-    await expect(page.getByTestId('engine-status')).toHaveText('stored curves only')
+    await expect(page.getByTestId('engine-status')).toHaveText('stored trajectories')
     // the band draws the stored fit
     await page.getByTestId('net-toggle').click()
     await expect(page.getByTestId('net-cascade')).toBeVisible()
@@ -275,7 +275,7 @@ test.describe('a model that cannot run here', () => {
       await expect(card.locator('path.fitted')).toHaveAttribute('d', /^M.+L/)
       await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
       await expect(page.getByTestId('knobs')).toContainText('No knobs')
-      await expect(page.getByTestId('engine-status')).toHaveText('stored curves only')
+      await expect(page.getByTestId('engine-status')).toHaveText('stored trajectories')
       // the browser's own report of the script it could not run is expected here; any other error still fails
       const expected = (e: string) => /worker\.mjs|status of 404|invented failure of the worker/.test(e)
       const rest = pageErrors.filter((e) => !expected(e))
@@ -839,4 +839,143 @@ test('the scale control at the foot of the knobs panel switches the cards, the b
   await fc.click()
   await expect.poll(link).not.toContain('scale=')
   await expect(card.locator('header .scale')).toHaveText('fold change over t = 0')
+})
+
+// The transport at the foot: play and pause, the arrows between measured times, linear or log time, and `t` in the link.
+test.describe('the transport', () => {
+  const link = (page: Page) => decodeURIComponent(new URL(page.url()).hash)
+  const time = (page: Page) => page.getByTestId('time').locator('b')
+  const play = (page: Page) => page.getByTestId('play')
+  const tickX = async (page: Page, i: number) => (await page.getByTestId('measured-tick').nth(i).boundingBox())!.x
+
+  test('space toggles play; arrow keys step to the next measured time', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    await expect(time(page)).toHaveText('240')
+    await expect(play(page)).toHaveAccessibleName('Play')
+    // play from the end starts again at 0; a pause writes t to the link
+    await page.keyboard.press('Space')
+    await expect(play(page)).toHaveAccessibleName('Pause')
+    await expect(play(page)).not.toHaveAttribute('aria-pressed')
+    await expect.poll(async () => Number(await time(page).textContent())).toBeLessThan(200)
+    await expect(page).not.toHaveURL(/[?&]t=/)
+    await page.keyboard.press('Space')
+    await expect(play(page)).toHaveAccessibleName('Play')
+    await expect(page).toHaveURL(/[?&]t=/)
+    // the arrows: the measured times of the run, each written to the link
+    await go(`${MODEL}?t=0`)
+    await answered(page)
+    for (const [key, at] of [['ArrowRight', '0.5'], ['ArrowRight', '1'], ['ArrowRight', '5'], ['ArrowLeft', '1']] as const) {
+      await page.keyboard.press(key)
+      await expect(time(page)).toHaveText(at)
+      await expect.poll(() => link(page)).toContain(`t=${at}`)
+    }
+    // on the scrubber too, and Space on the focused play button toggles once
+    await page.getByTestId('scrubber').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect(time(page)).toHaveText('5')
+    await page.keyboard.press('Space')
+    await expect(play(page)).toHaveAccessibleName('Pause')
+    await page.keyboard.press('Space')
+    await play(page).focus()
+    await page.keyboard.press('Space')
+    await expect(play(page)).toHaveAccessibleName('Pause')
+    await page.keyboard.press('Space')
+    await expect(play(page)).toHaveAccessibleName('Play')
+  })
+
+  test('the keys leave the knobs, the entity picker and text fields alone', async ({ page, go }) => {
+    await go(`${MODEL}?t=1`)
+    await answered(page)
+    const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
+    await slider.focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Space')
+    await expect.poll(() => link(page)).toContain('"inhibit","K10001"')
+    await page.getByTestId('knob-filter').focus()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('Space')
+    await page.getByTestId('entity-picker').click()
+    await page.getByTestId('entity-search').press('ArrowRight')
+    await page.keyboard.press('Escape')
+    await page.getByTestId('knobs').getByRole('tab', { name: 'Experiments' }).press('ArrowRight')
+    await expect(play(page)).toHaveAccessibleName('Play')
+    await expect(time(page)).toHaveText('1')
+    expect(link(page)).toContain('t=1&')
+  })
+
+  test('measured-time ticks, linear or log time, the speeds and loop', async ({ page, go }) => {
+    await go(`${MODEL}?t=0.5`)
+    await answered(page)
+    const bar = page.getByTestId('transport')
+    await expect(page.getByTestId('measured-tick')).toHaveCount(9)
+    await expect(bar.getByRole('button', { name: 'Linear time' })).toHaveAttribute('aria-pressed', 'true')
+    const linear = await tickX(page, 1)
+    await bar.getByRole('button', { name: 'Log time' }).click()
+    await expect(bar.getByRole('button', { name: 'Log time' })).toHaveAttribute('aria-pressed', 'true')
+    expect(await tickX(page, 1)).toBeGreaterThan(linear + 20)
+    // the playhead on the same map: at a measured time, on its tick
+    const head = (await page.getByTestId('scrub-head').boundingBox())!
+    const tick = (await page.getByTestId('measured-tick').nth(1).boundingBox())!
+    expect(Math.abs(head.x + head.width / 2 - (tick.x + tick.width / 2))).toBeLessThan(1.5)
+    await expect(bar.getByLabel('Speed')).toHaveValue('1')
+    await expect(bar.getByLabel('Speed').locator('option')).toHaveText(['0.5×', '1×', '2×', '4×'])
+    await bar.getByLabel('Speed').selectOption('4')
+    // without loop a play stops at the end of the run; with it, it goes round
+    await play(page).click()
+    await expect(play(page)).toHaveAccessibleName('Play', { timeout: 30_000 })
+    await expect(time(page)).toHaveText('240')
+    const loop = bar.getByRole('button', { name: 'Loop' })
+    await loop.click()
+    await expect(loop).toHaveAttribute('aria-pressed', 'true')
+    await play(page).click()
+    await page.waitForTimeout(3000)
+    await expect(play(page)).toHaveAccessibleName('Pause')
+    await play(page).click()
+    await clean(page)
+  })
+
+  test('the engine status never reads a 0 ms that was not measured', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    const status = page.getByTestId('engine-status')
+    const measured = new RegExp(`^${LABEL.replace(/[()]/g, '\\$&')} · (<1|[1-9]\\d*) ms$`)
+    await expect(status).toHaveText(measured)
+    const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
+    const card = page.getByTestId('card').first()
+    await slider.fill('80')
+    await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
+    await slider.fill('50')
+    await expect.poll(() => link(page)).toContain('0.5]')
+    await page.waitForTimeout(500)
+    const before = await status.textContent()
+    // a change already simulated is answered from the engine's cache: no simulation, so the status stays
+    await slider.fill('80')
+    await expect.poll(() => link(page)).toContain('0.8]')
+    await page.waitForTimeout(500)
+    await expect(status).toHaveText(before!)
+    await expect(status).toHaveText(measured)
+  })
+
+  test('the knobs splitter does not save the band clamped to a small window', async ({ page, go }) => {
+    await go(`${MODEL}?net=open`)
+    await page.evaluate(() => localStorage.setItem('atlas.panels', JSON.stringify({ bandHeight: 900, knobsWidth: 330 })))
+    await page.reload()
+    await settled(page)
+    expect((await box(page, 'net-band')).height).toBeLessThan(700)
+    await page.getByTestId('split-knobs').press('ArrowLeft')
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('atlas.panels')!))).toEqual({ bandHeight: 900, knobsWidth: 346 })
+  })
+})
+
+test('at 1024 px the transport keeps the scrubber wide and every control inside it', async ({ page, go }) => {
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await go(MODEL)
+  await answered(page)
+  expect((await box(page, 'scrubber')).width).toBeGreaterThanOrEqual(220)
+  const bar = await box(page, 'transport')
+  expect(bar.height).toBeLessThanOrEqual(100)
+  const status = await box(page, 'engine-status')
+  expect(status.height).toBeLessThanOrEqual(36)
+  expect(status.x + status.width).toBeLessThanOrEqual(bar.x + bar.width)
 })

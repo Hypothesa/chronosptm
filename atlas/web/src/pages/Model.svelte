@@ -28,8 +28,10 @@
   import { SCALES } from '../lib/explore/scale'
   import { decode, encode, type Scenario } from '../lib/explore/scenario'
   import Splitter from '../lib/explore/Splitter.svelte'
+  import { engineStatus, firstPositive } from '../lib/explore/transport'
   import Transport from '../lib/explore/Transport.svelte'
   import { readState, withDelta, writeState, type ExploreState } from '../lib/explore/url'
+  import { isMinutes } from '../lib/compute/residuals'
   import { atlasProvenanceLines } from '../vendor/pkv/lib/export/settings'
   import { app } from '../vendor/pkv/lib/ui/state.svelte'
 
@@ -76,6 +78,14 @@
   let doseSims = $state.raw<{ of: string; list: { fraction: number; result: SimResult }[] } | null>(null)
   let simFailure = $state<string | null>(null)
   let simMs = $state<number | null>(null)
+  /** the results already timed: the engine answers a change it has simulated from its cache, which is no simulation,
+   *  so the status keeps the last simulation's time */
+  const timed = new WeakSet<SimResult>()
+  function time(r: SimResult, start: number) {
+    if (timed.has(r)) return
+    timed.add(r)
+    simMs = performance.now() - start
+  }
 
   function open() {
     loadModel(atlas, id)
@@ -92,7 +102,7 @@
           const r = await simulateHeld(held, FIT)
           if (isResult(r)) {
             fittedSim = r
-            simMs = performance.now() - start
+            time(r, start)
           } else unavailable = sentence(`The fitted model could not be simulated here: ${r.message}`)
         } catch (e) {
           unavailable = engineDown(e, 'start').detail
@@ -146,11 +156,11 @@
     ;(async () => {
       const r = await simulateHeld(h, sc, ac.signal)
       if (ac.signal.aborted) return
-      simMs = performance.now() - start
       if (!isResult(r)) {
         simFailure = r.message
         return
       }
+      time(r, start)
       changedSim = r
       changedKey = k
       simFailure = null
@@ -299,8 +309,15 @@
   const t1 = $derived(knobs?.t_end ?? (fitted ? fitted.times[fitted.times.length - 1] : 0))
   /** the playhead: the link's time, else the end of the run; the transport moves it */
   let t = $derived(tUrl === null ? t1 : Math.min(Math.max(tUrl, t0), t1))
-  const commitT = (v: number) => setState({ t: v === t1 && tUrl === null ? null : +v.toPrecision(6) })
+  const commitT = (v: number) => setState({ t: v === t1 ? null : +v.toPrecision(6) })
   const timeUnit = $derived(knobs?.time_unit ?? null)
+  /** the run's measured times: knobs.json's, else those of the study's values stated in minutes */
+  const measuredTimes = $derived(
+    [...new Set(knobs?.measured_times ?? data?.measured.flatMap((m) => (m.value !== null && isMinutes(m.time_unit) ? [m.time] : [])) ?? [])]
+      .filter((m) => m >= t0 && m <= t1)
+      .sort((a, b) => a - b),
+  )
+  const logUnit = $derived(firstPositive(measuredTimes, fitted?.times ?? null))
 
   // ---------------------------------------------------------------- panels
   const stored0 = loadSizes()
@@ -310,9 +327,9 @@
   let colH = $state(0)
   const SPLIT = 6
   const limits = $derived(bandLimits(colH - SPLIT))
-  $effect(() => {
-    if (colH > 0) band = clampSizes({ bandHeight: band, knobsWidth: knobsW }, { height: colH - SPLIT }).bandHeight
-  })
+  // `band` is the height the user chose and the one kept; what is shown is it within the window's limits, so a small
+  // window never writes its clamp over the choice
+  const bandShown = $derived(colH > 0 ? clampSizes({ bandHeight: band, knobsWidth: knobsW }, { height: colH - SPLIT }).bandHeight : band)
   const keepSizes = () => saveSizes({ bandHeight: band, knobsWidth: knobsW })
   const togglePanel = (which: 'net' | 'plots') => setState(shownPanels({ net: s.net, plots: s.plots }, which, s[which] === 'open' ? 'closed' : 'open'))
 
@@ -346,7 +363,7 @@
   }
 
   const notices = $derived([...parsed.dropped, ...decoded.dropped.map((d) => `x: ${d}`), ...(chosen.notice ? [chosen.notice] : [])])
-  const status = $derived(phase === 'runs' ? `${ENGINE_LABEL}${simMs === null ? '' : ` · ${Math.round(simMs)} ms`}` : phase === 'unavailable' ? 'stored curves only' : 'opening the model…')
+  const status = $derived(engineStatus(phase, simMs))
   const waiting = $derived(phase === 'opening' ? 'Opening the model and simulating its fitted curve…' : 'The run stores no trajectory the band can draw.')
 </script>
 
@@ -369,12 +386,12 @@
     </div>
     <div class="col" bind:clientHeight={colH}>
       <NetBand
-        open={s.net === 'open'} height={Math.min(Math.max(band, limits.min), limits.max)} fill={s.plots === 'closed'} style={s.style} {changes}
+        open={s.net === 'open'} height={bandShown} fill={s.plots === 'closed'} style={s.style} {changes}
         {graph} {fitted} {fittedFrom} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {waiting}
         ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })}
       />
       {#if s.net === 'open' && s.plots === 'open'}
-        <Splitter orientation="horizontal" bind:value={band} min={limits.min} max={limits.max} initial={DEFAULT_SIZES.bandHeight} label="Network band height" testid="split-band" controls="explore-band" oncommit={keepSizes} />
+        <Splitter orientation="horizontal" bind:value={() => bandShown, (v) => (band = v)} min={limits.min} max={limits.max} initial={DEFAULT_SIZES.bandHeight} label="Network band height" testid="split-band" controls="explore-band" oncommit={keepSizes} />
       {/if}
       <Curves
         open={s.plots === 'open'} ontoggle={() => togglePanel('plots')} {entities} entity={chosen.entity} onentity={(entity) => setState({ entity })}
@@ -433,7 +450,7 @@
       {/if}
     </aside>
     <div class="tr">
-      <Transport bind:t {t0} {t1} {timeUnit} {status} oncommit={commitT} />
+      <Transport bind:t {t0} {t1} {timeUnit} measured={measuredTimes} {logUnit} {status} oncommit={commitT} />
     </div>
   </div>
 {/if}
