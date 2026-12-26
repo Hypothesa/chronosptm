@@ -114,8 +114,8 @@
   /* one line where it fits; where the band is narrow it wraps (no entry is cut), each entry whole */
   .legend { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 22px; box-sizing: border-box; margin: 0; padding: 2px 14px; color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); border-top: 1px solid var(--atlas-border); }
   .legend > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
-  /* where the bar is narrow its words go on two lines within the bar, never cut */
-  .bar > .cp-toggle { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--atlas-ink-2); white-space: normal; line-height: 1.1; }
+  /* in the small size: where the bar is narrow its words go on two lines, inside the bar, never cut */
+  .bar > .cp-toggle { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); white-space: normal; line-height: 1.15; }
   .l-base { stroke: var(--atlas-border-strong); stroke-width: 1; }
   .l-cpf { stroke: var(--atlas-ink-3); stroke-width: 1.2; }
   .l-cpc { stroke: var(--atlas-change); stroke-width: 1.2; }

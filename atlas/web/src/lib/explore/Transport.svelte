@@ -1,11 +1,12 @@
 <script lang="ts">
   // The Explorer's transport: play or pause and loop, the time, the scrubber with a tick at each measured time (and,
-  // with "Show where the dynamics change", a ▼ at each change point of the cards' curves, changes.ts), the
+  // with "Show where the dynamics change", a mark at each change point of the cards' curves, changes.ts: ▼ as fitted,
+  // ◆ your change, ▽ measured, each named in the words under the scrubber), the
   // speed, linear or log time, the engine's state, and the data sources (F9). `t` is the page's; a pause, a step, the
   // end of a drag or of a play commits it (to the link). Space and the arrows drive it while the focus is on the page
   // itself or in here, never in a knob, a field or a menu; on the page itself Up and Down stay the page's, to scroll.
   import { fmtNum } from '../plots/segments'
-  import type { CurveName } from './changes'
+  import { CURVES, type CurveName } from './changes'
   import { advance, frameClock, measuredStep, SPEEDS, timeMap } from './transport'
 
   let { t = $bindable(), t0, t1, timeUnit, measured, logUnit, status, oncommit, changes = [] }: {
@@ -23,10 +24,20 @@
     /** the change points of the cards' curves to mark, one per time and curve; empty: none shown */
     changes?: readonly { t: number; curve: CurveName }[]
   } = $props()
+  /** each curve's change-point mark: its own shape (never told apart by colour alone) and its name */
+  const CP_MARK: Record<CurveName, { d: string; words: string }> = {
+    fitted: { d: 'M1 1h8L5 7z', words: '▼ as fitted' },
+    changed: { d: 'M5 0.5L9 4L5 7.5L1 4z', words: '◆ your change' },
+    measured: { d: 'M1 1h8L5 7z', words: '▽ measured' },
+  }
   /** the scrubber's marks in words: they are unnamed shapes without them */
-  const tickWords = $derived(
-    [measured.length ? `ticks: ${measured.length} measured time${measured.length === 1 ? '' : 's'}` : '', changes.length ? '▼ change points (computed by the atlas, cpdust)' : ''].filter(Boolean).join(' · '),
-  )
+  const tickWords = $derived.by(() => {
+    const curves = CURVES.filter((c) => changes.some((m) => m.curve === c))
+    return [
+      measured.length ? `ticks: ${measured.length} measured time${measured.length === 1 ? '' : 's'}` : '',
+      curves.length ? `change points (computed by the atlas, cpdust): ${curves.map((c) => CP_MARK[c].words).join(', ')}` : '',
+    ].filter(Boolean).join(' · ')
+  })
 
   let playing = $state(false)
   let loop = $state(false)
@@ -119,7 +130,7 @@
       <div class="track" aria-hidden="true"><div class="done" style:width="{at * 100}%"></div></div>
       <div class="marks" aria-hidden="true">
         {#each measured as m (m)}<span class="mt" data-testid="measured-tick" style:left="{map.pos(m) * 100}%"></span>{/each}
-        {#each changes as c (`${c.curve}:${c.t}`)}<svg class="cpm cpm-{c.curve}" data-testid="cp-tick" data-curve={c.curve} data-t={c.t} width="10" height="8" viewBox="0 0 10 8" style:left="{map.pos(c.t) * 100}%"><path d="M1 1h8L5 7z" /></svg>{/each}
+        {#each changes as c (`${c.curve}:${c.t}`)}<svg class="cpm cpm-{c.curve}" data-testid="cp-tick" data-curve={c.curve} data-t={c.t} width="10" height="8" viewBox="0 0 10 8" style:left="{map.pos(c.t) * 100}%"><path d={CP_MARK[c.curve].d} /></svg>{/each}
         <span class="head" data-testid="scrub-head" style:left="{at * 100}%"></span>
       </div>
       <input class="scrub" type="range" min="0" max="1" step={measured.length ? 'any' : 0.01} value={at} aria-label="Time, {timeUnit ?? 'unit not stated'}{log && logUnit !== null ? ', log scale' : ''}" aria-valuetext={words(t)} aria-describedby={tickWords ? 'tick-words' : undefined} data-testid="scrubber"
@@ -159,7 +170,7 @@
   .done { height: 100%; background: var(--atlas-accent); }
   .marks { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 0; bottom: 0; }
   .mt { position: absolute; top: 8px; width: 3px; height: 14px; border-radius: 2px; background: var(--atlas-ink-3); transform: translateX(-50%); }
-  /* above the track, by curve: as fitted ink, your change the change colour, measured open like its circles */
+  /* above the track, by curve: as fitted a filled ▼, your change a ◆ in the change colour, measured an open ▽ */
   .cpm { position: absolute; top: 0; transform: translateX(-50%); overflow: visible; }
   .cpm path { stroke-width: 1.2; stroke-linejoin: round; }
   .cpm-fitted path { fill: var(--atlas-ink-2); stroke: var(--atlas-ink-2); }

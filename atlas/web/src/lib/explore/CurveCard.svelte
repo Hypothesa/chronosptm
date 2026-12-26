@@ -5,9 +5,10 @@
   // playhead at t; in its header the distance to the measured data (distance.ts, on its own comparison scale), as
   // fitted → your change. A missing value is a gap in its line; nothing is drawn between two values the curve does not
   // have. With "Show where the dynamics change", each curve's change points (changes.ts) in its own line style: a rule
-  // across as fitted (solid) or your change (dashed) at the first time after the change, a dotted span with open ends
-  // at the plot's foot for measured, from the last measured time before the change to the last it spans; a hover names
-  // the curve. Not in the Δ view (its note says so).
+  // across as fitted (solid) or your change (dashed) at the first time after the change; for measured a dotted span with
+  // a cap at each end, from the last measured time before the change to the last it spans, in a row of its own under
+  // the time axis (outside the data: nothing it draws looks like a measured value); a hover names the curve. Not in the
+  // Δ view (its note says so).
   import { fmtNum } from '../plots/segments'
   import type { CardCurves, Pt } from './cards'
   import { finiteRuns, hoverWords, MIN_RUN, type Mark } from './changes'
@@ -48,7 +49,10 @@
   const GAP = $derived(Math.ceil(line.h) + 1)
   /** no card loses its plot: the card grows to keep it this tall (its row in Curves.svelte grows with it) */
   const PLOT_MIN = 120
-  const plotH = $derived(Math.max(PLOT_MIN, boxH))
+  /** a row of measured's change-point spans under the time axis: the plot grows by it, the data keep their room */
+  const CP_ROW = 10
+  const plotMin = $derived.by(() => PLOT_MIN + spanRows * CP_ROW)
+  const plotH = $derived(Math.max(plotMin, boxH))
   const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
 
   /** the Δ view (cards.ts deltaLines): only the dose lines, as change from as fitted, which is the zero line */
@@ -75,7 +79,8 @@
   // each has its own row of words outside the plot: above it for a line that goes up, below the time axis for one
   // that goes down
   const MTd = $derived(MT + offs.filter((o) => o.dir === 'up').length * GAP)
-  const ih = $derived(plotH - MTd - MB - offs.filter((o) => o.dir === 'down').length * GAP)
+  const downs = $derived(offs.filter((o) => o.dir === 'down').length)
+  const ih = $derived.by(() => plotH - MTd - MB - downs * GAP - spanRows * CP_ROW)
   const domain = $derived.by(() => {
     if (!fan.any) return null
     let lo = fan.lo, hi = fan.hi
@@ -184,7 +189,8 @@
       })
     })
   })
-  /** measured's: one span per change, the replicates that share it named together; spans that would overlap stacked */
+  /** measured's: one span per change, the replicates that share it named together, each on a row under the time axis
+   *  (and the dose lines' words below it); spans that would come within 8 px of each other go on the next row */
   const spanMarks = $derived.by(() => {
     if (!cpOn || !domain || !card.measuredSeries.length) return []
     const by = new Map<string, { t: number; after: number; until: number; reps: (string | null)[] }>()
@@ -194,15 +200,20 @@
       if (one) one.reps.push(m.replicate)
       else by.set(k, { t: m.t, after: m.after, until: m.until, reps: [m.replicate] })
     }
+    // rows from the times (the plot's width less the y axis, near enough): the plot's height then does not depend on
+    // where they are drawn
+    const px = Math.max(1, width - ML - 14), at = (v: number) => ((v - t0) / (t1 - t0 || 1)) * px
     const rows: number[] = []
     return [...by.values()].sort((a, b) => a.after - b.after).map((m, i) => {
-      const x1 = x(m.after), x2 = x(m.until)
-      let row = rows.findIndex((end) => end + 8 < x1)
-      if (row < 0) row = rows.push(x2) - 1
-      else rows[row] = x2
-      return { id: i, t: m.t, x1, x2, y: MTd + ih - 7 - row * 9, words: hoverWords('measured', m, m.reps.length > 1 || m.reps[0] !== null ? m.reps : []) }
+      let row = rows.findIndex((end) => end + 8 < at(m.after))
+      if (row < 0) row = rows.push(at(m.until)) - 1
+      else rows[row] = at(m.until)
+      return { id: i, t: m.t, after: m.after, until: m.until, row, words: hoverWords('measured', m, m.reps.length > 1 || m.reps[0] !== null ? m.reps : []) }
     })
   })
+  const spanRows = $derived(spanMarks.length ? Math.max(...spanMarks.map((m) => m.row)) + 1 : 0)
+  /** where they are drawn: under the time axis's words and the rows of the dose lines' words */
+  const spanDrawn = $derived(spanMarks.map((m) => ({ ...m, x1: x(m.after), x2: x(m.until), y: MTd + ih + MB + downs * GAP + m.row * CP_ROW + CP_ROW / 2 })))
   /** the change points in words, for the plot's label */
   const cpWords = $derived(
     cpOn
@@ -242,7 +253,7 @@
 
 {#snippet words(text: string | null)}{#each pieces(text) as p, i (i)}{#if p.whole}<span class="nb">{p.t}</span>{:else}{p.t}{/if}{/each}{/snippet}
 
-<article class="card" data-testid="card" bind:this={article} style:min-height="{height}px" style:--plot-min="{PLOT_MIN}px" aria-labelledby="card-{card.key}">
+<article class="card" data-testid="card" bind:this={article} style:min-height="{height}px" style:--plot-min="{plotMin}px" aria-labelledby="card-{card.key}">
   <header>
     <div class="head-text">
       <h3 id="card-{card.key}">{card.title}</h3>
@@ -313,12 +324,12 @@
             <rect class="cp-hit" x={m.x - 5} y={m.y1} width="10" height={m.y2 - m.y1} />
           </g>
         {/each}
-        {#each spanMarks as m (m.id)}
+        {#each spanDrawn as m (m.id)}
           <!-- svelte-ignore a11y_no_static_element_interactions -->
           <g class="cp cp-measured" data-testid="cp-mark" data-curve="measured" data-t={m.t} onpointerenter={(e) => hover(e, m.words)} onpointerleave={() => (tip = null)}>
             <line class="cp-span" x1={m.x1} x2={m.x2} y1={m.y} y2={m.y} />
-            <circle class="cp-end" cx={m.x1} cy={m.y} r="3.6" />
-            <circle class="cp-end" cx={m.x2} cy={m.y} r="3.6" />
+            <line class="cp-cap" x1={m.x1} x2={m.x1} y1={m.y - 3.5} y2={m.y + 3.5} />
+            <line class="cp-cap" x1={m.x2} x2={m.x2} y1={m.y - 3.5} y2={m.y + 3.5} />
             <rect class="cp-hit" x={m.x1 - 5} y={m.y - 5} width={m.x2 - m.x1 + 10} height="10" />
           </g>
         {/each}
@@ -345,7 +356,10 @@
   .legend li { display: inline-flex; align-items: center; gap: 4px; }
   .note { margin: 2px 0 0; font-size: 0.7rem; line-height: 1.3; color: var(--atlas-ink-3); }
   /* a basis of 0 (not 0 %): the drawing never sizes its own box; the box keeps the plot's minimum, the card grows */
-  .plot { flex: 1 1 0px; min-height: var(--plot-min); overflow: hidden; }
+  /* the drawing out of the flow: what the card asks of its row is the plot's least height, never the drawing's (which
+     follows the plot, and would keep a stretched row from shrinking back) */
+  .plot { position: relative; flex: 1 1 0px; min-height: var(--plot-min); overflow: hidden; }
+  .plot > svg { position: absolute; left: 0; top: 0; }
   .empty-card { margin: 12px 0; color: var(--atlas-ink-3); font-size: var(--pkv-text-sm); }
   svg { display: block; overflow: visible; }
   .grid { stroke: var(--atlas-grid); }
@@ -364,13 +378,13 @@
   .chip b { color: var(--atlas-change); }
   .meas { fill: var(--atlas-surface); stroke: var(--atlas-ink); stroke-width: 1.4; }
   /* change points, each in its curve's style: as fitted solid ink, your change dashed in the change colour, measured a
-     dotted span with open ends like its circles; an unseen box around each takes the pointer */
+     dotted span with a cap at each end; an unseen box around each takes the pointer */
   .cp-hit { fill: transparent; pointer-events: all; }
   .cp-rule { stroke-width: 2.6; pointer-events: none; }
   .cp-fitted .cp-rule { stroke: var(--atlas-ink); }
   .cp-changed .cp-rule { stroke: var(--atlas-change); stroke-dasharray: 4 2.5; }
   .cp-span { stroke: var(--atlas-ink); stroke-width: 1.6; stroke-dasharray: 1.5 2.5; pointer-events: none; }
-  .cp-end { fill: var(--atlas-surface); stroke: var(--atlas-ink); stroke-width: 1.6; pointer-events: none; }
+  .cp-cap { stroke: var(--atlas-ink); stroke-width: 1.6; pointer-events: none; }
   .cp-tip { position: absolute; z-index: 5; max-width: 240px; padding: 4px 8px; border-radius: 6px; background: var(--atlas-ink); color: var(--atlas-surface); font-size: var(--pkv-text-xs); line-height: 1.3; pointer-events: none; box-shadow: var(--pkv-shadow-pop); }
   .playhead { stroke: var(--atlas-accent); stroke-width: 1.2; }
 </style>

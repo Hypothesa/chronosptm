@@ -143,7 +143,7 @@
         {#each cpLegend as c (c)}
           <li>
             {#if c === 'measured'}
-              <svg width="30" height="12" aria-hidden="true"><line class="l-span" x1="4" x2="26" y1="6" y2="6" /><circle class="l-end" cx="4" cy="6" r="3.2" /><circle class="l-end" cx="26" cy="6" r="3.2" /></svg>
+              <svg width="30" height="12" aria-hidden="true"><line class="l-span" x1="4" x2="26" y1="6" y2="6" /><line class="l-cap" x1="4" x2="4" y1="2.5" y2="9.5" /><line class="l-cap" x1="26" x2="26" y1="2.5" y2="9.5" /></svg>
             {:else}
               <svg width="10" height="16" aria-hidden="true"><line class="l-{c}" x1="5" x2="5" y1="2" y2="14" /></svg>
             {/if}
@@ -155,7 +155,7 @@
     {#if cp && cpWhy}<p class="cp-why" role="status">{cpWhy}</p>{/if}
     <!-- a scroll region the keyboard can reach (it scrolls when the cards are taller than the panel) -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="cards" role="region" aria-label="Curve cards" tabindex="0" data-scroll-panel bind:clientHeight={areaH} style:grid-auto-rows="minmax({rowH}px, auto)">
+    <div class="cards" role="region" aria-label="Curve cards" tabindex="0" data-scroll-panel bind:clientHeight={areaH}>
       {#each cards as card (card.key)}
         <CurveCard {card} {t} {t0} {t1} {timeUnit} height={rowH} chip={chips?.(card) ?? null} marks={marksOf(card.key)} />
       {:else}
@@ -195,9 +195,11 @@
   .l-fitted { stroke: var(--atlas-ink); stroke-width: 2.6; }
   .l-changed { stroke: var(--atlas-change); stroke-width: 2.6; stroke-dasharray: 4 2.5; }
   .l-span { stroke: var(--atlas-ink); stroke-width: 1.6; stroke-dasharray: 1.5 2.5; }
-  .l-end { fill: var(--atlas-surface); stroke: var(--atlas-ink); stroke-width: 1.5; }
+  .l-cap { stroke: var(--atlas-ink); stroke-width: 1.6; }
   .cp-why { margin: 4px 12px 0; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
   .cards:focus-visible { outline: 2px solid var(--atlas-accent); outline-offset: -2px; }
-  .cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px 12px 12px; align-content: start; }
+  /* each row as tall as its tallest card (a card is at least rowH, so two rows fill the panel): an auto row would only
+     take what the panel has left and cut a taller card off under the next */
+  .cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 10px 12px 12px; align-content: start; }
   .cards .empty { grid-column: 1 / -1; }
 </style>

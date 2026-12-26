@@ -14,6 +14,7 @@
   import { parseHash, router } from '../lib/route.svelte'
   import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, scaledCurves, solverAtol, storedResult, storedUnits, type CurveView } from '../lib/explore/cards'
   import { changePoints, scrubberMarks, type Mark, type StoredChangepoints } from '../lib/explore/changes'
+  import { spanAsync } from '../vendor/pkv/lib/perf/spans'
   import Curves from '../lib/explore/Curves.svelte'
   import { distance, entityDistance, simulatedRows, type Distances } from '../lib/explore/distance'
   import { evidenceLookup } from '../lib/explore/evidence'
@@ -260,18 +261,21 @@
   })
   let marks = $state.raw<Map<string, Mark[]> | null>(null)
   let cpWhy = $state<string | null>(null)
+  /** the band's Cascade is shown: a primitive, so a new link (each move of the playhead) does not search again */
+  const bandCascade = $derived(s.net === 'open' && s.style === 'cascade')
   // on each result (never per frame); the band's other nodes too while its Cascade is shown
   $effect(() => {
     const on = cp, cs = cards, f = fitted, c = changed, unav = phase === 'unavailable', engine = data?.run.engine ?? null
     const st = !engine ? null : storedCp && storedCp.engine === engine ? storedCp.file : undefined
-    const band = s.net === 'open' && s.style === 'cascade' && graph ? graph.nodes : []
+    const band = bandCascade && graph ? graph.nodes : []
     if (!on || phase === 'opening' || (unav && st === undefined)) {
       marks = null
       cpWhy = null
       return
     }
     let gone = false
-    changePoints(cs, unav, { fitted: f, changed: c, stored: st, nodes: band })
+    // a span of the page's opt-in timing (vendor/pkv/lib/perf/spans.ts): how often they are searched for can be counted
+    spanAsync('changepoints', 'change points of the cards and the band', () => changePoints(cs, unav, { fitted: f, changed: c, stored: st, nodes: band }))
       .then((m) => !gone && ((marks = m), (cpWhy = unav && !st ? 'The snapshot stores no change points of this model (engine/changepoints.json), so only the measured values have them.' : null)))
       .catch((e) => !gone && ((marks = null), (cpWhy = `The change points could not be found in this browser: ${(e as Error).message}`)))
     return () => (gone = true)

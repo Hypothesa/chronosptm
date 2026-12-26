@@ -1114,6 +1114,9 @@ test.describe('the cards at 1024 and 1280 px', () => {
         const plot = card.querySelector('.plot')!.getBoundingClientRect().height
         const svg = card.querySelector('.plot svg')?.getBoundingClientRect().height ?? 0
         if (plot < 120 || svg < 120) out.push(`${title}: the plot is ${plot} px (its drawing ${svg} px)`)
+        // the card holds its plot: nothing of it is cut off under the next row
+        const box = card.getBoundingClientRect(), drawing = card.querySelector('.plot svg')?.getBoundingClientRect()
+        if (drawing && drawing.bottom > box.bottom + 0.5) out.push(`${title}: the drawing ends ${Math.round(drawing.bottom - box.bottom)} px below its card`)
         // the title and its axis words stay in the header's text, which the chip does not cover
         const head = card.querySelector('.head-text')!.getBoundingClientRect()
         const chip = card.querySelector('.chip')?.getBoundingClientRect()
@@ -1215,18 +1218,28 @@ test.describe('change points', () => {
       await expect.poll(() => c.getByTestId('cp-mark').evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute('data-curve')))].sort())).toEqual(['changed', 'fitted', 'measured'])
     await expect(page.getByTestId('cp-legend').locator('li')).toHaveText(LEGEND)
     // each mark in its curve's line style: as fitted solid, your change dashed in the change colour, measured a dotted
-    // span with open ends
+    // span with a cap at each end (no circle: nothing a change point draws looks like a measured value)
     const style = (curve: string) => card.locator(`[data-testid=cp-mark][data-curve=${curve}]`).first().evaluate((g) => {
       const line = g.querySelector('line')!, cs = getComputedStyle(line)
-      return { stroke: cs.stroke, dash: cs.strokeDasharray, ends: g.querySelectorAll('circle').length }
+      return { stroke: cs.stroke, dash: cs.strokeDasharray, caps: g.querySelectorAll('.cp-cap').length, circles: g.querySelectorAll('circle').length }
     })
     const ink = await card.locator('path.fitted').evaluate((e) => getComputedStyle(e).stroke)
     const change = await card.locator('path.changed').evaluate((e) => getComputedStyle(e).stroke)
-    expect(await style('fitted')).toEqual({ stroke: ink, dash: 'none', ends: 0 })
-    expect(await style('changed')).toMatchObject({ stroke: change, ends: 0 })
+    expect(await style('fitted')).toEqual({ stroke: ink, dash: 'none', caps: 0, circles: 0 })
+    expect(await style('changed')).toMatchObject({ stroke: change, caps: 0, circles: 0 })
     expect((await style('changed')).dash).not.toBe('none')
-    expect(await style('measured')).toMatchObject({ stroke: ink, ends: 2 })
+    expect(await style('measured')).toMatchObject({ stroke: ink, caps: 2, circles: 0 })
     expect((await style('measured')).dash).not.toBe('none')
+    // measured's spans are outside the data: under the time axis and its words, inside the drawing, which is inside its
+    // card
+    for (const c of await page.getByTestId('card').all())
+      expect(await c.evaluate((el) => {
+        const svg = el.querySelector('.plot svg')!.getBoundingClientRect()
+        if (svg.bottom > el.getBoundingClientRect().bottom + 0.5) return false
+        const axis = Math.max(...[...el.querySelectorAll('[data-testid=x-tick]')].map((t) => t.getBoundingClientRect().bottom))
+        const spans = [...el.querySelectorAll('[data-testid=cp-mark][data-curve=measured]')].map((m) => m.getBoundingClientRect())
+        return spans.length > 0 && spans.every((r) => r.top >= axis - 0.5 && r.bottom <= svg.bottom + 0.5)
+      }), await c.locator('h3').textContent() ?? '').toBe(true)
     // in words in the plot's label
     await expect(card.getByRole('img')).toHaveAttribute('aria-label', /; change points \(computed by the atlas, cpdust\): as fitted at t = [\d., ]+; your change at t = [\d., ]+; measured at t = [\d., ]+$/)
     // the scrubber marks each time a card's curve changes, and names them
@@ -1234,7 +1247,13 @@ test.describe('change points', () => {
     const scrub = await page.getByTestId('cp-tick').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-curve')}@${e.getAttribute('data-t')}`))
     expect(scrub.length).toBeGreaterThan(0)
     expect([...new Set(cardTimes)].sort()).toEqual([...scrub].sort())
-    await expect(page.getByTestId('tick-words')).toHaveText('ticks: 9 measured times · ▼ change points (computed by the atlas, cpdust)')
+    // by shape and in words, never by colour alone
+    const glyph = (curve: string) => page.locator(`[data-testid=cp-tick][data-curve=${curve}] path`).first().evaluate((e) => ({ d: e.getAttribute('d'), fill: getComputedStyle(e).fill, stroke: getComputedStyle(e).stroke }))
+    const [fitted, changed, measured] = [await glyph('fitted'), await glyph('changed'), await glyph('measured')]
+    expect(changed.d).not.toBe(fitted.d)
+    expect(fitted.fill).toBe(fitted.stroke)
+    expect(measured.fill).not.toBe(measured.stroke)
+    await expect(page.getByTestId('tick-words')).toHaveText('ticks: 9 measured times · change points (computed by the atlas, cpdust): ▼ as fitted, ◆ your change, ▽ measured')
     // the band's tickbox is the same switch; its sparklines tick (as fitted on the foot, your change from the top) and its
     // legend names them
     await page.getByTestId('net-toggle').click()
@@ -1263,14 +1282,27 @@ test.describe('change points', () => {
 
   test('at 1024 px, the sidebar open, the band’s tickbox and the legends keep every word whole', async ({ page, go }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
-    await go(`${MODEL}?net=open&cp=1&x=${KNOCKOUT}`)
+    await go(`${MODEL}?net=open&cp=1`)
     await answered(page)
     await page.getByRole('button', { name: 'Show the navigation' }).click()
     await expect(page.locator('nav#side-nav')).toBeVisible()
-    await expect(page.getByTestId('cp-mark').first()).toBeAttached()
+    // no change ("no change" is the bar's widest count), then a change
+    for (const query of ['net=open&cp=1', `net=open&cp=1&x=${KNOCKOUT}`]) {
+      await page.evaluate((h) => (location.hash = h), `#${MODEL}?${query}`)
+      await expect(page.getByTestId('net-changes')).toHaveText(query.includes('x=') ? '1 change' : 'no change')
+      await expect(page.getByTestId('cp-mark').first()).toBeAttached()
+      await whole(page, query)
+    }
+  })
+
+  /** Every word of the band's bar label and the change-point legends is whole and in its box; the bar's label box is
+   *  inside the bar. */
+  async function whole(page: Page, what: string) {
     const bad = await page.evaluate(() => {
       const out: string[] = []
       const bar = document.querySelector('[data-testid=net-band] .bar')!.getBoundingClientRect()
+      const label = document.querySelector('[data-testid=net-band] .bar label')!.getBoundingClientRect()
+      if (label.top < bar.top - 0.5 || label.bottom > bar.bottom + 0.5 || label.right > bar.right + 0.5) out.push(`the bar's label (${Math.round(label.height)} px tall) leaves the bar (${Math.round(bar.height)} px)`)
       for (const el of document.querySelectorAll('[data-testid=net-band] .bar label, [data-testid=net-cp-legend], [data-testid=cp-legend] li, [data-testid=curves] .line label')) {
         const box = el.getBoundingClientRect()
         const within = el.closest('.bar') ? bar : box
@@ -1287,7 +1319,32 @@ test.describe('change points', () => {
       }
       return out
     })
-    expect(bad).toEqual([])
+    expect(bad, what).toEqual([])
+  }
+
+  test('they are found once per result: a move of the playhead does not search again', async ({ page, go }) => {
+    // the page's opt-in timing (vendor/pkv/lib/perf/spans.ts) records each search as a span
+    await page.addInitScript(() => ((globalThis as { __PKV_PROFILE__?: boolean }).__PKV_PROFILE__ = true))
+    await go(`${MODEL}?cp=1&net=open&t=0&x=${KNOCKOUT}`)
+    await answered(page)
+    await expect(page.locator('[data-testid=net-cascade] line.tick.changed').first()).toBeAttached()
+    const searches = () => page.evaluate(() => ((globalThis as { __PKV_SPANS__?: { stage: string }[] }).__PKV_SPANS__ ?? []).filter((s) => s.stage === 'changepoints').length)
+    // settled: no search pending
+    let n = -1
+    await expect.poll(async () => {
+      const was = n
+      n = await searches()
+      return n > 0 && n === was
+    }, { intervals: [300] }).toBe(true)
+    for (const at of ['0.5', '1', '5']) {
+      await page.keyboard.press('ArrowRight')
+      await expect.poll(() => link(page)).toContain(`t=${at}`)
+    }
+    await page.waitForTimeout(500)
+    expect(await searches()).toBe(n)
+    // a new result does search again (what the count counts)
+    await page.getByTestId('scale').getByRole('button', { name: 'log2 fold change', exact: true }).click()
+    await expect.poll(searches).toBeGreaterThan(n)
   })
 
   test('the hover names the curve', async ({ page, go }) => {
@@ -1311,9 +1368,11 @@ test.describe('change points', () => {
     await expect(tip).toHaveCount(0)
   })
 
-  test('in the Δ view the marks hide and the tickbox stays', async ({ page, go }) => {
-    await go(`${MODEL}?cp=1&x=${DOSE}&dd=1`)
+  test('in the Δ view the marks hide and the tickbox stays; the band, which draws no Δ, keeps its ticks', async ({ page, go }) => {
+    await go(`${MODEL}?cp=1&net=open&x=${DOSE}&dd=1`)
     await answered(page)
+    await expect(page.locator('[data-testid=net-cascade] line.tick.fitted').first()).toBeAttached()
+    await expect(page.getByTestId('net-cp-legend').first()).toHaveText('as fitted — change point (computed by the atlas, cpdust)')
     const card = page.getByTestId('card').first()
     await expect(card.getByTestId('delta-axis')).toBeVisible()
     await expect(card.locator('path.dose')).toHaveCount(4)
@@ -1323,7 +1382,7 @@ test.describe('change points', () => {
     await expect(page.getByTestId('cp-legend')).toHaveCount(0)
     await expect(page.getByTestId('cp-tick')).toHaveCount(0)
     // Δ off: the marks are back
-    await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&x=${DOSE}`)
+    await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&net=open&x=${DOSE}`)
     await expect(card.getByTestId('delta-axis')).toHaveCount(0)
     await expect(card.locator('[data-testid=cp-mark][data-curve=fitted]').first()).toBeAttached()
     await expect(page.getByTestId('cp-legend').locator('li')).toHaveText(LEGEND)
