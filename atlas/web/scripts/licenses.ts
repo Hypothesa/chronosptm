@@ -201,7 +201,12 @@ export function render(packages: BundledPackage[], web: string, version: string)
   out += section('4. npm packages bundled into the site', part4)
   let part5 = ''
   const atlas = shipped('atlas')
-  part5 += `${sub}\natlas-core (${atlas.join(', ') || 'not shipped in this build'})\n${sub}\nBuilt from crates/atlas-core of this repository, which has no dependencies: the licence of part 1.\n\n`
+  part5 += `${sub}\natlas-core (${atlas.join(', ') || 'not shipped in this build'})\n${sub}\nBuilt from crates/atlas-core of this repository, which has no dependencies: the licence of part 1.\n`
+  part5 += 'Its natural log (src/ln.rs) is adapted from libm 0.2.16 (https://github.com/rust-lang/compiler-builtins, libm/src/math/log.rs,\n'
+  part5 += 'commit dfd2203a4d6110820ad7bb65cafe1bf331a03a3d), itself from musl and FreeBSD msun\'s e_log.c, which carries this notice:\n\n'
+  part5 += '  Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved.\n\n  Developed at SunSoft, a Sun Microsystems, Inc. business.\n'
+  part5 += '  Permission to use, copy, modify, and distribute this software is freely granted, provided that this notice\n  is preserved.\n\n'
+  part5 += `libm's LICENSE.txt (atlas/LICENSES/libm.txt):\n\n${read(join(repoRoot, 'atlas/LICENSES/libm.txt'))}\n\n`
   const ptm = shipped('ptmcurve')
   part5 += `${sub}\nptmcurve's posterior (${ptm.join(', ') || 'not shipped in this build'})\n${sub}\nBuilt from ptmcurve ${tags.ptmcurve ?? 'v0.6.0'}, crate ptmcurve-wasm (scripts/build-ptmcurve-wasm.sh): ptmcurve's licence is in part 2${repos.has('ptmcurve') ? '' : ' (below)'}.\n`
   if (!repos.has('ptmcurve')) part5 += `\n${read(join(repoRoot, 'atlas/LICENSES/ptmcurve.txt'))}\n`

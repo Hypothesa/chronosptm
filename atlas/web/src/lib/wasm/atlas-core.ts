@@ -1,6 +1,6 @@
-// atlas-core's WebAssembly kernels (crates/atlas-core/WASM_ABI.md, ABI version 4): resample, distances, Fréchet with
-// time, top-k, change points, the distance to the measured data (rss_batch) and the force layout of Zen mode
-// (force_layout). A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed after each call. atlasCore() is the page's one instance: the best module this engine validates (relaxed, simd128,
+// atlas-core's WebAssembly kernels (crates/atlas-core/WASM_ABI.md, ABI version 5): resample, distances, Fréchet with
+// time, top-k, change points, the distance to the measured data (rss_batch), the force layout of Zen mode
+// (force_layout) and its entropy production rate σ (sigma_terms, sigma_total). A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed after each call. atlasCore() is the page's one instance: the best module this engine validates (relaxed, simd128,
 // scalar), checked against wasm/manifest.json; relaxed SIMD and then simd128 are each kept only if their results equal
 // the scalar kernels' bit for bit on a self-check (seeded INVENTED rows).
 import { SIMD_PROBE, RELAXED_SIMD_PROBE } from '../platform/caps'
@@ -18,6 +18,8 @@ interface Exports {
   atlas_free_u32(p: number, n: number): void
   atlas_alloc_f64(n: number): number
   atlas_free_f64(p: number, n: number): void
+  atlas_alloc_u8(n: number): number
+  atlas_free_u8(p: number, n: number): void
   atlas_isa(): number
   atlas_set_isa(c: number): number
   atlas_resample(n: number, t: number, v: number, r: number, out: number): number
@@ -27,6 +29,8 @@ interface Exports {
   atlas_cp_detect_batch(ys: number, nSeries: number, n: number, pen: number, floor: number, out: number, counts: number): number
   atlas_rss_batch(measured: number, simulated: number, nSeries: number, nPoints: number, outRss: number, outN: number): number
   atlas_force_layout(n: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, r: number, role: number, group: number, nGroups: number, anchors: number, nLinks: number, links: number, spread: number, alpha: number, iters: number): number
+  atlas_sigma_terms(jf: number, jr: number, n: number, atol: number, outValue: number, outBound: number): number
+  atlas_sigma_total(terms: number, bound: number, nPairs: number, nTimes: number, outTotal: number, outBound: number, outMissing: number): number
 }
 
 const CODES: Record<number, string> = {
@@ -37,14 +41,15 @@ const CODES: Record<number, string> = {
   5: 'the knot times are not finite and strictly increasing',
   6: 'time_scale is not a finite number above 0',
   7: 'the instruction set is unknown or not in this module',
-  8: 'too many candidates, or a change-point batch, rss batch or force layout too large',
+  8: 'too many candidates, or a change-point batch, rss batch, force layout or σ batch too large',
   9: 'a null or misaligned pointer',
   10: 'the penalty is neither MBIC nor BIC',
   11: 'the noise floor is not a finite number of at least 0',
   12: 'an index out of range: a group without an anchor, or a link to a node that is not there',
   13: 'a role that is not 0 (node), 1 (mover) or 2 (hub)',
+  14: 'atol is not a finite number of at least 0',
 }
-const ABI = 4
+const ABI = 5
 export class KernelError extends Error {}
 const check = (rc: number, what: string) => {
   if (rc !== 0) throw new KernelError(`${what}: atlas-core returned ${rc} (${CODES[rc] ?? 'unknown code'})`)
@@ -259,6 +264,65 @@ export class AtlasCore {
       this.x.atlas_free_f64(ps, cells)
       this.x.atlas_free_f64(pr, nSeries)
       this.x.atlas_free_u32(pn, nSeries)
+    }
+  }
+
+  /** the σ term of each element of the fluxes jf (J⁺) and jr (J⁻) with the solver's absolute tolerance atol
+   *  (WASM_ABI.md): (jf − jr) · ln(jf / jr) with both above atol, the lower bound 2 (jf − jr)² / (jf + jr) with one at
+   *  or below it (bound 1), 0 with both, NaN (missing) where a flux is not finite; the same bits on every instruction
+   *  set and natively. */
+  sigmaTerms(jf: Float64Array, jr: Float64Array, atol: number): { value: Float64Array; bound: Uint8Array } {
+    const n = jf.length
+    if (jr.length !== n) throw new Error(`atlas-core: ${n} forward and ${jr.length} reverse fluxes`)
+    const p: number[] = []
+    try {
+      // every allocation before the first view
+      if (n) p.push(this.x.atlas_alloc_f64(n), this.x.atlas_alloc_f64(n), this.x.atlas_alloc_f64(n), this.x.atlas_alloc_u8(n))
+      const [pf = 0, pr = 0, pv = 0, pb = 0] = p
+      const m = this.x.memory.buffer
+      new Float64Array(m, pf, n).set(jf)
+      new Float64Array(m, pr, n).set(jr)
+      check(this.x.atlas_sigma_terms(pf, pr, n, atol, pv, pb), 'atlas_sigma_terms')
+      const b = this.x.memory.buffer
+      return { value: new Float64Array(b, pv, n).slice(), bound: new Uint8Array(b, pb, n).slice() }
+    } finally {
+      p.forEach((q, k) => (k === 3 ? this.x.atlas_free_u8(q, n) : this.x.atlas_free_f64(q, n)))
+    }
+  }
+
+  /** σ of each of nTimes times over nPairs pairs: terms and bound are nPairs × nTimes, pair-major (terms[p · nTimes +
+   *  t], as sigmaTerms gives them for pair-major fluxes). total[t] sums time t's terms in atlas-core's fixed order, the
+   *  missing (NaN) ones left out and counted in missing[t]; bound[t] is 1 when any of its terms is a bound. A time of
+   *  no pair, or of nothing but missing terms, sums to 0 (missing[t] says which). */
+  sigmaTotal(terms: Float64Array, bound: Uint8Array, nPairs: number, nTimes: number): { total: Float64Array; bound: Uint8Array; missing: Uint32Array } {
+    if (!(Number.isSafeInteger(nPairs) && nPairs >= 0 && Number.isSafeInteger(nTimes) && nTimes >= 0)) throw new Error(`atlas-core: ${nPairs} pairs at ${nTimes} times`)
+    const cells = nPairs * nTimes
+    if (terms.length !== cells || bound.length !== cells)
+      throw new Error(`atlas-core: ${terms.length} terms and ${bound.length} flags are not ${nPairs} pairs at ${nTimes} times`)
+    let [pt, pb, po, pob, pm] = [0, 0, 0, 0, 0]
+    try {
+      if (cells) {
+        pt = this.x.atlas_alloc_f64(cells)
+        pb = this.x.atlas_alloc_u8(cells)
+      }
+      if (nTimes) {
+        po = this.x.atlas_alloc_f64(nTimes)
+        pob = this.x.atlas_alloc_u8(nTimes)
+        pm = this.x.atlas_alloc_u32(nTimes)
+      }
+      const m = this.x.memory.buffer
+      new Float64Array(m, pt, cells).set(terms)
+      new Uint8Array(m, pb, cells).set(bound)
+      check(this.x.atlas_sigma_total(pt, pb, nPairs, nTimes, po, pob, pm), 'atlas_sigma_total')
+      const b = this.x.memory.buffer
+      return { total: new Float64Array(b, po, nTimes).slice(), bound: new Uint8Array(b, pob, nTimes).slice(), missing: new Uint32Array(b, pm, nTimes).slice() }
+    } finally {
+      // a pointer of 0 (no buffer) is left alone by the free exports
+      this.x.atlas_free_f64(pt, cells)
+      this.x.atlas_free_u8(pb, cells)
+      this.x.atlas_free_f64(po, nTimes)
+      this.x.atlas_free_u8(pob, nTimes)
+      this.x.atlas_free_u32(pm, nTimes)
     }
   }
 

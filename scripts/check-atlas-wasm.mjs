@@ -17,10 +17,16 @@
 //   node the nodes of the 27 cells around its own in that order, in four accumulators by place mod 4,
 //   (a0 + a1) + (a2 + a3), the cut-off as a mask; springs in link order; pull, damping and positions in node order),
 //   and the grid leaves out no pair inside the cut-off;
-// - the error codes of invalid arguments, and that a refused change-point, rss or force call writes nothing.
+// - the same seeded fluxes (lengths 0 to 10000, six tolerances, at and around atol, below it, near equilibrium,
+//   subnormal, huge, not finite) give bit-identical σ terms and bound flags (atlas_sigma_terms) in all of these, equal
+//   to a JavaScript reading of the rule with fdlibm's log as src/ln.rs ports it; and seeded terms (1 to 100 pairs, 0
+//   to 1000 times, NaN, infinities, both signs) bit-identical totals, flags and missing counts (atlas_sigma_total),
+//   equal to a JavaScript reading of the canonical order;
+// - the error codes of invalid arguments, and that a refused change-point, rss, force or σ call writes nothing.
 //
-// --bench also times the distance and Frechet kernels, and the force layout of INVENTED Zen graphs of 1500 and 200
-// nodes (livegraph's 220 iterations), in every module and forced scalar.
+// --bench also times the distance and Frechet kernels, the force layout of INVENTED Zen graphs of 1500 and 200
+// nodes (livegraph's 220 iterations), and the σ terms and totals of INVENTED fluxes, in every module and forced
+// scalar.
 //
 // usage: node scripts/check-atlas-wasm.mjs DIR [--bench]
 // Exit status 1 on any difference.
@@ -36,6 +42,7 @@ const EXPORTS = [
   "memory", "atlas_abi_version", "atlas_alloc_f32", "atlas_free_f32", "atlas_alloc_u32", "atlas_free_u32",
   "atlas_isa", "atlas_set_isa", "atlas_resample", "atlas_distances", "atlas_frechet", "atlas_top_k",
   "atlas_alloc_f64", "atlas_free_f64", "atlas_cp_detect_batch", "atlas_rss_batch", "atlas_force_layout",
+  "atlas_alloc_u8", "atlas_free_u8", "atlas_sigma_terms", "atlas_sigma_total",
 ];
 
 let failures = 0;
@@ -84,7 +91,7 @@ for (const [name, code] of Object.entries(VARIANTS)) {
   const names = WebAssembly.Module.exports(mod).map((e) => e.name).sort();
   if (JSON.stringify(names) !== JSON.stringify([...EXPORTS].sort())) fail(`${name}: exports ${names}`);
   const x = new WebAssembly.Instance(mod, {}).exports;
-  if (x.atlas_abi_version() !== 4) fail(`${name}: abi ${x.atlas_abi_version()}`);
+  if (x.atlas_abi_version() !== 5) fail(`${name}: abi ${x.atlas_abi_version()}`);
   if (x.atlas_isa() !== code) fail(`${name}: atlas_isa() = ${x.atlas_isa()}, expected ${code}`);
   for (const other of [1, 2, 3, 4, 5, 99]) {
     const has = other === code || (other === 3 && code === 4);
@@ -704,6 +711,211 @@ const forceErrs = same("force error codes", runs((x) => {
 }));
 if (JSON.stringify(forceErrs) !== JSON.stringify([13, 12, 12, 8, 9, 0])) fail(`force error codes ${forceErrs}`);
 
+// ---------------------------------------------------------------- entropy production rate σ (Zen mode's Flow view)
+// fdlibm's log as src/ln.rs ports it (libm 0.2.16's log), read again in JavaScript doubles: the words of x through a
+// DataView, the polynomial and the final sum in the order written; every NaN as NaN
+const LN2_HI = 6.93147180369123816490e-01, LN2_LO = 1.90821492927058770002e-10;
+const LG = [6.666666666666735130e-01, 3.999999999940941908e-01, 2.857142874366239149e-01, 2.222219843214978396e-01,
+  1.818357216161805012e-01, 1.531383769920937332e-01, 1.479819860511658591e-01];
+const lnView = new DataView(new ArrayBuffer(8));
+function lnReference(x) {
+  lnView.setFloat64(0, x);
+  let hx = lnView.getUint32(0), k = 0;
+  const lo = () => lnView.getUint32(4);
+  if (hx < 0x00100000 || hx >>> 31 !== 0) {
+    if ((hx & 0x7fffffff) === 0 && lo() === 0) return -Infinity;
+    if (hx >>> 31 !== 0) return NaN;
+    k -= 54;
+    x *= 18014398509481984; // 2^54
+    lnView.setFloat64(0, x);
+    hx = lnView.getUint32(0);
+  } else if (hx >= 0x7ff00000) return x;
+  else if (hx === 0x3ff00000 && lo() === 0) return 0;
+  hx = (hx + (0x3ff00000 - 0x3fe6a09e)) >>> 0;
+  k += (hx >>> 20) - 0x3ff;
+  lnView.setUint32(0, ((hx & 0x000fffff) + 0x3fe6a09e) >>> 0);
+  const m = lnView.getFloat64(0);
+  const fr = m - 1, hfsq = 0.5 * fr * fr, s = fr / (2 + fr), z = s * s, w = z * z;
+  const t1 = w * (LG[1] + w * (LG[3] + w * LG[5]));
+  const t2 = z * (LG[0] + w * (LG[2] + w * (LG[4] + w * LG[6])));
+  const r = t2 + t1;
+  return s * (hfsq + r) + k * LN2_LO - hfsq + fr + k * LN2_HI;
+}
+// ln((1 + s) / (1 - s)) = 2s + s R(s^2), the same R
+function lnRatioReference(s) {
+  const z = s * s, w = z * z;
+  const t1 = w * (LG[1] + w * (LG[3] + w * LG[5]));
+  const t2 = z * (LG[0] + w * (LG[2] + w * (LG[4] + w * LG[6])));
+  return 2 * s + s * (t2 + t1);
+}
+// the rule of one term (src/sigma.rs): the value and the bound flag
+function sigmaTermReference(jf, jr, atol) {
+  if (!Number.isFinite(jf) || !Number.isFinite(jr)) return [NaN, 0];
+  const d = jf - jr, sum = jf + jr, u = d / sum;
+  if (jf > atol && jr > atol) {
+    return [d * (Math.abs(u) < 0.125 && sum < Infinity ? lnRatioReference(u) : lnReference(jf / jr)), 0];
+  }
+  if (jf > atol || jr > atol) return [d * (2 * u), 1];
+  return [0, 0];
+}
+const hex64 = (v) => new BigUint64Array(new Float64Array([Number.isNaN(v) ? NaN : v]).buffer)[0].toString(16);
+const fromBits64 = (b) => new Float64Array(new BigUint64Array([BigInt.asUintN(64, b)]).buffer)[0];
+const toBits64 = (v) => new BigUint64Array(new Float64Array([v]).buffer)[0];
+
+function sigmaTerms(x, jf, jr, atol) {
+  const n = jf.length;
+  const [pf, pr, pv, pb] = [x.atlas_alloc_f64(n), x.atlas_alloc_f64(n), x.atlas_alloc_f64(n), x.atlas_alloc_u8(n)];
+  new Float64Array(x.memory.buffer, pf, n).set(jf);
+  new Float64Array(x.memory.buffer, pr, n).set(jr);
+  new Float64Array(x.memory.buffer, pv, n).fill(UNTOUCHED_F64);
+  new Uint8Array(x.memory.buffer, pb, n).fill(0xa5);
+  const rc = x.atlas_sigma_terms(pf, pr, n, atol, pv, pb);
+  const values = Array.from(new BigUint64Array(x.memory.buffer, pv, n), (b) => b.toString(16));
+  const flags = Array.from(new Uint8Array(x.memory.buffer, pb, n));
+  x.atlas_free_f64(pf, n);
+  x.atlas_free_f64(pr, n);
+  x.atlas_free_f64(pv, n);
+  x.atlas_free_u8(pb, n);
+  return { rc, values, flags };
+}
+function sigmaTotal(x, terms, flags, nPairs, nTimes) {
+  const cells = nPairs * nTimes;
+  const [pt, pb] = [x.atlas_alloc_f64(cells), x.atlas_alloc_u8(cells)];
+  const [po, pob, pm] = [x.atlas_alloc_f64(nTimes), x.atlas_alloc_u8(nTimes), putU32(x, new Array(nTimes).fill(UNTOUCHED))];
+  new Float64Array(x.memory.buffer, pt, cells).set(terms);
+  new Uint8Array(x.memory.buffer, pb, cells).set(flags);
+  new Float64Array(x.memory.buffer, po, nTimes).fill(UNTOUCHED_F64);
+  new Uint8Array(x.memory.buffer, pob, nTimes).fill(0xa5);
+  const rc = x.atlas_sigma_total(pt, pb, nPairs, nTimes, po, pob, pm);
+  const totals = Array.from(new BigUint64Array(x.memory.buffer, po, nTimes), (b) => b.toString(16));
+  const any = Array.from(new Uint8Array(x.memory.buffer, pob, nTimes));
+  const missing = bits(x, pm, nTimes);
+  x.atlas_free_f64(pt, cells);
+  x.atlas_free_u8(pb, cells);
+  x.atlas_free_f64(po, nTimes);
+  x.atlas_free_u8(pob, nTimes);
+  x.atlas_free_u32(pm, nTimes);
+  return { rc, totals, any, missing };
+}
+// the canonical order of one time (pair-major terms): pairs p < 4 floor(P / 4) into a[p mod 4], (a0 + a1) + (a2 + a3),
+// then the rest in order; a NaN term left out and counted; the flag when any flag is set
+function sigmaTotalReference(terms, flags, nPairs, nTimes, t) {
+  const full = nPairs - (nPairs % 4);
+  const a = [0, 0, 0, 0];
+  let missing = 0, any = 0;
+  for (let p = 0; p < nPairs; p++) {
+    const v = terms[p * nTimes + t];
+    if (flags[p * nTimes + t] !== 0) any = 1;
+    if (Number.isNaN(v)) missing++;
+    else if (p < full) a[p % 4] = a[p % 4] + v;
+  }
+  let sum = a[0] + a[1] + (a[2] + a[3]);
+  for (let p = full; p < nPairs; p++) {
+    const v = terms[p * nTimes + t];
+    if (!Number.isNaN(v)) sum = sum + v;
+  }
+  return { total: hex64(sum), any, missing };
+}
+
+const sigmaRng = new Rng(0x51_9a_f1_0e);
+const unit53 = (rng) => Number(rng.next() >> 11n) / 2 ** 53;
+const logUniform = (rng, lo, hi) => Math.exp(Math.log(lo) + (Math.log(hi) - Math.log(lo)) * unit53(rng));
+// an INVENTED flux for a solver tolerance atol: at it, a hair above or below, under it (zeros, negatives), huge or
+// subnormal, not finite, small integers, rates of several scales
+function sigmaFlux(rng, atol) {
+  switch (rng.below(16)) {
+    case 0: return atol;
+    case 1: return atol > 0 ? fromBits64(toBits64(atol) + 1n) : 5e-324;
+    case 2: return atol > 0 ? fromBits64(toBits64(atol) - 1n) : -0;
+    case 3: return atol * unit53(rng);
+    case 4: return rng.pick([0, -0, -atol, -1e-15, -3]);
+    case 5: return rng.pick([1e200, 1e300, 1.7976931348623157e308, 5e-324, 1e-310, 2.2e-308]);
+    case 6: return rng.pick([NaN, Infinity, -Infinity]);
+    case 7: return Math.round(unit53(rng) * 8);
+    case 8: return logUniform(rng, 1e-12, 1e6);
+    default: return logUniform(rng, 1e-4, 1e2);
+  }
+}
+const SIGMA_ATOLS = [1e-8, 1e-12, 0, 1e-300, 5e-324, 0.5];
+const sigmaLengths = [...Array.from({ length: 41 }, (_, i) => i), 63, 64, 65, 1000, 10000];
+const sigmaKinds = { exact: 0, near: 0, bound: 0, zero: 0, missing: 0 };
+for (const n of sigmaLengths) {
+  for (const atol of SIGMA_ATOLS) {
+    const jf = [], jr = [];
+    for (let i = 0; i < n; i++) {
+      const a = sigmaFlux(sigmaRng, atol);
+      // a third near equilibrium: within a few percent or a few ulps, or equal
+      const w = sigmaRng.below(6);
+      const b = w === 0 ? a * (1 + (unit53(sigmaRng) - 0.5) * 0.1)
+        : w === 1 && Number.isFinite(a) && a > 0 ? fromBits64(toBits64(a) + BigInt(sigmaRng.below(5)))
+        : w === 2 ? a : sigmaFlux(sigmaRng, atol);
+      if (sigmaRng.below(2) === 0) [jf[i], jr[i]] = [a, b];
+      else [jf[i], jr[i]] = [b, a];
+    }
+    const got = same(`sigma terms ${n} at atol ${atol}`, runs((x) => sigmaTerms(x, jf, jr, atol)));
+    if (got.rc !== 0) fail(`sigma terms ${n} at atol ${atol}: rc ${got.rc}`);
+    for (let i = 0; i < n; i++) {
+      const [v, b] = sigmaTermReference(jf[i], jr[i], atol);
+      if (got.values[i] !== hex64(v) || got.flags[i] !== b) {
+        fail(`sigma term (${jf[i]}, ${jr[i]}) at atol ${atol}: ${got.values[i]} ${got.flags[i]}, the rule gives ${hex64(v)} ${b}`);
+      }
+      const both = jf[i] > atol && jr[i] > atol;
+      if (Number.isNaN(v)) sigmaKinds.missing++;
+      else if (b === 1) sigmaKinds.bound++;
+      else if (!both) sigmaKinds.zero++;
+      else if (Math.abs((jf[i] - jr[i]) / (jf[i] + jr[i])) < 0.125) sigmaKinds.near++;
+      else sigmaKinds.exact++;
+    }
+  }
+}
+// a comparison that says something: many terms of each kind
+if (!Object.values(sigmaKinds).every((c) => c > 3000)) fail(`sigma terms: ${JSON.stringify(sigmaKinds)}`);
+
+// the totals: terms of many scales and both signs (the order shows in the bits), NaN and infinities among them
+let sigmaLeftOut = 0;
+const sigmaShapes = [];
+for (let p = 0; p <= 13; p++) for (const t of [0, 1, 2, 3, 4, 5, 7, 8, 9, 37]) sigmaShapes.push([p, t]);
+sigmaShapes.push([100, 241], [7, 250], [64, 65], [1, 1000]);
+for (const [nPairs, nTimes] of sigmaShapes) {
+  const cells = nPairs * nTimes;
+  const terms = Array.from({ length: cells }, () => {
+    const w = sigmaRng.below(12);
+    if (w === 0) return NaN;
+    if (w === 1) return sigmaRng.pick([Infinity, -Infinity, 0, -0, 1e300, -1e300]);
+    if (w === 2) return (unit53(sigmaRng) - 0.5) * 1e17;
+    return logUniform(sigmaRng, 1e-12, 1e4) * (sigmaRng.below(5) === 0 ? -1 : 1);
+  });
+  const flags = Array.from({ length: cells }, () => sigmaRng.pick([0, 0, 0, 1, 255]));
+  const got = same(`sigma totals ${nPairs} x ${nTimes}`, runs((x) => sigmaTotal(x, terms, flags, nPairs, nTimes)));
+  if (got.rc !== 0) fail(`sigma totals ${nPairs} x ${nTimes}: rc ${got.rc}`);
+  for (let t = 0; t < nTimes; t++) {
+    const want = sigmaTotalReference(terms, flags, nPairs, nTimes, t);
+    if (got.totals[t] !== want.total || got.any[t] !== want.any || got.missing[t] !== want.missing) {
+      fail(`sigma totals ${nPairs} x ${nTimes}, time ${t}: ${got.totals[t]} ${got.any[t]} ${got.missing[t]}, the canonical order gives ${want.total} ${want.any} ${want.missing}`);
+    }
+    sigmaLeftOut += want.missing;
+  }
+}
+if (sigmaLeftOut < 1000) fail(`sigma totals: ${sigmaLeftOut} terms left out`);
+
+const sigmaErrs = same("sigma error codes", runs((x) => {
+  const codes = [];
+  // an atol that is not a finite number of at least 0
+  for (const atol of [NaN, -1, Infinity]) codes.push(sigmaTerms(x, [1, 2], [2, 1], atol).rc);
+  // 2^29 float64 do not fit in a buffer; null pointers for pairs that are not empty
+  codes.push(x.atlas_sigma_terms(0, 0, 2 ** 29, 1e-8, 0, 0), x.atlas_sigma_terms(0, 0, 3, 1e-8, 0, 0));
+  // 2^16 pairs at 2^16 times do not fit the address space; null pointers
+  codes.push(x.atlas_sigma_total(0, 0, 65536, 65536, 0, 0, 0), x.atlas_sigma_total(0, 0, 1, 6, 0, 0, 0));
+  // a refused call writes nothing
+  const refused = sigmaTerms(x, [1, 2], [2, 1], NaN);
+  // no pair: every time +0.0, nothing left out, no bound
+  const empty = sigmaTotal(x, [], [], 0, 3);
+  return [...codes, ...refused.values, ...refused.flags, empty.rc, ...empty.totals, ...empty.any, ...empty.missing];
+}));
+const untouched = hex64(UNTOUCHED_F64);
+if (JSON.stringify(sigmaErrs) !== JSON.stringify([14, 14, 14, 8, 9, 8, 9, untouched, untouched, 0xa5, 0xa5, 0, "0",
+  "0", "0", 0, 0, 0, 0, 0, 0])) fail(`sigma error codes ${sigmaErrs}`);
+
 // ---------------------------------------------------------------- optional timing
 if (bench) {
   const r = 64, s = 32, n = 20000;
@@ -789,6 +1001,61 @@ if (bench) {
     }
     const ratio = (a, b) => Math.round((times[b] / times[a]) * 100) / 100;
     console.log(JSON.stringify({ kernel: "force_layout", nodes: zn, iterations: iters,
+      simd128_vs_scalar_module: ratio("simd128/3", "scalar/0"), simd128_vs_forced_scalar: ratio("simd128/3", "simd128/0"),
+      relaxed_vs_scalar_module: ratio("relaxed/4", "scalar/0") }));
+  }
+
+  // σ of INVENTED fluxes: 64 pairs at 1000 times (rates of 1e-4 to 1e2, a tenth of a side at or below atol; the
+  // reverse within 25 % of the forward, near equilibrium, or anywhere from a thousandth to a thousand times it), the
+  // terms of every pair and the totals of every time; the buffers stay in the module's memory, as on a page that
+  // holds a simulation; repeated for at least half a second
+  for (const spread of ["near", "far"]) {
+    const [np, nt, atol] = [64, 1000, 1e-8];
+    const cells = np * nt;
+    const srng = new Rng(13);
+    const jf = Array.from({ length: cells }, () => (srng.below(10) === 0 ? 0 : logUniform(srng, 1e-4, 1e2)));
+    const jr = jf.map((v) => (srng.below(10) === 0 ? 0
+      : v * (spread === "near" ? 1 + (unit53(srng) - 0.5) * 0.5 : logUniform(srng, 1e-3, 1e3))));
+    const times = {};
+    let sref = null;
+    for (const [name, { x, code }] of Object.entries(modules)) {
+      const [pf, pr, pv, pb] = [x.atlas_alloc_f64(cells), x.atlas_alloc_f64(cells), x.atlas_alloc_f64(cells), x.atlas_alloc_u8(cells)];
+      const [po, pob, pm] = [x.atlas_alloc_f64(nt), x.atlas_alloc_u8(nt), x.atlas_alloc_u32(nt)];
+      new Float64Array(x.memory.buffer, pf, cells).set(jf);
+      new Float64Array(x.memory.buffer, pr, cells).set(jr);
+      for (const isa of code === 0 ? [0] : [code, 0]) {
+        x.atlas_set_isa(isa);
+        const once = () => {
+          const a = x.atlas_sigma_terms(pf, pr, cells, atol, pv, pb);
+          const b = x.atlas_sigma_total(pv, pb, np, nt, po, pob, pm);
+          if (a !== 0 || b !== 0) fail(`bench sigma ${name}: rc ${a} ${b}`);
+        };
+        for (let i = 0; i < 20; i++) once(); // warm up
+        let reps = 0;
+        const t0 = performance.now();
+        do {
+          once();
+          reps++;
+        } while (performance.now() - t0 < 500);
+        const sec = (performance.now() - t0) / 1000 / reps;
+        x.atlas_set_isa(code);
+        const out = Array.from(new BigUint64Array(x.memory.buffer, po, nt), (b) => b.toString(16)).join();
+        if (sref === null) sref = out;
+        else if (out !== sref) fail(`bench sigma ${name} (isa ${isa}): not the bits of the scalar module`);
+        times[`${name}/${isa}`] = sec;
+        console.log(JSON.stringify({ module: name, isa, kernel: "sigma_terms+sigma_total", fluxes: spread, pairs: np,
+          times: nt, repeats: reps, seconds_per_call: sec, terms_per_s: Math.round(cells / sec), node: process.version }));
+      }
+      x.atlas_free_f64(pf, cells);
+      x.atlas_free_f64(pr, cells);
+      x.atlas_free_f64(pv, cells);
+      x.atlas_free_u8(pb, cells);
+      x.atlas_free_f64(po, nt);
+      x.atlas_free_u8(pob, nt);
+      x.atlas_free_u32(pm, nt);
+    }
+    const ratio = (a, b) => Math.round((times[b] / times[a]) * 100) / 100;
+    console.log(JSON.stringify({ kernel: "sigma_terms+sigma_total", fluxes: spread, pairs: np, times: nt,
       simd128_vs_scalar_module: ratio("simd128/3", "scalar/0"), simd128_vs_forced_scalar: ratio("simd128/3", "simd128/0"),
       relaxed_vs_scalar_module: ratio("relaxed/4", "scalar/0") }));
   }

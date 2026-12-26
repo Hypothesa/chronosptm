@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 
 from atlas.build.common import HOME, GatherError, files_of, sha256_file, write_json
-from atlas.build.engine import ENGINE
+from atlas.build.engine import ENGINE, SIGMA_LABEL
 
 WARN_BYTES = 500 * 1024 * 1024
 MAX_BYTES = 900 * 1024 * 1024
@@ -28,7 +28,10 @@ ENGINE_KIND = {"lifted.xml": "model (fitted SBML with the atlas's experiment par
                "model.wasm": f"model (compiled by the atlas, {ENGINE})",
                "model.json": f"model (compiled by the atlas, {ENGINE})",
                "parity.json": "computed by the atlas (parity of the engine)",
-               "changepoints.json": "computed by the atlas (change points, cpdust)"}
+               "changepoints.json": "computed by the atlas (change points, cpdust)",
+               "fitted-fluxes.f64": f"simulated by the atlas ({ENGINE})",
+               "fluxes.json": f"simulated by the atlas ({ENGINE})",
+               "sigma.json": SIGMA_LABEL}
 
 
 def kind_of(path: str) -> str:

@@ -39,7 +39,7 @@ const KNOBS: Knobs = {
     { sbml_id: 'Ptotal_P1', kind: 'protein', entity_id: 'P1' },
     { sbml_id: 'Ptotal_T1', kind: 'protein', entity_id: null },
   ],
-  omitted: [], t_end: 30, measured_times: [0, 10, 30], time_unit: 'min',
+  omitted: [], reaction_pairs: [], unpaired: [], t_end: 30, measured_times: [0, 10, 30], time_unit: 'min',
   solver: { atol: 1e-8, rtol: 1e-8, max_steps: null, from: {} },
 }
 const TOL = { atol: 1e-8, rtol: 1e-8, factor: 100 }

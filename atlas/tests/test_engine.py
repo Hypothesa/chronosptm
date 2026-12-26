@@ -6,6 +6,7 @@ import io
 import json
 import math
 import shutil
+import struct
 import subprocess
 import zipfile
 from pathlib import Path
@@ -19,7 +20,15 @@ from atlas.build import engine as E
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = "by_reference.pkt/"
-FILES = ("lifted.xml", "model.wasm", "model.json", "knobs.json", "parity.json")
+FILES = ("lifted.xml", "model.wasm", "model.json", "knobs.json", "parity.json", "fitted-fluxes.f64", "fluxes.json")
+#: the fixture's 21 reactions, in the order of its listOfReactions
+REACTIONS = [f"rx_{kind}_{g}" for g in ("P10001",) for kind in ("transcription", "mrna_decay", "translation",
+                                                                  "protein_decay")] + [
+    f"rx_{kind}_P10001_{s}" for s in ("S_5", "T_9") for kind in ("phosphorylation", "dephosphorylation",
+                                                                  "phospho_decay")] + [
+    f"rx_{kind}_P10002" for kind in ("transcription", "mrna_decay", "translation", "protein_decay")] + [
+    f"rx_{kind}_P10002_Y_3" for kind in ("phosphorylation", "dephosphorylation", "phospho_decay")] + [
+    f"rx_{kind}_T10001" for kind in ("transcription", "mrna_decay", "translation", "protein_decay")]
 
 
 def member(name: str, bundle: Path = invented.PKT_BUNDLE) -> bytes:
@@ -179,6 +188,107 @@ def test_knobs_json(built):
     assert knobs["t_end"] == 240.0 and knobs["measured_times"] == [0.0, 0.5, 1.0, 5.0, 15.0, 30.0, 60.0, 120.0, 240.0]
     assert (knobs["solver"]["atol"], knobs["solver"]["rtol"]) == (1e-8, 1e-8)
     assert knobs["omitted"] == []
+    # every reaction is one-way: transcription and mRNA decay, translation and protein decay, phosphorylation and
+    # dephosphorylation are each other's reverse; the decay of a phosphorylated form has none
+    pair = lambda node, forward, reverse: {"node": node, "forward": forward, "reverse": reverse}
+    expected = []
+    for g, sites in (("P10001", ("S_5", "T_9")), ("P10002", ("Y_3",)), ("T10001", ())):
+        expected += [pair(f"R_{g}", f"rx_transcription_{g}", f"rx_mrna_decay_{g}"),
+                     pair(f"P_{g}", f"rx_translation_{g}", f"rx_protein_decay_{g}")]
+        expected += [pair(f"X_{g}_{s}", f"rx_phosphorylation_{g}_{s}", f"rx_dephosphorylation_{g}_{s}") for s in sites]
+    order = {r: i for i, r in enumerate(REACTIONS)}
+    assert knobs["reaction_pairs"] == sorted(expected, key=lambda p: order[p["forward"]])
+    assert knobs["unpaired"] == ["rx_phospho_decay_P10001_S_5", "rx_phospho_decay_P10001_T_9",
+                                 "rx_phospho_decay_P10002_Y_3"]
+
+
+def test_fitted_fluxes_come_from_the_parity_simulation(built):
+    fluxes = read(built, "fluxes.json")
+    assert fluxes["format"] == "chronosptm-atlas-fluxes/1"
+    assert fluxes["kind"] == "simulated by the atlas (sbmlsim-core 0.106.0)"
+    assert fluxes["file"] == "fitted-fluxes.f64" and fluxes["dtype"] == "float64, little-endian"
+    assert fluxes["columns"] == ["time", *REACTIONS]
+    assert fluxes["units"] == ["min", *["1/min"] * len(REACTIONS)]       # model.json's
+    assert (fluxes["atol"], fluxes["rtol"]) == (1e-8, 1e-8)               # the parity simulation's
+    raw = (built / "fitted-fluxes.f64").read_bytes()
+    width = len(fluxes["columns"])
+    assert len(raw) == 8 * width * fluxes["rows"]
+    values = struct.unpack(f"<{len(raw) // 8}d", raw)
+    rows = [values[i * width:(i + 1) * width] for i in range(fluxes["rows"])]
+    # the times of the parity simulation: every stored time of the fit (and its fold-change baselines)
+    assert [r[0] for r in rows] == stored_times() and fluxes["rows"] == 9
+    # the parity simulation itself, again: the same request reports the same rates, bit for bit
+    p = read(built, "parity.json")
+    species = sorted(s["sbml_id"] for s in p["series"])
+    sim = E.simulate(built / "lifted.xml", built.parent / "again", E.request(stored_times(), read(built, "knobs.json")[
+        "solver"], selections=[*species, *REACTIONS]))
+    assert sim["columns"] == ["time", *species, *REACTIONS]
+    again = [[row[0], *row[1 + len(species):]] for row in sim["rows"]]
+    assert [list(r) for r in rows] == again
+    # rates of one-way reactions: finite and not below 0
+    assert all(math.isfinite(v) and v >= 0 for r in rows for v in r[1:])
+    # the stored trajectories still reproduce with the reactions selected too
+    assert p["reproduces"] is True and p["n_compared"] == 69
+
+
+#: an INVENTED model: synthesis and decay of A (the decay listed first), A converted to B and back, a second decay of
+#: B, 2 C dimerising to D and back, E made with A as a modifier and lost, F lost twice over (two candidates for one
+#: synthesis), G whose stoichiometry is not stated, and H made and lost at a stoichiometry the other does not mirror
+PAIRING_SBML = """<?xml version="1.0" encoding="UTF-8"?>
+<sbml xmlns="http://www.sbml.org/sbml/level3/version2/core" level="3" version="2">
+  <model id="invented_pairs">
+    <listOfCompartments><compartment id="c" size="1" constant="true"/></listOfCompartments>
+    <listOfSpecies>""" + "".join(
+    f'<species id="{x}" compartment="c" initialAmount="1" hasOnlySubstanceUnits="false" boundaryCondition="false" '
+    f'constant="false"/>' for x in "ABCDEFGH") + """</listOfSpecies>
+    <listOfReactions>
+      {}
+    </listOfReactions>
+  </model>
+</sbml>"""
+
+
+def reaction(rid: str, reactants: dict, products: dict, modifiers: tuple = ()) -> str:
+    """an SBML reaction; a stoichiometry of None is left out"""
+    def refs(side: dict) -> str:
+        return "".join(f'<speciesReference species="{x}"' + ("" if n is None else f' stoichiometry="{n}"')
+                       + ' constant="true"/>' for x, n in side.items())
+    mods = "".join(f'<modifierSpeciesReference species="{m}"/>' for m in modifiers)
+    return (f'<reaction id="{rid}" reversible="false">'
+            + (f"<listOfReactants>{refs(reactants)}</listOfReactants>" if reactants else "")
+            + (f"<listOfProducts>{refs(products)}</listOfProducts>" if products else "")
+            + (f"<listOfModifiers>{mods}</listOfModifiers>" if modifiers else "") + "</reaction>")
+
+
+def test_opposite_reactions_pair_on_an_invented_model():
+    rx = [reaction("lose_A", {"A": 1}, {}), reaction("make_A", {}, {"A": 1}),
+          reaction("a_to_b", {"A": 1}, {"B": 1}), reaction("lose_B", {"B": 1}, {}),
+          reaction("b_to_a", {"B": 1}, {"A": 1}),
+          reaction("dimerise", {"C": 2}, {"D": 1}), reaction("split", {"D": 1}, {"C": 2}),
+          reaction("make_E", {}, {"E": 1}, modifiers=("A",)), reaction("lose_E", {"E": 1}, {}),
+          reaction("make_F", {}, {"F": 1}), reaction("lose_F", {"F": 1}, {}), reaction("lose_F_too", {"F": 1}, {}),
+          reaction("make_G", {}, {"G": None}), reaction("lose_G", {"G": 1}, {}),
+          reaction("make_H", {}, {"H": 2}), reaction("lose_H", {"H": 1}, {})]
+    lifted = E.describe(PAIRING_SBML.format("".join(rx)))
+    assert [r["id"] for r in lifted.reactions] == ["lose_A", "make_A", "a_to_b", "lose_B", "b_to_a", "dimerise", "split",
+                                                   "make_E", "lose_E", "make_F", "lose_F", "lose_F_too", "make_G",
+                                                   "lose_G", "make_H", "lose_H"]
+    assert lifted.reactions[5]["net"] == {"C": -2.0, "D": 1.0} and lifted.reactions[12]["net"] is None
+    pairs, unpaired = E.pairs(lifted.reactions)
+    assert pairs == [
+        # the one that produces is the forward one, though the decay is listed first
+        {"node": "A", "forward": "make_A", "reverse": "lose_A"},
+        # both produce: the earlier is forward; the decay of B between them pairs with nothing
+        {"node": "B", "forward": "a_to_b", "reverse": "b_to_a"},
+        {"node": "D", "forward": "dimerise", "reverse": "split"},
+        # a modifier is not in the net stoichiometry
+        {"node": "E", "forward": "make_E", "reverse": "lose_E"},
+        # the first later reaction that is the negative
+        {"node": "F", "forward": "make_F", "reverse": "lose_F"}]
+    # no stoichiometry stated (make_G), a stoichiometry not mirrored (make_H: 2, lose_H: 1), and the leftovers
+    assert unpaired == ["lose_B", "lose_F_too", "make_G", "lose_G", "make_H", "lose_H"]
+    # knobs.json of the fixture lists them, from its lifted model (test_knobs_json)
+    assert E.pairs([]) == ([], [])
 
 
 def variant(tmp: Path, changes: dict[str, bytes | None], name: str = "variant") -> Path:

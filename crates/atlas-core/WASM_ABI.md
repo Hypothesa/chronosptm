@@ -1,4 +1,4 @@
-# atlas-core WebAssembly ABI (version 4)
+# atlas-core WebAssembly ABI (version 5)
 
 `scripts/build-atlas-wasm.sh [OUT_DIR]` (default `target/atlas-wasm/dist`) builds three modules from `crates/atlas-core`
 (`src/wasm_abi.rs`):
@@ -9,8 +9,8 @@
 | `atlas-core-simd128.wasm` | `-C target-feature=+simd128` | 3 |
 | `atlas-core-relaxed.wasm` | `-C target-feature=+simd128,+relaxed-simd` | 4 |
 
-All three give the same bits for the same inputs, the same change points, the same residual sums of squares and the
-same force layouts (`scripts/check-atlas-wasm.mjs` checks all of them), so a page may load the first one that
+All three give the same bits for the same inputs, the same change points, the same residual sums of squares, the
+same force layouts and the same σ terms and totals (`scripts/check-atlas-wasm.mjs` checks all of them), so a page may load the first one that
 `WebAssembly.validate` accepts, in the order relaxed, simd128, scalar, and show the same numbers on every engine. A module has **no imports**: instantiate it with `new WebAssembly.Instance(module, {})`. It exports its
 `memory` and the functions below; there is no generated JavaScript glue.
 
@@ -18,14 +18,16 @@ same force layouts (`scripts/check-atlas-wasm.mjs` checks all of them), so a pag
 
 - Pointers and lengths are `usize`, a wasm `i32` (pass JavaScript numbers). Lengths count elements, not bytes.
 - Every buffer is allocated by the module: `atlas_alloc_f32(n)` / `atlas_alloc_u32(n)` return a pointer to `n`
-  zeroed 4-byte elements, `atlas_alloc_f64(n)` to `n` zeroed 8-byte elements, freed with `atlas_free_f32(p, n)` /
-  `atlas_free_u32(p, n)` / `atlas_free_f64(p, n)` and the same `n`. Fill and read them through
-  `new Float32Array(memory.buffer, p, n)` (or `Float64Array`, `Uint32Array`, `Int32Array`). An allocation can grow the
+  zeroed 4-byte elements, `atlas_alloc_f64(n)` to `n` zeroed 8-byte elements, `atlas_alloc_u8(n)` to `n` zeroed
+  bytes, freed with `atlas_free_f32(p, n)` / `atlas_free_u32(p, n)` / `atlas_free_f64(p, n)` / `atlas_free_u8(p, n)`
+  and the same `n`. Fill and read them through `new Float32Array(memory.buffer, p, n)` (or `Float64Array`,
+  `Uint32Array`, `Int32Array`, `Uint8Array`). An allocation can grow the
   memory, which detaches earlier views: make views after the last allocation.
 - A length of 0 needs no buffer (any pointer, 0 included). A null or misaligned pointer for a non-empty buffer
   returns code 9.
 - For the similarity kernels times are minutes, float32. A NaN noise means unknown. Every NaN an output holds is
-  `0x7fc00000`; in a float64 output (`atlas_rss_batch`, `atlas_force_layout`), `0x7ff8000000000000`.
+  `0x7fc00000`; in a float64 output (`atlas_rss_batch`, `atlas_force_layout`, `atlas_sigma_terms`,
+  `atlas_sigma_total`), `0x7ff8000000000000`.
 - The kernels and their exact arithmetic are `atlas/FORMAT.md`, "The kernels (atlas-core), exactly", and the
   module documentation of `src/lib.rs` (the definition of min, max and clamp).
 
@@ -41,26 +43,31 @@ same force layouts (`scripts/check-atlas-wasm.mjs` checks all of them), so a pag
 | 5 | the knot times are not finite and strictly increasing |
 | 6 | `time_scale` is not a finite number above 0 |
 | 7 | the instruction set is unknown or not in this module |
-| 8 | too large: more than `u32` candidate rows or `i32::MAX` row values; for change points, a series of more than `i32::MAX` points, a batch whose buffers would not fit in the address space, or more changes than an `i32` counts; for `atlas_rss_batch` and `atlas_force_layout`, buffers that would not fit in the address space |
+| 8 | too large: more than `u32` candidate rows or `i32::MAX` row values; for change points, a series of more than `i32::MAX` points, a batch whose buffers would not fit in the address space, or more changes than an `i32` counts; for `atlas_rss_batch`, `atlas_force_layout`, `atlas_sigma_terms` and `atlas_sigma_total`, buffers that would not fit in the address space |
 | 9 | a null or misaligned pointer for a non-empty buffer |
 | 10 | unknown penalty (`pen` is neither 0 nor 1) |
 | 11 | `floor` is not a finite number of at least 0 |
 | 12 | an index out of range: a node's group without an anchor, or a link to a node that is not there |
 | 13 | unknown role (a `role` that is not 0, 1 or 2) |
+| 14 | `atol` of `atlas_sigma_terms` is not a finite number of at least 0 |
 
 `atlas_top_k` returns the number of neighbours found (0..=k), and `atlas_cp_detect_batch` the number of changes, or
-minus one of these codes. `atlas_rss_batch` and `atlas_force_layout` return 0 or the code.
+minus one of these codes. `atlas_rss_batch`, `atlas_force_layout`, `atlas_sigma_terms` and `atlas_sigma_total` return 0
+or the code.
 
 ## Functions
 
 ```text
-atlas_abi_version() -> u32                       4 (3 had no atlas_force_layout, 2 no atlas_rss_batch)
+atlas_abi_version() -> u32                       5 (4 had no σ kernels and no byte buffers, 3 no
+                                                 atlas_force_layout, 2 no atlas_rss_batch)
 atlas_alloc_f32(n) -> *mut f32                   n zeroed float32
 atlas_free_f32(p, n)
 atlas_alloc_u32(n) -> *mut u32                   n zeroed u32 (also for i32 outputs)
 atlas_free_u32(p, n)
 atlas_alloc_f64(n) -> *mut f64                   n zeroed float64
 atlas_free_f64(p, n)
+atlas_alloc_u8(n) -> *mut u8                     n zeroed bytes (the σ kernels' bound flags)
+atlas_free_u8(p, n)
 atlas_isa() -> u32                               the instruction set in use: 0 scalar, 3 simd128, 4 relaxed
 atlas_set_isa(code: u32) -> i32                  0, or 7 if `code` is not in this module
 ```
@@ -182,6 +189,44 @@ the four accumulators of an axis in two `f64x2`, lane q for the places ≡ q (mo
 left out; they give the same bits as the scalar module, and so do AVX2 and NEON natively. This need not equal
 livegraph's own JavaScript loop, nor the plain sum over every pair, bit for bit: it gives their forces within
 rounding. Every NaN the outputs hold is `0x7ff8000000000000`.
+
+```text
+atlas_sigma_terms(jf: *const f64, jr: *const f64, n, atol: f64, out_value: *mut f64, out_bound: *mut u8) -> i32
+atlas_sigma_total(terms: *const f64, bound: *const u8, n_pairs, n_times,
+                  out_total: *mut f64, out_bound: *mut u8, out_missing: *mut u32) -> i32
+```
+
+The entropy production rate σ of Zen mode's Flow view (`src/sigma.rs`, `atlas/FORMAT.md` "Entropy production rate
+σ"): every reaction of the models is one-way, opposite reactions are paired (`knobs.json` `reaction_pairs`), and σ is
+the sum over the pairs of `(J⁺ − J⁻) · ln(J⁺ / J⁻)`, in k_B per time unit.
+
+`atlas_sigma_terms` computes one term per element of the fluxes `jf` (J⁺) and `jr` (J⁻), `n` float64 each, with the
+solver's absolute tolerance `atol`; `out_value` (`n` float64) receives the terms, `out_bound` (`n` bytes, from
+`atlas_alloc_u8`) 1 where the term is a lower bound, else 0. With `d = jf − jr` and `u = d / (jf + jr)`:
+
+- either flux not finite: missing, `0x7ff8000000000000` (never 0), flag 0;
+- both above `atol`: `d · ln(jf / jr)`; for `|u| < 1/8` with `jf + jr` finite, the log is `2u + u · R(u²)`
+  (fdlibm's series, the R of the log below), else the portable log of `jf / jr`;
+- exactly one at or below `atol`: the lower bound `d · (2u)`, `2 (jf − jr)² / (jf + jr)`, flag 1;
+- both at or below `atol`: +0.0, flag 0.
+
+The log is `src/ln.rs`, a port of fdlibm's `__ieee754_log` (libm 0.2.16's `log`: range reduction to [√½, √2) on the
+words of x, `s = f / (2 + f)`, its polynomial, the final sum in the order written), so it gives the same bits in every
+module and natively; a platform log (`Math.log`) need not. The computed bound is never above the computed exact term of
+the same two fluxes.
+
+`atlas_sigma_total` sums the terms of each of `n_times` times over `n_pairs` pairs: `terms` (float64) and `bound`
+(bytes) are `n_pairs × n_times`, pair-major (`terms[p · n_times + t]`, one series per pair, as `atlas_sigma_terms`
+writes them for pair-major fluxes). `out_total` (`n_times` float64) receives each time's sum, `out_missing`
+(`n_times` u32) the number of missing (NaN) terms left out of it, `out_bound` (`n_times` bytes) 1 when any of its
+terms is a bound. A time of no pair, or of nothing but missing terms, gives +0.0; a NaN sum (`∞ − ∞`) is
+`0x7ff8000000000000`. On an error neither writes anything.
+
+The order of a time's sum is fixed, and it is the definition (the scalar kernel): the terms of the pairs
+`p < 4 · ⌊n_pairs / 4⌋` go to four accumulators by `p mod 4` (each from +0.0, in increasing p), combined as
+`(a0 + a1) + (a2 + a3)`; the remaining pairs are then added in increasing p. IEEE float64, no fused multiply-add.
+simd128 and relaxed SIMD compute 4 terms, or 4 times, at once in two `f64x2` (a missing term adds +0.0, which changes
+no sum: an accumulator is never −0.0), and give the same bits as the scalar module; so do AVX2 and NEON natively.
 
 ## Example
 

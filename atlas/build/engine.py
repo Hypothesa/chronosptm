@@ -12,11 +12,13 @@ parameters added, compiled with sbmlsim-core in Node, and checked against the ru
     gene's TF input ``TFinput_<G>`` (the TF matrix entry), each in place of the literal the rule had.
   Only what the model has is lifted; anything else is listed in ``Lifted.omitted`` with its reason, and has no knob.
 - ``knobs`` is what the page offers: the rows of the bundle's ``tables/parameters.parquet``, the kinases, genes, sites
-  and edges with the parameter ids each experiment sets, the species to draw, the time span and the solver tolerances.
+  and edges with the parameter ids each experiment sets, the species to draw, the time span, the solver tolerances,
+  and the reactions paired as each other's reverse (``pairs``, for the entropy production rate σ).
 - ``parity`` compares the compiled model's fitted scenario with ``tables/trajectories.parquet``: a run reproduces when
   every compared point has ``|sim - stored| <= 100 * (atol + rtol * |stored|)``.
-- ``build`` does all of this for one run, as the gather does it; a model that cannot be lifted, compiled or simulated
-  still gets ``knobs.json``, and ``parity.json`` says why.
+- ``build`` does all of this for one run, as the gather does it, and keeps the rate of every reaction of the parity
+  simulation (``write_fluxes``: ``fitted-fluxes.f64``, ``fluxes.json``; atlas-build's precompute computes σ from it);
+  a model that cannot be lifted, compiled or simulated still gets ``knobs.json``, and ``parity.json`` says why.
 
 Ids come from the bundle's tables; a field the bundle lacks is null. The SBML is edited in its XML DOM (lxml), never
 as text.
@@ -30,6 +32,7 @@ import json
 import math
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import zipfile
@@ -322,15 +325,66 @@ def _describe(core: str, model) -> Lifted:
     out.rules = {r.get("variable"): _refs(r) for r in q("listOfRules/assignmentRule")}
     for r in q("listOfReactions/reaction"):
         refs = set().union(*(_refs(k) for k in r.iterfind(f"{{{core}}}kineticLaw")))
+        side = {name: list(r.iterfind(f"{{{core}}}{name}/{{{core}}}speciesReference"))
+                for name in ("listOfReactants", "listOfProducts")}
         out.reactions.append({"id": r.get("id"),
-                              "reactants": [s.get("species") for s in r.iterfind(
-                                  f"{{{core}}}listOfReactants/{{{core}}}speciesReference")],
-                              "products": [s.get("species") for s in r.iterfind(
-                                  f"{{{core}}}listOfProducts/{{{core}}}speciesReference")],
+                              "reactants": [s.get("species") for s in side["listOfReactants"]],
+                              "products": [s.get("species") for s in side["listOfProducts"]],
+                              "net": _net(side["listOfReactants"], side["listOfProducts"]),
                               "uses": refs})
     units = {u.get("id") for u in q("listOfUnitDefinitions/unitDefinition")}
     out.time_unit = model.get("timeUnits") if model.get("timeUnits") in units | {"second", "dimensionless"} else None
     return out
+
+
+def _stoichiometry(ref) -> float | None:
+    """A speciesReference's stoichiometry: its attribute, when it is a finite number; None when it is missing (SBML
+    Level 3 then lets a rule or an initial assignment set it) or not a number."""
+    try:
+        v = float(ref.get("stoichiometry"))
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
+
+
+def _net(reactants: list, products: list) -> dict[str, float] | None:
+    """The net stoichiometry of a reaction, products minus reactants (modifiers are not species references), the
+    species whose net is 0 left out; None when a stoichiometry is not stated as a number."""
+    net: dict[str, float] = {}
+    for sign, refs in ((-1.0, reactants), (1.0, products)):
+        for ref in refs:
+            v = _stoichiometry(ref)
+            if v is None or ref.get("species") is None:
+                return None
+            net[ref.get("species")] = net.get(ref.get("species"), 0.0) + sign * v
+    return {k: v for k, v in net.items() if v != 0.0}
+
+
+def pairs(reactions: list[dict]) -> tuple[list[dict], list[str]]:
+    """``(reaction_pairs, unpaired)`` of knobs.json: every reaction of the models is one-way, and two reactions are
+    each other's reverse when the net stoichiometry of one (products minus reactants) is exactly the negative of the
+    other's. In the order of listOfReactions, each reaction not yet paired takes the first later one that is its
+    negative. Of a pair, ``forward`` is the one that produces a species (net above 0); when both do, the earlier one;
+    ``node`` is the first species it produces (in its listOfProducts). A reaction whose net is empty or not known
+    (a stoichiometry not stated as a number) pairs with nothing."""
+    taken: set[int] = set()
+    out = []
+    for i, r in enumerate(reactions):
+        if i in taken or not r.get("net"):
+            continue
+        negative = {k: -v for k, v in r["net"].items()}
+        j = next((j for j in range(i + 1, len(reactions)) if j not in taken and reactions[j].get("net") == negative),
+                 None)
+        if j is None:
+            continue
+        taken |= {i, j}
+        a, b = r, reactions[j]
+        produces = lambda x: [s for s in x["products"] if x["net"].get(s, 0.0) > 0]
+        forward, reverse = (a, b) if produces(a) or not produces(b) else (b, a)
+        node = (produces(forward) or [None])[0]
+        out.append({"node": node, "forward": forward["id"], "reverse": reverse["id"]})
+    unpaired = [r["id"] for i, r in enumerate(reactions) if i not in taken]
+    return out, unpaired
 
 
 def describe(sbml: str) -> Lifted:
@@ -599,6 +653,7 @@ def _knobs(files: dict[str, bytes], lifted: Lifted, entity: Entity | None, tol: 
     for g in genes:
         state(ident("Ptotal", g) if ident("Ptotal", g) in lifted.rules else ident("P", g), "protein",
               entity("protein", g, None))
+    reaction_pairs, unpaired = pairs(lifted.reactions)
     trajectories = fitted(_rows(files, "tables/trajectories.parquet"))
     manifest = json.loads(files["manifest.json"]) if "manifest.json" in files else {}
     unit = next((c.get("unit") for f in manifest.get("files", []) if f.get("table") == "trajectories"
@@ -608,6 +663,7 @@ def _knobs(files: dict[str, bytes], lifted: Lifted, entity: Entity | None, tol: 
             "genes": [{"id": g, "label": None, "A": ident("A", g) if ident("A", g) in lifted.constants else None}
                       for g in genes],
             "sites": sites, "edges": lifted.edges, "species": species, "omitted": omitted,
+            "reaction_pairs": reaction_pairs, "unpaired": unpaired,
             "t_end": max((float(r["time"]) for r in trajectories), default=None),
             "measured_times": sorted({float(r["time"]) for r in trajectories if r.get("role") == "observed"}),
             "time_unit": unit or lifted.time_unit,
@@ -775,15 +831,44 @@ def _warn(message: str) -> None:
     print(f"warning: {message}", file=sys.stderr)
 
 
+#: the label of σ (atlas-build's precompute writes engine/sigma.json under it; atlas/FORMAT.md)
+SIGMA_LABEL = "σ, opposite reactions paired (computed by the atlas)"
+#: written next to model.json from the parity simulation, and kept only with it
+FLUX_FILES = ("fitted-fluxes.f64", "fluxes.json")
+FLUXES_FORMAT = "chronosptm-atlas-fluxes/1"
+
+
+def write_fluxes(dst: Path, sim: dict, reactions: list[str], atol: float, rtol: float) -> None:
+    """``dst``/fitted-fluxes.f64 and fluxes.json: the rate of every reaction of the fitted model at the times of the
+    parity simulation (``sim``, compile-model.mjs's ``{columns, rows}``), float64 little-endian, row-major, one row per
+    time, the columns ``time`` and the reactions in the order of listOfReactions (those the simulation reports); a
+    value the simulation did not give (null) is NaN. The units are model.json's."""
+    col = {c: i for i, c in enumerate(sim["columns"])}
+    columns = ["time", *(r for r in reactions if r in col)]
+    values = [math.nan if row[col[c]] is None else float(row[col[c]]) for row in sim["rows"] for c in columns]
+    (dst / FLUX_FILES[0]).write_bytes(struct.pack(f"<{len(values)}d", *values))
+    description = json.loads((dst / "model.json").read_text()) if (dst / "model.json").is_file() else {}
+    units = description.get("units") or {}
+    write_json(dst / FLUX_FILES[1], {
+        "format": FLUXES_FORMAT, "kind": f"simulated by the atlas ({ENGINE})",
+        "what": "the rate of every reaction of the fitted model at the times of the parity simulation (parity.json)",
+        "file": FLUX_FILES[0], "dtype": "float64, little-endian",
+        "layout": "row-major: one row per time, the columns in order; NaN where the simulation gave no value",
+        "columns": columns, "rows": len(sim["rows"]),
+        "units": [description.get("time_unit") if c == "time" else units.get(c) for c in columns],
+        "atol": atol, "rtol": rtol})
+
+
 def build(bundle: Path, dst: Path, *, entity: Entity | None = None, node: str | None = "auto",
           warn: Callable[[str], None] = _warn) -> dict | None:
-    """Write ``dst``/{lifted.xml, model.wasm, model.json, knobs.json, parity.json} for a run's bundle and return its
-    parity; None (and nothing written) when the bundle holds no fitted SBML. The bundle is read once.
+    """Write ``dst``/{lifted.xml, model.wasm, model.json, knobs.json, parity.json, fitted-fluxes.f64, fluxes.json}
+    for a run's bundle and return its parity; None (and nothing written) when the bundle holds no fitted SBML. The
+    bundle is read once. The parity simulation also reports the rate of every reaction (``write_fluxes``).
 
-    ``model.wasm`` and ``model.json`` are kept only when the compiled model reproduces the run (``reproduces``): a
-    model that cannot be lifted, compiled, simulated or compared, or that differs from the stored trajectories, gets
-    knobs.json, parity.json with the reason, and lifted.xml if it was lifted, and nothing the browser could run.
-    Node.js or sbmlsim-core missing is also ``warn``ed, in one line."""
+    ``model.wasm``, ``model.json`` and the fluxes are kept only when the compiled model reproduces the run
+    (``reproduces``): a model that cannot be lifted, compiled, simulated or compared, or that differs from the stored
+    trajectories, gets knobs.json, parity.json with the reason, and lifted.xml if it was lifted, and nothing the
+    browser could run. Node.js or sbmlsim-core missing is also ``warn``ed, in one line."""
     files = members(bundle)
     sbml = files.get("provenance/model/model.xml")
     if sbml is None:
@@ -816,13 +901,14 @@ def build(bundle: Path, dst: Path, *, entity: Entity | None = None, node: str | 
     if reason is None:
         baselines = {float(b["time"]) for spec in layers or [] for b in [spec.get("fold_change_baseline") or {}]
                      if _finite(b.get("time"))}
-        wanted = {selection(r["layer"], r.get("role"), r["protein"], r.get("psite")) for r in fit}
-        req = request({float(r["time"]) for r in fit} | baselines, tol,
-                      selections=sorted(s for s in wanted if s is not None))
+        wanted = sorted({selection(r["layer"], r.get("role"), r["protein"], r.get("psite")) for r in fit} - {None})
+        reactions = [r["id"] for r in lifted.reactions if r.get("id") and r["id"] not in wanted]
+        req = request({float(r["time"]) for r in fit} | baselines, tol, selections=[*wanted, *reactions])
         try:
             sim = simulate(dst / "lifted.xml", dst, req, node)
             result = parity(sim, stored, atol, rtol, layers=layers)
             result["compiler"] = sim.get("compiler")
+            write_fluxes(dst, sim, [r["id"] for r in lifted.reactions if r.get("id")], atol, rtol)
         except EngineMissing as error:
             reason = str(error)
             warn(f"no compiled model: {reason}")
@@ -831,7 +917,7 @@ def build(bundle: Path, dst: Path, *, entity: Entity | None = None, node: str | 
     if result is None:
         result = _failed(reason, atol, rtol)
     if not result["reproduces"]:
-        for name in ("model.wasm", "model.json"):
+        for name in ("model.wasm", "model.json", *FLUX_FILES):
             (dst / name).unlink(missing_ok=True)
     result.update({"engine": ENGINE, "tolerances": where, "settings": request((), tol)["settings"],
                    "compared": "the bundle's tables/trajectories.parquet (scenario fit, sample best, no condition), "

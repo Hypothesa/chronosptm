@@ -11,7 +11,9 @@
 //! Besides them, in float64: the change-point detector ([`changepoint`]), the distance to the measured data
 //! ([`rss_batch`], `src/rss.rs`: the residual sum of squares of measured against simulated values per series, in a
 //! fixed order of four accumulators), and the force layout of Zen mode ([`force_layout`], `src/force.rs`: livegraph's
-//! `relayout` iterations, the repulsion summed in the same fixed order).
+//! `relayout` iterations, the repulsion summed in the same fixed order), and the entropy production rate σ of Zen
+//! mode's Flow view ([`sigma_terms`] and [`sigma_total`], `src/sigma.rs`, with the portable natural log [`ln`],
+//! `src/ln.rs`, a port of fdlibm's: the same bits on every instruction set and in every build).
 //!
 //! # Exactness
 //!
@@ -52,14 +54,18 @@ mod isa;
     allow(dead_code, unused_imports, unused_macros, unused_variables)
 )]
 mod lanes;
+mod ln;
 mod rss;
 mod scalar;
+mod sigma;
 #[cfg(any(target_arch = "wasm32", test))]
 mod wasm_abi;
 
 pub use force::{force_layout, ForceLink, ForceParams, ForceState, Role};
 pub use isa::Isa;
+pub use ln::{ln, ln_batch};
 pub use rss::rss_batch;
+pub use sigma::{sigma_terms, sigma_total};
 
 /// Version of this crate (`versions."atlas-core"` in `similarity/index.json`).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -103,6 +109,8 @@ pub enum Error {
         /// The length it must be below.
         len: usize,
     },
+    /// The absolute tolerance of the σ kernel is not a finite number of at least 0.
+    Atol(f64),
 }
 
 impl Error {
@@ -118,6 +126,7 @@ impl Error {
             Error::Unavailable(_) => 7,
             Error::TooMany(_) => 8,
             Error::Index { .. } => 12,
+            Error::Atol(_) => 14,
         }
     }
 }
@@ -146,6 +155,7 @@ impl std::fmt::Display for Error {
             Error::Index { what, index, len } => {
                 write!(f, "{what} index {index} is not below {len}")
             }
+            Error::Atol(a) => write!(f, "atol {a} is not a finite number of at least 0"),
         }
     }
 }

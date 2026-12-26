@@ -58,6 +58,14 @@ export interface KnobSpecies {
   entity_id: string | null
 }
 
+/** two reactions of knobs.json that are each other's reverse (opposite net stoichiometry): the species the forward
+ *  one produces (null if it produces none), and the two SBML reaction ids */
+export interface ReactionPair {
+  node: string | null
+  forward: string
+  reverse: string
+}
+
 /** knobs.json: what the page may set and draw. */
 export interface Knobs {
   parameters: KnobParameter[]
@@ -67,6 +75,9 @@ export interface Knobs {
   edges: KnobEdge[]
   species: KnobSpecies[]
   omitted: { what: string; why: string }[]
+  /** the opposite reactions paired, for σ (atlas/FORMAT.md); the reactions that pair with none in unpaired */
+  reaction_pairs: ReactionPair[]
+  unpaired: string[]
   t_end: number | null
   measured_times: number[]
   time_unit: string | null

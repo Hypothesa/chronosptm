@@ -235,4 +235,33 @@ impl Lanes4d for Avx2 {
     fn bitmask(self, m: __m256d) -> u32 {
         unsafe { _mm256_movemask_pd(m) as u32 }
     }
+    #[inline(always)]
+    fn eq(self, a: __m256d, b: __m256d) -> __m256d {
+        unsafe { _mm256_cmp_pd::<_CMP_EQ_OQ>(a, b) }
+    }
+    #[inline(always)]
+    fn and(self, a: __m256d, b: __m256d) -> __m256d {
+        unsafe { _mm256_and_pd(a, b) }
+    }
+    #[inline(always)]
+    fn or(self, a: __m256d, b: __m256d) -> __m256d {
+        unsafe { _mm256_or_pd(a, b) }
+    }
+    #[inline(always)]
+    fn splat_bits(self, bits: u64) -> __m256d {
+        unsafe { _mm256_castsi256_pd(_mm256_set1_epi64x(bits as i64)) }
+    }
+    #[inline(always)]
+    fn add_bits(self, a: __m256d, b: __m256d) -> __m256d {
+        unsafe {
+            _mm256_castsi256_pd(_mm256_add_epi64(
+                _mm256_castpd_si256(a),
+                _mm256_castpd_si256(b),
+            ))
+        }
+    }
+    #[inline(always)]
+    fn shr52(self, a: __m256d) -> __m256d {
+        unsafe { _mm256_castsi256_pd(_mm256_srli_epi64::<52>(_mm256_castpd_si256(a))) }
+    }
 }

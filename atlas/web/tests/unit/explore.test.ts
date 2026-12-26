@@ -150,7 +150,7 @@ const KNOBS: Knobs = {
     { sbml_id: 'Ptotal_P1', kind: 'protein', entity_id: 'P1' },
     { sbml_id: 'Ptotal_T1', kind: 'protein', entity_id: null },
   ],
-  omitted: [], t_end: 60, measured_times: [0, 30, 60], time_unit: 'min',
+  omitted: [], reaction_pairs: [], unpaired: [], t_end: 60, measured_times: [0, 30, 60], time_unit: 'min',
   solver: { atol: 1e-8, rtol: 1e-8, max_steps: null, from: {} },
 }
 const key = (layer: string, protein: string, psite: string | null, role = 'observed') => ({ layer, protein, psite, role })

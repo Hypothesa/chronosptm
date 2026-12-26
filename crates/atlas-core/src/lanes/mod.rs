@@ -1,9 +1,9 @@
 //! The SIMD kernels, written once over 8 float32 lanes ([`Lanes8`]) that `avx2.rs`, `neon.rs` and `wasm.rs`
 //! implement. A [`Lanes8`] value is a zero-sized token that only its ISA module creates, after checking that the
 //! CPU or the build has the instructions, so its methods are safe and this file has no `unsafe`. The change-point
-//! kernels (`changepoint/lanes.rs`), the distance kernel (`rss.rs`) and the repulsion of the force layout
-//! (`force.rs`) run on 4 float64 lanes ([`Lanes4d`]) of the same tokens, and have their entry points and dispatch
-//! here.
+//! kernels (`changepoint/lanes.rs`), the distance kernel (`rss.rs`), the repulsion of the force layout (`force.rs`),
+//! and the portable log and the σ kernels (`ln.rs`, `sigma.rs`) run on 4 float64 lanes ([`Lanes4d`]) of the same
+//! tokens, and have their entry points and dispatch here.
 //!
 //! Lane `l` of a block holds candidate `start + l` (the last block repeats its last candidate in the spare lanes,
 //! whose results are dropped). Every lane runs the scalar kernel's operations in the scalar kernel's order; the
@@ -104,8 +104,10 @@ pub(crate) trait Lanes8: Copy {
 }
 
 /// Operations on 4 float64 lanes, for the change-point kernels (`changepoint/lanes.rs`), the distance kernel
-/// (`rss.rs`) and the repulsion of the force layout (`force.rs`). Masks are as for [`Lanes8`]: every lane all ones
-/// (true) or all zeros (false), as the comparisons return them (or as `force.rs` loads them).
+/// (`rss.rs`), the repulsion of the force layout (`force.rs`), the portable log (`ln.rs`) and the σ kernels
+/// (`sigma.rs`). Masks are as for [`Lanes8`]: every lane all ones (true) or all zeros (false), as the comparisons
+/// return them (or as `force.rs` loads them). The bit operations (`and`, `or`, `splat_bits`, `add_bits`, `shr52`)
+/// read and write the lanes as 64-bit words and never round or quiet anything.
 pub(crate) trait Lanes4d: Copy {
     /// 4 × f64.
     type V: Copy;
@@ -136,6 +138,18 @@ pub(crate) trait Lanes4d: Copy {
     fn select(self, m: Self::V, a: Self::V, b: Self::V) -> Self::V;
     /// Bit `l` set when lane `l` of `m` is true.
     fn bitmask(self, m: Self::V) -> u32;
+    /// Ordered `a == b` (false on NaN).
+    fn eq(self, a: Self::V, b: Self::V) -> Self::V;
+    /// Bitwise and, of masks or of any bits.
+    fn and(self, a: Self::V, b: Self::V) -> Self::V;
+    /// Bitwise or, of masks or of any bits.
+    fn or(self, a: Self::V, b: Self::V) -> Self::V;
+    /// Every lane these bits (the portable log's integer constants, never through a float64 operation).
+    fn splat_bits(self, bits: u64) -> Self::V;
+    /// The lanes as u64, added (wrapping): only moves bits.
+    fn add_bits(self, a: Self::V, b: Self::V) -> Self::V;
+    /// The lanes as u64, shifted right by 52 (logical): only moves bits.
+    fn shr52(self, a: Self::V) -> Self::V;
 }
 
 /// `rows[i..i + 2]` (panics if out of range).
@@ -249,6 +263,35 @@ pub(crate) fn rss_batch(
     dispatch!(
         isa,
         rss_batch(measured, simulated, n_points, out_rss, out_n)
+    )
+}
+
+pub(crate) fn ln_batch(isa: Isa, x: &[f64], out: &mut [f64]) {
+    dispatch!(isa, ln_batch(x, out))
+}
+
+pub(crate) fn sigma_terms(
+    isa: Isa,
+    jf: &[f64],
+    jr: &[f64],
+    atol: f64,
+    out_value: &mut [f64],
+    out_bound: &mut [u8],
+) {
+    dispatch!(isa, sigma_terms(jf, jr, atol, out_value, out_bound))
+}
+
+pub(crate) fn sigma_total(
+    isa: Isa,
+    terms: &[f64],
+    n_pairs: usize,
+    n_times: usize,
+    out_total: &mut [f64],
+    out_missing: &mut [u32],
+) {
+    dispatch!(
+        isa,
+        sigma_total(terms, n_pairs, n_times, out_total, out_missing)
     )
 }
 
@@ -456,6 +499,61 @@ macro_rules! entry_points {
             }
             // SAFETY: `tok` exists only if the instructions are available.
             unsafe { inner(tok, p, held, alpha, vx, vy, vz) }
+        }
+
+        pub(crate) fn ln_batch(tok: $tok, x: &[f64], out: &mut [f64]) {
+            $(#[target_feature(enable = $feature)])?
+            unsafe fn inner(tok: $tok, x: &[f64], out: &mut [f64]) {
+                $crate::ln::simd::ln_batch(tok, x, out)
+            }
+            // SAFETY: `tok` exists only if the instructions are available.
+            unsafe { inner(tok, x, out) }
+        }
+
+        pub(crate) fn sigma_terms(
+            tok: $tok,
+            jf: &[f64],
+            jr: &[f64],
+            atol: f64,
+            out_value: &mut [f64],
+            out_bound: &mut [u8],
+        ) {
+            $(#[target_feature(enable = $feature)])?
+            unsafe fn inner(
+                tok: $tok,
+                jf: &[f64],
+                jr: &[f64],
+                atol: f64,
+                out_value: &mut [f64],
+                out_bound: &mut [u8],
+            ) {
+                $crate::sigma::simd::terms(tok, jf, jr, atol, out_value, out_bound)
+            }
+            // SAFETY: `tok` exists only if the instructions are available.
+            unsafe { inner(tok, jf, jr, atol, out_value, out_bound) }
+        }
+
+        pub(crate) fn sigma_total(
+            tok: $tok,
+            terms: &[f64],
+            n_pairs: usize,
+            n_times: usize,
+            out_total: &mut [f64],
+            out_missing: &mut [u32],
+        ) {
+            $(#[target_feature(enable = $feature)])?
+            unsafe fn inner(
+                tok: $tok,
+                terms: &[f64],
+                n_pairs: usize,
+                n_times: usize,
+                out_total: &mut [f64],
+                out_missing: &mut [u32],
+            ) {
+                $crate::sigma::simd::totals(tok, terms, n_pairs, n_times, out_total, out_missing)
+            }
+            // SAFETY: `tok` exists only if the instructions are available.
+            unsafe { inner(tok, terms, n_pairs, n_times, out_total, out_missing) }
         }
     };
 }

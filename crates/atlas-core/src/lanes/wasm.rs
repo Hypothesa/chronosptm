@@ -16,8 +16,9 @@
 //! `select` is `i32x4.relaxed_laneselect`, which equals `v128.bitselect` when every mask lane is all ones or all
 //! zeros, as the comparison masks are. `relaxed_madd` and the other relaxed operations are never used.
 //!
-//! The float64 lanes of the change-point, distance and force-layout kernels ([`Lanes4d`], two `v128` of `f64x2`;
-//! `f64x2.sqrt` and `f64x2.div` are IEEE, correctly rounded) follow the same
+//! The float64 lanes of the change-point, distance, force-layout, log and σ kernels ([`Lanes4d`], two `v128` of
+//! `f64x2`; `f64x2.sqrt` and `f64x2.div` are IEEE, correctly rounded; the bit operations are `v128.and`, `v128.or`,
+//! `i64x2.add`, `u64x2.shr` and `u64x2.splat`, which only move bits) follow the same
 //! rules: `max(a, b)` is `f64x2.pmax(b, a)`, `abs` is `f64x2.abs` (a bit operation), `ord(a, b)` is `f64x2.eq(a, a)
 //! & f64x2.eq(b, b)`, and [`Relaxed`] differs from [`Simd128`] only in `select` (`i64x2.relaxed_laneselect` on
 //! comparison masks). They use no `relaxed_min`/`relaxed_max` and no `relaxed_madd`: the values they compare may be
@@ -310,6 +311,30 @@ macro_rules! common_f64_lanes {
         #[inline(always)]
         fn bitmask(self, m: D2) -> u32 {
             unsafe { i64x2_bitmask(m.0) as u32 | ((i64x2_bitmask(m.1) as u32) << 2) }
+        }
+        #[inline(always)]
+        fn eq(self, a: D2, b: D2) -> D2 {
+            unsafe { D2(f64x2_eq(a.0, b.0), f64x2_eq(a.1, b.1)) }
+        }
+        #[inline(always)]
+        fn and(self, a: D2, b: D2) -> D2 {
+            unsafe { D2(v128_and(a.0, b.0), v128_and(a.1, b.1)) }
+        }
+        #[inline(always)]
+        fn or(self, a: D2, b: D2) -> D2 {
+            unsafe { D2(v128_or(a.0, b.0), v128_or(a.1, b.1)) }
+        }
+        #[inline(always)]
+        fn splat_bits(self, bits: u64) -> D2 {
+            unsafe { D2(u64x2_splat(bits), u64x2_splat(bits)) }
+        }
+        #[inline(always)]
+        fn add_bits(self, a: D2, b: D2) -> D2 {
+            unsafe { D2(i64x2_add(a.0, b.0), i64x2_add(a.1, b.1)) }
+        }
+        #[inline(always)]
+        fn shr52(self, a: D2) -> D2 {
+            unsafe { D2(u64x2_shr(a.0, 52), u64x2_shr(a.1, 52)) }
         }
     };
 }

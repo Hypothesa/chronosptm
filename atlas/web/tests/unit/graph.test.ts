@@ -33,7 +33,7 @@ function invented(): Knobs {
   return {
     parameters: [], kinases: kinases.map((k) => ({ id: k, label: null, ck: null, inh: null, ton: null, toff: null, pulse_toff: null, pulse_tau: null })),
     genes: genes.map((g, i) => ({ id: g, label: i === 0 ? 'an invented gene label far too long for any tile' : null, A: null })),
-    sites, edges, species, omitted: [], t_end: 240, measured_times: [], time_unit: 'min',
+    sites, edges, species, omitted: [], reaction_pairs: [], unpaired: [], t_end: 240, measured_times: [], time_unit: 'min',
     solver: { atol: null, rtol: null, max_steps: null, from: {} },
   }
 }

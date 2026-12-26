@@ -1,18 +1,20 @@
 //! `atlas-build`: the similarity files of an atlas snapshot (`atlas/FORMAT.md`, "similarity/"), the change points
-//! of its runs' stored trajectories, the distance of each run to the measured data, and a benchmark of the kernels.
+//! of its runs' stored trajectories, the distance of each run to the measured data, the entropy production rate σ of
+//! each run's model as fitted, and a benchmark of the kernels.
 //! The kernels are `atlas-core`'s; this crate reads `similarity/input.json`, builds the pools, resamples, runs the
 //! top-k search in parallel and writes the files.
 //!
 //! The output depends only on the input and the options: rows are ordered by pool and then by curve id, every
 //! query is computed independently (so the thread count does not matter), and every instruction set gives the
-//! same bits. Only the `isa` field of `index.json`, `changepoints.json` and `distances.json` names the instruction set
-//! that ran.
+//! same bits. Only the `isa` field of `index.json`, `changepoints.json`, `distances.json` and `sigma.json` names the
+//! instruction set that ran.
 
 pub mod bench;
 pub mod changepoints;
 pub mod distances;
 pub mod input;
 pub mod precompute;
+pub mod sigma;
 
 use std::fmt;
 use std::path::PathBuf;
@@ -37,6 +39,8 @@ pub enum BuildError {
     Changepoints(String),
     /// `distances-input.json` breaks a rule of `FORMAT.md`.
     Distances(String),
+    /// A run's `engine/fluxes.json` or `fitted-fluxes.f64` breaks a rule of `FORMAT.md`.
+    Sigma(String),
     /// An option is out of range.
     Options(String),
     /// A kernel refused its inputs.
@@ -51,6 +55,7 @@ impl fmt::Display for BuildError {
             BuildError::Input(m) => write!(f, "input.json: {m}"),
             BuildError::Changepoints(m) => write!(f, "changepoints-input.json: {m}"),
             BuildError::Distances(m) => write!(f, "distances-input.json: {m}"),
+            BuildError::Sigma(m) => write!(f, "σ: {m}"),
             BuildError::Options(m) => write!(f, "{m}"),
             BuildError::Kernel(e) => write!(f, "kernel: {e}"),
         }

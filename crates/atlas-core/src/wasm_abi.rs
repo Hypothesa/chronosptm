@@ -1,10 +1,11 @@
 //! The C-ABI exports of the browser module (wasm32, and the native tests), documented in `WASM_ABI.md`.
 //!
 //! Plain functions over float32, float64 and u32 buffers in linear memory, so the page needs no generated glue and
-//! the module has no imports: allocate with `atlas_alloc_f32`/`atlas_alloc_f64`/`atlas_alloc_u32`, fill the buffers
-//! from JavaScript, call a kernel, read the output, free. Kernels return 0 on success or the positive code of
-//! [`crate::Error`]; `atlas_top_k` returns the number of neighbours found, and `atlas_cp_detect_batch` the number of
-//! changes, or minus the code. ABI 3 added `atlas_rss_batch`, ABI 4 `atlas_force_layout`.
+//! the module has no imports: allocate with `atlas_alloc_f32`/`atlas_alloc_f64`/`atlas_alloc_u32`/`atlas_alloc_u8`,
+//! fill the buffers from JavaScript, call a kernel, read the output, free. Kernels return 0 on success or the positive
+//! code of [`crate::Error`]; `atlas_top_k` returns the number of neighbours found, and `atlas_cp_detect_batch` the
+//! number of changes, or minus the code. ABI 3 added `atlas_rss_batch`, ABI 4 `atlas_force_layout`, ABI 5
+//! `atlas_sigma_terms`, `atlas_sigma_total` and the byte buffers (`atlas_alloc_u8`, `atlas_free_u8`).
 //!
 //! The alloc/free exports are adapted from ptmcurve (https://github.com/bibymaths/ptmcurve), commit
 //! fbd3979c074ffd6564ba7d063a6e5496ba0c0e5e, ptmcurve-wasm/src/lib.rs. BSD-3-Clause, Copyright (c) 2025, Abhinav
@@ -15,7 +16,7 @@ use crate::{Curve, CurveSet, Error, ForceLink, ForceParams, ForceState, Isa, Par
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Version of this ABI.
-const ABI: u32 = 4;
+const ABI: u32 = 5;
 /// A pointer that is null or not aligned for its element type, for a non-empty buffer.
 const BAD_POINTER: i32 = 9;
 /// A `pen` that is neither 0 (MBIC) nor 1 (BIC).
@@ -84,7 +85,7 @@ fn code(r: Result<(), Error>) -> i32 {
     }
 }
 
-/// Version of this ABI (4).
+/// Version of this ABI (5).
 #[unsafe(no_mangle)]
 pub extern "C" fn atlas_abi_version() -> u32 {
     ABI
@@ -134,6 +135,22 @@ pub extern "C" fn atlas_alloc_f64(n: usize) -> *mut f64 {
 /// `p` and `n` must come from one earlier `atlas_alloc_f64(n)`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn atlas_free_f64(p: *mut f64, n: usize) {
+    // SAFETY: by the caller.
+    unsafe { free(p, n) }
+}
+
+/// `n` zeroed bytes (the σ kernel's bound flags); free with [`atlas_free_u8`] and the same `n`.
+#[unsafe(no_mangle)]
+pub extern "C" fn atlas_alloc_u8(n: usize) -> *mut u8 {
+    alloc::<u8>(n)
+}
+
+/// Frees a buffer of [`atlas_alloc_u8`].
+///
+/// # Safety
+/// `p` and `n` must come from one earlier `atlas_alloc_u8(n)`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn atlas_free_u8(p: *mut u8, n: usize) {
     // SAFETY: by the caller.
     unsafe { free(p, n) }
 }
@@ -528,6 +545,106 @@ pub unsafe extern "C" fn atlas_force_layout(
     run().unwrap_or_else(|e| e)
 }
 
+/// The σ term of each of `n` pairs of fluxes (`crate::sigma_terms`): `jf` and `jr` (`n` float64 each) are J⁺ and J⁻,
+/// `atol` the solver's absolute tolerance. `out_value` (`n` float64) receives each term: the exact
+/// `(jf − jr) · ln(jf / jr)` with both above atol, the lower bound `2 (jf − jr)² / (jf + jr)` with one at or below it,
+/// +0.0 with both, and `0x7ff8000000000000` (missing) where a flux is not finite; `out_bound` (`n` bytes,
+/// `atlas_alloc_u8`) 1 where the term is the bound, else 0. Returns 0 or an error code: 8 for buffers that would not
+/// fit in the address space, 9 for a null or misaligned pointer, 14 for an atol that is not a finite number of at
+/// least 0; and then nothing is written.
+///
+/// # Safety
+/// `jf` and `jr` point to `n` float64 from `atlas_alloc_f64`, `out_value` to `n` float64 and `out_bound` to `n` bytes;
+/// the outputs overlap nothing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn atlas_sigma_terms(
+    jf: *const f64,
+    jr: *const f64,
+    n: usize,
+    atol: f64,
+    out_value: *mut f64,
+    out_bound: *mut u8,
+) -> i32 {
+    let run = || -> Result<i32, i32> {
+        // no buffer may be larger than isize::MAX bytes
+        if n > isize::MAX as usize / 8 {
+            return Err(Error::TooMany(n).code());
+        }
+        // SAFETY: by the caller.
+        let (jf, jr, value, bound) = unsafe {
+            (
+                slice(jf, n)?,
+                slice(jr, n)?,
+                slice_mut(out_value, n)?,
+                slice_mut(out_bound, n)?,
+            )
+        };
+        Ok(code(crate::sigma_terms(
+            jf,
+            jr,
+            atol,
+            current(),
+            value,
+            bound,
+        )))
+    };
+    run().unwrap_or_else(|e| e)
+}
+
+/// The total σ of each of `n_times` times over `n_pairs` pairs (`crate::sigma_total`): `terms` (float64) and `bound`
+/// (bytes) are `n_pairs × n_times`, pair-major (`terms[p · n_times + t]`, as `atlas_sigma_terms` writes one series
+/// per pair). `out_total` (`n_times` float64) receives the sum of each time's terms in the canonical order (four
+/// accumulators by pair index mod 4, combined as `(a0 + a1) + (a2 + a3)`, then the rest in pair order), the missing
+/// (NaN) terms left out, a NaN sum as `0x7ff8000000000000`; `out_missing` (`n_times` u32) the terms left out;
+/// `out_bound` (`n_times` bytes) 1 when any of the time's terms is a bound. A time of no pair gives +0.0. Returns 0 or
+/// an error code (8 for buffers that would not fit in the address space, 9 for a null or misaligned pointer), and then
+/// nothing is written.
+///
+/// # Safety
+/// `terms` points to `n_pairs × n_times` float64 and `bound` to as many bytes; `out_total` to `n_times` float64,
+/// `out_bound` to `n_times` bytes and `out_missing` to `n_times` u32; the outputs overlap nothing.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn atlas_sigma_total(
+    terms: *const f64,
+    bound: *const u8,
+    n_pairs: usize,
+    n_times: usize,
+    out_total: *mut f64,
+    out_bound: *mut u8,
+    out_missing: *mut u32,
+) -> i32 {
+    let run = || -> Result<i32, i32> {
+        let too_many = Error::TooMany(n_pairs).code();
+        // no buffer may be larger than isize::MAX bytes: neither the inputs (n_pairs × n_times float64) nor the
+        // outputs (n_times float64, even with no pairs)
+        let cells = n_pairs
+            .checked_mul(n_times)
+            .filter(|&c| c <= isize::MAX as usize / 8 && n_times <= isize::MAX as usize / 8)
+            .ok_or(too_many)?;
+        // SAFETY: by the caller.
+        let (terms, flags, total, any, missing) = unsafe {
+            (
+                slice(terms, cells)?,
+                slice(bound, cells)?,
+                slice_mut(out_total, n_times)?,
+                slice_mut(out_bound, n_times)?,
+                slice_mut(out_missing, n_times)?,
+            )
+        };
+        Ok(code(crate::sigma_total(
+            terms,
+            flags,
+            n_pairs,
+            n_times,
+            current(),
+            total,
+            any,
+            missing,
+        )))
+    };
+    run().unwrap_or_else(|e| e)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -571,8 +688,8 @@ mod tests {
     }
 
     #[test]
-    fn abi_version_is_4() {
-        assert_eq!(atlas_abi_version(), 4);
+    fn abi_version_is_5() {
+        assert_eq!(atlas_abi_version(), 5);
     }
 
     #[test]
@@ -996,5 +1113,193 @@ mod tests {
             )
         };
         assert_eq!(rc, 0);
+    }
+
+    /// Three INVENTED pairs at four times, pair-major: an exact term, a bound, a zero and a missing one among them.
+    fn three_pairs() -> (Vec<f64>, Vec<f64>) {
+        let nan = f64::NAN;
+        (
+            vec![2.0, 1.0, 0.0, 3.0, 0.5, 1e-9, 4.0, 2.0, 1.0, nan, 1.0, 0.25],
+            vec![1.0, 1.0, 0.0, 1e-12, 0.5, 2.0, 1.0, 2.0, 4.0, 1.0, 1.0, 0.5],
+        )
+    }
+
+    /// Calls the terms export on buffers of the right size filled with [`UNTOUCHED`] (bits, for the values).
+    fn call_terms(jf: &[f64], jr: &[f64], n: usize, atol: f64) -> (i32, Vec<u64>, Vec<u8>) {
+        let mut v = vec![f64::from_bits(UNTOUCHED as u64); jf.len()];
+        let mut b = vec![0xa5u8; jf.len()];
+        // SAFETY: the buffers have the lengths the arguments state, or the call refuses them before reading.
+        let rc = unsafe {
+            atlas_sigma_terms(
+                jf.as_ptr(),
+                jr.as_ptr(),
+                n,
+                atol,
+                v.as_mut_ptr(),
+                b.as_mut_ptr(),
+            )
+        };
+        (rc, v.iter().map(|x| x.to_bits()).collect(), b)
+    }
+
+    /// Calls the total export on buffers of `n_times` filled with [`UNTOUCHED`].
+    fn call_total(
+        terms: &[f64],
+        bound: &[u8],
+        n_pairs: usize,
+        n_times: usize,
+    ) -> (i32, Vec<u64>, Vec<u8>, Vec<u32>) {
+        let len = n_times.min(8);
+        let mut t = vec![f64::from_bits(UNTOUCHED as u64); len];
+        let mut b = vec![0xa5u8; len];
+        let mut m = vec![UNTOUCHED; len];
+        // SAFETY: the buffers have the lengths the arguments state, or the call refuses them before reading.
+        let rc = unsafe {
+            atlas_sigma_total(
+                terms.as_ptr(),
+                bound.as_ptr(),
+                n_pairs,
+                n_times,
+                t.as_mut_ptr(),
+                b.as_mut_ptr(),
+                m.as_mut_ptr(),
+            )
+        };
+        (rc, t.iter().map(|x| x.to_bits()).collect(), b, m)
+    }
+
+    #[test]
+    fn sigma_abi_writes_the_kernel_s_terms_and_totals() {
+        let (jf, jr) = three_pairs();
+        let (mut want, mut want_b) = (vec![0.0; 12], vec![0u8; 12]);
+        crate::sigma_terms(&jf, &jr, 1e-8, Isa::Scalar, &mut want, &mut want_b).unwrap();
+        assert_eq!(want_b, [0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+        assert!(want[9].is_nan() && want[2] == 0.0 && want[1] == 0.0);
+        let (rc, v, b) = call_terms(&jf, &jr, 12, 1e-8);
+        assert_eq!(rc, 0);
+        assert_eq!(v, want.iter().map(|x| x.to_bits()).collect::<Vec<_>>());
+        assert_eq!(b, want_b);
+
+        let (mut tot, mut tb, mut tm) = ([0.0; 4], [0u8; 4], [0u32; 4]);
+        crate::sigma_total(
+            &want,
+            &want_b,
+            3,
+            4,
+            Isa::Scalar,
+            &mut tot,
+            &mut tb,
+            &mut tm,
+        )
+        .unwrap();
+        assert_eq!((tb, tm), ([0, 1, 0, 1], [0, 1, 0, 0]));
+        let (rc, t, b, m) = call_total(&want, &want_b, 3, 4);
+        assert_eq!(rc, 0);
+        assert_eq!(t, tot.map(f64::to_bits));
+        assert_eq!((b, m), (tb.to_vec(), tm.to_vec()));
+    }
+
+    #[test]
+    fn sigma_abi_errors_write_nothing() {
+        let (jf, jr) = three_pairs();
+        // an atol that is not a finite number of at least 0
+        for atol in [f64::NAN, -1.0, f64::INFINITY] {
+            let (rc, v, b) = call_terms(&jf, &jr, 12, atol);
+            assert_eq!(rc, 14, "atol {atol}");
+            assert!(v.iter().all(|&x| x == UNTOUCHED as u64) && b.iter().all(|&x| x == 0xa5));
+        }
+        // more bytes than one buffer may hold
+        let (rc, v, _) = call_terms(&jf, &jr, isize::MAX as usize / 8 + 1, 1e-8);
+        assert_eq!(rc, 8);
+        assert!(v.iter().all(|&x| x == UNTOUCHED as u64));
+        // more cells than a usize counts, more bytes than a buffer holds (the inputs, or with no pairs the outputs)
+        let bound = [0u8; 12];
+        for (n_pairs, n_times) in [
+            (usize::MAX / 2, 3),
+            (isize::MAX as usize / 8 + 1, 1),
+            (0, isize::MAX as usize / 8 + 1),
+        ] {
+            let (rc, t, b, m) = call_total(&jf, &bound, n_pairs, n_times);
+            assert_eq!(rc, 8, "{n_pairs} x {n_times}");
+            assert!(t.iter().all(|&x| x == UNTOUCHED as u64) && b.iter().all(|&x| x == 0xa5));
+            assert!(m.iter().all(|&x| x == UNTOUCHED));
+        }
+    }
+
+    #[test]
+    fn sigma_abi_refuses_null_and_misaligned_pointers() {
+        let (jf, jr) = three_pairs();
+        let mut v = vec![0.0f64; 12];
+        let mut b = vec![0xa5u8; 12];
+        let (pf, pr, pv, pb) = (jf.as_ptr(), jr.as_ptr(), v.as_mut_ptr(), b.as_mut_ptr());
+        for (pf, pr, pv, pb) in [
+            (std::ptr::null(), pr, pv, pb),
+            (pf.wrapping_byte_add(4), pr, pv, pb),
+            (pf, std::ptr::null(), pv, pb),
+            (pf, pr, std::ptr::null_mut(), pb),
+            (pf, pr, pv.wrapping_byte_add(4), pb),
+            (pf, pr, pv, std::ptr::null_mut()),
+        ] {
+            // SAFETY: a refused pointer is not read; the others have the stated lengths.
+            assert_eq!(unsafe { atlas_sigma_terms(pf, pr, 12, 1e-8, pv, pb) }, 9);
+        }
+        assert!(v.iter().all(|&x| x == 0.0) && b.iter().all(|&x| x == 0xa5));
+
+        let flags = [0u8; 12];
+        let (mut t, mut tb, mut m) = (vec![0.0f64; 4], vec![0xa5u8; 4], vec![UNTOUCHED; 4]);
+        let (pt, ptb, pm) = (t.as_mut_ptr(), tb.as_mut_ptr(), m.as_mut_ptr());
+        let (pj, pfl) = (jf.as_ptr(), flags.as_ptr());
+        for (pj, pfl, pt, ptb, pm) in [
+            (std::ptr::null(), pfl, pt, ptb, pm),
+            (pj.wrapping_byte_add(4), pfl, pt, ptb, pm),
+            (pj, std::ptr::null(), pt, ptb, pm),
+            (pj, pfl, std::ptr::null_mut(), ptb, pm),
+            (pj, pfl, pt, std::ptr::null_mut(), pm),
+            (pj, pfl, pt, ptb, std::ptr::null_mut()),
+            (pj, pfl, pt, ptb, pm.wrapping_byte_add(2)),
+        ] {
+            // SAFETY: a refused pointer is not read; the others have the stated lengths.
+            assert_eq!(unsafe { atlas_sigma_total(pj, pfl, 3, 4, pt, ptb, pm) }, 9);
+        }
+        assert!(t.iter().all(|&x| x == 0.0) && tb.iter().all(|&x| x == 0xa5));
+        assert!(m.iter().all(|&x| x == UNTOUCHED));
+    }
+
+    #[test]
+    fn sigma_abi_takes_empty_buffers() {
+        let none = std::ptr::null_mut::<f64>();
+        // SAFETY: no buffer of length 0 is read or written.
+        unsafe {
+            assert_eq!(
+                atlas_sigma_terms(none, none, 0, 1e-8, none, std::ptr::null_mut()),
+                0
+            );
+            assert_eq!(
+                atlas_sigma_total(
+                    none,
+                    std::ptr::null(),
+                    3,
+                    0,
+                    none,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut()
+                ),
+                0
+            );
+        }
+        // no pair: every time +0.0, nothing missing, no bound
+        let (rc, t, b, m) = call_total(&[], &[], 0, 3);
+        assert_eq!((rc, t, b, m), (0, vec![0; 3], vec![0; 3], vec![0; 3]));
+    }
+
+    #[test]
+    fn sigma_abi_allocates_bytes() {
+        let p = atlas_alloc_u8(5);
+        assert!(!p.is_null());
+        // SAFETY: five zeroed bytes from atlas_alloc_u8(5).
+        unsafe {
+            assert_eq!(std::slice::from_raw_parts(p, 5), [0; 5]);
+            atlas_free_u8(p, 5);
+        }
     }
 }

@@ -1,8 +1,9 @@
-//! `atlas-build precompute SNAPSHOT`, `atlas-build bench SNAPSHOT`, `atlas-build bench changepoints` and
-//! `atlas-build bench force`; see `--help`.
+//! `atlas-build precompute SNAPSHOT`, `atlas-build bench SNAPSHOT`, `atlas-build bench changepoints`,
+//! `atlas-build bench force` and `atlas-build bench sigma`; see `--help`.
 
 use atlas_build::bench::{
-    bench, bench_changepoints, bench_force, BenchOptions, ChangepointOptions, ForceOptions,
+    bench, bench_changepoints, bench_force, bench_sigma, BenchOptions, ChangepointOptions,
+    ForceOptions, SigmaOptions,
 };
 use atlas_build::precompute::{precompute, Options};
 use atlas_core::changepoint::Penalty;
@@ -18,8 +19,9 @@ usage:
                                   [--threads N] [--isa auto|scalar|avx2|neon]
       reads SNAPSHOT/similarity/input.json and writes index.json, rows-NNNN.f32, topk.i32
       and topk.f32 next to it; then, if there is SNAPSHOT/runs/changepoints-input.json, writes
-      each run's engine/changepoints.json; and if there is SNAPSHOT/runs/distances-input.json,
-      writes SNAPSHOT/runs/distances.json
+      each run's engine/changepoints.json; if there is SNAPSHOT/runs/distances-input.json,
+      writes SNAPSHOT/runs/distances.json; and for every run whose engine/ has fluxes.json,
+      writes its engine/sigma.json
   atlas-build bench SNAPSHOT [--isa auto|scalar|avx2|neon] [--queries 64] [--resolution 64]
                              [--grid 32] [--min-overlap 0.5] [--frechet MINUTES]
       times the distance kernel (and Frechet with --frechet) on one thread per instruction
@@ -32,6 +34,9 @@ usage:
       times the force layout of Zen mode on an invented graph (livegraph's iterations for
       its size unless --iterations is given), one thread per instruction set, one JSON
       line each
+  atlas-build bench sigma [--isa auto|scalar|avx2|neon] [--pairs 64] [--times 1000]
+      times the sigma kernels (sigma_terms, sigma_total) on invented fluxes near equilibrium
+      and far from it, one thread per instruction set, one JSON line each
   atlas-build --version
 ";
 
@@ -163,6 +168,25 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
             }
             for line in bench_force(&o).map_err(|e| e.to_string())? {
+                println!(
+                    "{}",
+                    serde_json::to_string(&line).map_err(|e| e.to_string())?
+                );
+            }
+            Ok(())
+        }
+        Some("bench") if args.get(1).map(String::as_str) == Some("sigma") => {
+            let (_, kv) = arguments(&args[2..], &["isa", "pairs", "times"], 0)?;
+            let mut o = SigmaOptions::default();
+            for (k, v) in kv {
+                match k.as_str() {
+                    "isa" => o.isa = isa_of(&v)?,
+                    "pairs" => o.pairs = parse(&k, &v)?,
+                    "times" => o.times = parse(&k, &v)?,
+                    _ => unreachable!(),
+                }
+            }
+            for line in bench_sigma(&o).map_err(|e| e.to_string())? {
                 println!(
                     "{}",
                     serde_json::to_string(&line).map_err(|e| e.to_string())?

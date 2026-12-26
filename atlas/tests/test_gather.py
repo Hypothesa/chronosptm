@@ -346,7 +346,8 @@ def test_run_model_files(snapshot):
     assert verify(seal_copy(snapshot)) == []
 
 
-ENGINE_FILES = ["knobs.json", "lifted.xml", "model.json", "model.wasm", "parity.json"]
+ENGINE_FILES = ["fitted-fluxes.f64", "fluxes.json", "knobs.json", "lifted.xml", "model.json", "model.wasm",
+                "parity.json"]
 
 
 def test_run_engine_files(snapshot):
@@ -367,6 +368,8 @@ def test_run_engine_files(snapshot):
     assert listed["runs/run-open-1/engine/model.json"] == "model (compiled by the atlas, sbmlsim-core 0.106.0)"
     assert listed["runs/run-open-1/engine/knobs.json"] == "metadata"
     assert listed["runs/run-open-1/engine/parity.json"] == "computed by the atlas (parity of the engine)"
+    assert listed["runs/run-open-1/engine/fitted-fluxes.f64"] == "simulated by the atlas (sbmlsim-core 0.106.0)"
+    assert listed["runs/run-open-1/engine/fluxes.json"] == "simulated by the atlas (sbmlsim-core 0.106.0)"
     assert verify(seal_copy(snapshot)) == []
 
 
@@ -601,6 +604,30 @@ def test_distances_json_is_sealed_and_listed(snapshot, tmp_path):
                                                                      ).hexdigest()
     assert verify(out) == []
     assert kind_of("runs/distances.json") == "computed by the atlas (distance to measured)"
+
+
+def test_sigma_json_is_sealed_and_listed(snapshot, tmp_path):
+    out = tmp_path / "with-sigma"
+    shutil.copytree(snapshot, out)
+    engine = out / "runs" / "run-open-1" / "engine"
+    knobs = json.loads((engine / "knobs.json").read_text())
+    fluxes = json.loads((engine / "fluxes.json").read_text())
+    # the fluxes the precompute reads come from the parity simulation: every pair's two reactions are columns
+    assert set(fluxes["columns"]) >= {r for p in knobs["reaction_pairs"] for r in (p["forward"], p["reverse"])}
+    assert len(knobs["reaction_pairs"]) == 9 and fluxes["rows"] > 0
+    # what atlas-build precompute writes (invented numbers)
+    write_json(engine / "sigma.json", {"format": "chronosptm-atlas-sigma/1",
+                                       "label": "σ, opposite reactions paired (computed by the atlas)",
+                                       "unit": "k_B/min", "isa": "scalar", "atol": 1e-8,
+                                       "fluxes": "fitted-fluxes.f64", "t": [0.0], "total": [0.25], "bound": [False],
+                                       "missing": [0], "n_pairs": 0, "nodes": [], "unpaired": []})
+    seal(out)
+    listed = {f["path"]: f for f in atlas(out)["files"]}
+    path = "runs/run-open-1/engine/sigma.json"
+    assert listed[path]["kind"] == "σ, opposite reactions paired (computed by the atlas)"
+    assert listed[path]["sha256"] == hashlib.sha256((engine / "sigma.json").read_bytes()).hexdigest()
+    assert verify(out) == []
+    assert kind_of(path) == "σ, opposite reactions paired (computed by the atlas)"
 
 
 def _fixture_numbers(rows: list[dict], key: str) -> list[dict]:

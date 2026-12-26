@@ -1,6 +1,6 @@
 //! `atlas-build bench`: time the distance kernel (and optionally Fréchet) per instruction set on a snapshot,
-//! (`bench changepoints`) the change-point detector on invented series, and (`bench force`) the force layout of Zen
-//! mode on an invented graph.
+//! (`bench changepoints`) the change-point detector on invented series, (`bench force`) the force layout of Zen mode
+//! on an invented graph, and (`bench sigma`) the σ kernels on invented fluxes.
 //!
 //! One thread. `queries` rows, evenly spaced over all rows, are each compared with every row of their pool; the
 //! whole set is repeated until it took at least half a second. Every instruction set must give the bits of the
@@ -594,6 +594,152 @@ pub fn bench_force(o: &ForceOptions) -> Result<Vec<ForceLine>> {
             machine: machine.clone(),
             cpu: cpu.clone(),
         });
+    }
+    Ok(lines)
+}
+
+// ---------------------------------------------------------------- entropy production rate σ
+
+/// Options of `atlas-build bench sigma`.
+#[derive(Debug, Clone)]
+pub struct SigmaOptions {
+    /// Pairs of opposite reactions.
+    pub pairs: usize,
+    /// Times of each pair's series.
+    pub times: usize,
+    /// One instruction set, or every available one.
+    pub isa: Option<Isa>,
+}
+
+impl Default for SigmaOptions {
+    fn default() -> Self {
+        SigmaOptions {
+            pairs: 64,
+            times: 1000,
+            isa: None,
+        }
+    }
+}
+
+/// One line of `atlas-build bench sigma`.
+#[derive(Debug, Clone, Serialize)]
+pub struct SigmaLine {
+    /// `sigma_terms+sigma_total`.
+    pub kernel: &'static str,
+    pub isa: &'static str,
+    /// `near` (the reverse within 25 % of the forward) or `far` (a thousandth to a thousand times it).
+    pub fluxes: &'static str,
+    pub pairs: usize,
+    pub times: usize,
+    pub repeats: usize,
+    pub seconds: f64,
+    pub us_per_call: f64,
+    pub terms_per_s: f64,
+    /// Scalar time over this time, when scalar was measured too.
+    pub speedup: Option<f64>,
+    /// Same terms, flags and totals, bit for bit, as the first instruction set measured.
+    pub same_bits: bool,
+    pub threads: usize,
+    pub machine: String,
+    pub cpu: Option<String>,
+}
+
+/// INVENTED fluxes of `n` terms, as `check-atlas-wasm.mjs --bench` makes them: rates of 1e-4 to 1e2, a tenth of a
+/// side 0; the reverse near the forward (`near`) or anywhere from a thousandth to a thousand times it.
+pub fn sigma_fluxes(n: usize, near: bool) -> (Vec<f64>, Vec<f64>) {
+    let mut seed = 0x51_9a ^ n as u64 ^ u64::from(near);
+    let log_uniform =
+        |lo: f64, hi: f64, seed: &mut u64| (lo.ln() + (hi.ln() - lo.ln()) * lcg(seed)).exp();
+    let mut jf = Vec::with_capacity(n);
+    let mut jr = Vec::with_capacity(n);
+    for _ in 0..n {
+        let f = if lcg(&mut seed) < 0.1 {
+            0.0
+        } else {
+            log_uniform(1e-4, 1e2, &mut seed)
+        };
+        let r = if lcg(&mut seed) < 0.1 {
+            0.0
+        } else if near {
+            f * (1.0 + (lcg(&mut seed) - 0.5) * 0.5)
+        } else {
+            f * log_uniform(1e-3, 1e3, &mut seed)
+        };
+        jf.push(f);
+        jr.push(r);
+    }
+    (jf, jr)
+}
+
+/// Times `sigma_terms` then `sigma_total` of `pairs × times` INVENTED fluxes ([`sigma_fluxes`], near equilibrium and
+/// far from it) per instruction set, on one thread, each repeated until it took at least half a second.
+pub fn bench_sigma(o: &SigmaOptions) -> Result<Vec<SigmaLine>> {
+    if o.pairs == 0 || o.times == 0 {
+        return Err(BuildError::Options(
+            "--pairs and --times must be at least 1".into(),
+        ));
+    }
+    let isas = match o.isa {
+        Some(i) if !i.is_available() => {
+            return Err(BuildError::Kernel(atlas_core::Error::Unavailable(i)))
+        }
+        Some(i) => vec![i],
+        None => Isa::available(),
+    };
+    let n = o
+        .pairs
+        .checked_mul(o.times)
+        .ok_or_else(|| BuildError::Options("--pairs × --times is too large".into()))?;
+    let (machine, cpu) = (machine(), cpu_model());
+    let mut lines = Vec::new();
+    for (name, near) in [("near", true), ("far", false)] {
+        let (jf, jr) = sigma_fluxes(n, near);
+        let (mut v, mut b) = (vec![0.0; n], vec![0u8; n]);
+        let (mut t, mut tb, mut m) = (vec![0.0; o.times], vec![0u8; o.times], vec![0u32; o.times]);
+        let mut run = |isa: Isa| -> Result<Vec<u64>> {
+            atlas_core::sigma_terms(&jf, &jr, 1e-8, isa, &mut v, &mut b)?;
+            atlas_core::sigma_total(&v, &b, o.pairs, o.times, isa, &mut t, &mut tb, &mut m)?;
+            Ok((v.iter().chain(&t).map(|x| x.to_bits()))
+                .chain(b.iter().chain(&tb).map(|&x| u64::from(x)))
+                .chain(m.iter().map(|&x| u64::from(x)))
+                .collect())
+        };
+        let mut reference: Option<(Vec<u64>, Option<f64>)> = None;
+        for &isa in &isas {
+            let bits = run(isa)?;
+            let mut repeats = 0;
+            let start = Instant::now();
+            while repeats == 0 || start.elapsed().as_secs_f64() < 0.5 {
+                std::hint::black_box(run(isa)?);
+                repeats += 1;
+            }
+            let seconds = start.elapsed().as_secs_f64();
+            let per = seconds / repeats as f64;
+            let (same, speedup) = match &reference {
+                None => {
+                    let scalar = (isa == Isa::Scalar).then_some(per);
+                    reference = Some((bits, scalar));
+                    (true, scalar.map(|_| 1.0))
+                }
+                Some((r, scalar)) => (*r == bits, scalar.map(|s| s / per)),
+            };
+            lines.push(SigmaLine {
+                kernel: "sigma_terms+sigma_total",
+                isa: isa.name(),
+                fluxes: name,
+                pairs: o.pairs,
+                times: o.times,
+                repeats,
+                seconds,
+                us_per_call: per * 1e6,
+                terms_per_s: n as f64 / per,
+                speedup,
+                same_bits: same,
+                threads: 1,
+                machine: machine.clone(),
+                cpu: cpu.clone(),
+            });
+        }
     }
     Ok(lines)
 }

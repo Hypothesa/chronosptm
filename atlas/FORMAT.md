@@ -58,7 +58,9 @@ runs/                           registered public runs of phoskintime-models
       model.wasm, model.json    lifted.xml compiled by sbmlsim-core 0.106.0, and its model description
       knobs.json                what the page may set and draw (below)
       parity.json               how the compiled model reproduces the run's stored trajectories (below)
+      fitted-fluxes.f64, fluxes.json  the rate of every reaction at the times of the parity simulation (below)
       changepoints.json         where the stored trajectories change, written by atlas-build precompute (below)
+      sigma.json                the entropy production rate σ as fitted, written by atlas-build precompute (below)
 forge/releases.json             ChronosForge release records (below)
 search.json                     the search index (below)
 similarity/                     written by atlas-build precompute (below)
@@ -140,8 +142,8 @@ the run's licence gate; each is null when the bundle does not hold that file. A 
 
 Written by `atlas/build/engine.py` for every run whose bundle holds `provenance/model/model.xml`, under the same licence
 gate as `model.xml` (`engine` is null otherwise). The gather compiles with Node.js 26 and the `sbmlsim-core` of
-`atlas/web` (`npm ci` there first; `atlas/web/scripts/compile-model.mjs`). `model.wasm` and `model.json` are in
-`engine/` only when `parity.json` has `reproduces: true`. A model that cannot be lifted, compiled, simulated or
+`atlas/web` (`npm ci` there first; `atlas/web/scripts/compile-model.mjs`). `model.wasm`, `model.json`,
+`fitted-fluxes.f64` and `fluxes.json` are in `engine/` only when `parity.json` has `reproduces: true`. A model that cannot be lifted, compiled, simulated or
 compared (no stored trajectories, a stored series the model has no state for), one that differs from its stored
 trajectories, or a machine without Node.js, never fails the gather: `engine/` then holds `knobs.json`, `parity.json`
 with `reproduces: false` and its `reason`, and `lifted.xml` if the model was lifted, and nothing the browser could
@@ -180,6 +182,8 @@ or an edge whose rule has no single `(number) * driver` term equal to the matrix
  "edges": [{"kind": "kinase-site|tf-gene", "from": "K1", "to": "P1_S_5", "param": "atlas_w_K1__P1_S_5", "value": 1.0}],
  "species": [{"sbml_id": "X_P1_S_5", "kind": "kinase|site|tf|mrna|protein", "entity_id": "… or null"}],
  "omitted": [{"what": "…", "why": "…"}],
+ "reaction_pairs": [{"node": "R_P1", "forward": "rx_transcription_P1", "reverse": "rx_mrna_decay_P1"}],
+ "unpaired": ["rx_phospho_decay_P1_S_5"],
  "t_end": 240.0, "measured_times": [0.0, 0.5], "time_unit": "min",
  "solver": {"atol": 1e-08, "rtol": 1e-08, "max_steps": 200000, "from": {"atol": "provenance/config_resolved.yaml: …"}}}
 ```
@@ -197,6 +201,17 @@ as `runs/trajectories.parquet` joins. `t_end` is the last stored trajectory time
 observed ones, both of the rows parity compares (scenario `fit`, sample `best`, no condition). `solver` is the run's own `ode_abs_tol`, `ode_rel_tol` and `ode_max_steps` from its
 `provenance/config_resolved.yaml` (at its top or in `raw_config`); a value it does not state is null, never invented.
 Any field the bundle lacks is null; `label`s are null because the bundle states none.
+
+`reaction_pairs` are the fitted model's opposite reactions, for σ (below). Every reaction of the models is one-way, and
+two reactions are each other's reverse when the net stoichiometry of one (its products' stoichiometries minus its
+reactants'; modifiers are not counted, and a species whose net is 0 is left out) is exactly the negative of the
+other's. In the order of `listOfReactions`, each reaction not yet paired takes the first later one that is its
+negative. Of a pair, `forward` is the reaction that produces a species (a net above 0), the earlier one when both do,
+and `node` is the first species it produces, in its `listOfProducts` (null when it produces none). A reaction whose
+net is empty, or not known (a stoichiometry not stated as a number), pairs with nothing. `unpaired` lists, in the order
+of `listOfReactions`, every reaction of no pair. In a PhosKinTime model, transcription and mRNA decay pair (node
+`R_<G>`), translation and protein decay (`P_<G>`), and the phosphorylation and dephosphorylation of a site
+(`X_<G>_<S>`); the decay of a phosphorylated form is unpaired.
 
 `parity.json`:
 
@@ -220,6 +235,22 @@ that cannot be compared (the model has no state for it, or its baseline is 0) is
 and the others are still compared. `atol` and
 `rtol` are the run's own; when its configuration states none they are sbmlsim-core's own defaults (`atol` 1e-12,
 `rtol` 1e-8, those it gives a PEtab problem) and `tolerances` says so.
+
+The parity simulation also reports the rate of every reaction of the model (its `rx_*` ids, selected after the
+species compared), at the same times. When the run reproduces, the gather keeps them as `fitted-fluxes.f64`, float64
+little-endian, row-major (one row per time, the columns in order; NaN where the simulation gave no value), and
+`fluxes.json`, which describes it:
+
+```json
+{"format": "chronosptm-atlas-fluxes/1", "kind": "simulated by the atlas (sbmlsim-core 0.106.0)",
+ "what": "…", "file": "fitted-fluxes.f64", "dtype": "float64, little-endian", "layout": "…",
+ "columns": ["time", "rx_transcription_P1", "…"], "rows": 9, "units": ["min", "1/min", "…"],
+ "atol": 1e-08, "rtol": 1e-08}
+```
+
+`columns` are `time` and the reactions in the order of `listOfReactions` (those the simulation reports), `rows` the
+number of times, `units` model.json's unit of each column (null where it states none), and `atol` and `rtol` the
+parity simulation's. Both files have the kind "simulated by the atlas (sbmlsim-core 0.106.0)" in `atlas.json`.
 
 ### Change points of the stored trajectories
 
@@ -309,6 +340,38 @@ that is; `total` sums every listed point of the run, all its entities as one ser
 when `n` is 0 (nothing was compared; it is never 0 for "nothing"). The `left_out` lists are the input's. The sums are
 atlas-core's `rss_batch` (below); `isa` names the instruction set that ran, and every instruction set gives the same
 bytes otherwise. The site labels these "computed by the atlas (distance to measured)".
+
+### Entropy production rate σ
+
+`atlas-build precompute <snapshot>` reads the fluxes of every run whose `engine/` holds `fluxes.json` (the run
+reproduces) and the pairs of its `knobs.json`, and writes `engine/sigma.json`, the entropy production rate σ of the
+model as fitted, at the times of the parity simulation. Zen mode's Flow view reads it where the browser cannot run the
+engine, and while the engine warms up; the page computes the same numbers with the same kernels for a scenario. A
+run without `fluxes.json` gets no σ (a `sigma.json` an earlier precompute left there is removed), and that is not an
+error.
+
+`runs/<run_id>/engine/sigma.json`:
+
+```json
+{"format": "chronosptm-atlas-sigma/1", "label": "σ, opposite reactions paired (computed by the atlas)",
+ "unit": "k_B/min", "isa": "avx2", "atol": 1e-08, "fluxes": "fitted-fluxes.f64",
+ "t": [0.0, 5.0], "total": [0.012, null], "bound": [false, true], "missing": [0, 9], "n_pairs": 9,
+ "nodes": [{"node": "R_P1", "forward": "rx_transcription_P1", "reverse": "rx_mrna_decay_P1",
+   "value": [0.0013, null], "bound": [false, false]}],
+ "unpaired": ["rx_phospho_decay_P1_S_5"]}
+```
+
+Each pair of `reaction_pairs` contributes the term (J⁺ − J⁻) · ln(J⁺ / J⁻) at each time, J⁺ the rate of its `forward`
+reaction and J⁻ of its `reverse` (atlas-core's `sigma_terms`, below, with the parity simulation's `atol`), in k_B per
+time unit: `unit` is `k_B/<time_unit>` of `knobs.json`, null when that states none. `nodes` lists the pairs in the order
+of `reaction_pairs`, with each term (`value`) and whether it is a lower bound (`bound`: one of the two rates is at or
+below `atol`, where the logarithm is not resolved). `total` is σ, the sum of the terms at each time (`sigma_total`);
+`missing` counts the terms left out of it (null: a rate the simulation did not give, or a reaction it did not report),
+and `bound` is true when any term summed is a bound, so σ is then at least `total`. `total` is null where every term is
+missing (or no pair exists) and where the sum is not finite; a term that is not finite is null. Nothing is imputed:
+a missing term is never 0. The reactions of `unpaired` are not in σ. `isa` names the instruction set that ran; every
+instruction set gives the same bytes otherwise. The site and `atlas.json` label these "σ, opposite reactions paired
+(computed by the atlas)".
 
 ## forge/releases.json
 
@@ -423,6 +486,28 @@ increasing place; rep_i = (a_0 + a_1) + (a_2 + a_3), with no separate tail; then
 the springs in link order, and the pull, the damping and the positions in node order. Two nodes inside the cut-off are
 less than 320 apart on every axis, so they are in neighbouring cells and no pair the repulsion needs is left out; the
 forces equal the sum over every pair within rounding. A NaN output is the canonical NaN.
+
+**σ terms** (`sigma_terms`, Zen mode, IEEE float64, not float32): for fluxes J⁺ (`jf`) and J⁻ (`jr`) and the solver's
+absolute tolerance `atol` (finite, at least 0), d = jf − jr, s = jf + jr, u = d / s. Either flux not finite: missing,
+the canonical NaN, not a bound. Both above `atol`: d · L, where L = 2u + u · (t2 + t1) when |u| < 1/8 and s is finite
+(z = u · u, w = z · z, t1 = w · (Lg2 + w · (Lg4 + w · Lg6)), t2 = z · (Lg1 + w · (Lg3 + w · (Lg5 + w · Lg7))), fdlibm's
+series for ln((1 + u) / (1 − u)) = ln(jf / jr), its constants Lg1..Lg7), else L = ln(jf / jr) with the log below.
+Exactly one at or below `atol`: the lower bound d · (2u) = 2 (jf − jr)² / (jf + jr), a bound. Both at or below:
++0.0. The computed bound is never above the computed exact term of the same fluxes.
+
+**Natural log** (`ln`, IEEE float64): fdlibm's `__ieee754_log` as libm 0.2.16 writes it (`crates/atlas-core/src/ln.rs`,
+from musl and FreeBSD msun's `e_log.c`): x = 2^k · (1 + f) with √½ ≤ 1 + f < √2, computed on the words of x
+(subnormals scaled by 2^54 first); s = f / (2 + f), z = s · s, w = z · z, t1 = w · (Lg2 + w · (Lg4 + w · Lg6)),
+t2 = z · (Lg1 + w · (Lg3 + w · (Lg5 + w · Lg7))), R = t2 + t1, hfsq = 0.5 · f · f;
+ln x = s · (hfsq + R) + k · ln2_lo − hfsq + f + k · ln2_hi; 1 gives +0, +∞ gives +∞, ±0 gives −∞, and a negative x
+or NaN the canonical NaN. Within 1 ulp of the correctly rounded log; it gives the same bits everywhere, where a
+platform's log (`Math.log`) need not.
+
+**σ total** (`sigma_total`): the terms of P pairs at T times, pair-major (term[p · T + t]); for each time t, the terms
+of the pairs p < 4 · ⌊P / 4⌋ go to accumulator a_(p mod 4), each summed in increasing p from +0.0, then
+σ = (a_0 + a_1) + (a_2 + a_3), then the terms of the remaining pairs added in increasing p. A NaN term is missing: left
+out (an accumulator adds +0.0) and counted. A time's bound flag is set when any of its terms is a bound. No term gives
++0.0 with every term counted missing; a NaN sum (an infinity of each sign) is the canonical NaN.
 
 The method sentence shown with every result: "Linear interpolation of each curve onto R points over its own time
 range (minutes), compared on S points over the range both curves share (at least half of this curve's range), as the

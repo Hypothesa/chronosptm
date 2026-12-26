@@ -302,4 +302,48 @@ impl Lanes4d for Neon {
                 | (vgetq_lane_u64::<1>(b) & 1) << 3) as u32
         }
     }
+    #[inline(always)]
+    fn eq(self, a: D2, b: D2) -> D2 {
+        unsafe { D2(f64s(vceqq_f64(a.0, b.0)), f64s(vceqq_f64(a.1, b.1))) }
+    }
+    #[inline(always)]
+    fn and(self, a: D2, b: D2) -> D2 {
+        unsafe {
+            D2(
+                f64s(vandq_u64(u64s(a.0), u64s(b.0))),
+                f64s(vandq_u64(u64s(a.1), u64s(b.1))),
+            )
+        }
+    }
+    #[inline(always)]
+    fn or(self, a: D2, b: D2) -> D2 {
+        unsafe {
+            D2(
+                f64s(vorrq_u64(u64s(a.0), u64s(b.0))),
+                f64s(vorrq_u64(u64s(a.1), u64s(b.1))),
+            )
+        }
+    }
+    #[inline(always)]
+    fn splat_bits(self, bits: u64) -> D2 {
+        unsafe { D2(f64s(vdupq_n_u64(bits)), f64s(vdupq_n_u64(bits))) }
+    }
+    #[inline(always)]
+    fn add_bits(self, a: D2, b: D2) -> D2 {
+        unsafe {
+            D2(
+                f64s(vaddq_u64(u64s(a.0), u64s(b.0))),
+                f64s(vaddq_u64(u64s(a.1), u64s(b.1))),
+            )
+        }
+    }
+    #[inline(always)]
+    fn shr52(self, a: D2) -> D2 {
+        unsafe {
+            D2(
+                f64s(vshrq_n_u64::<52>(u64s(a.0))),
+                f64s(vshrq_n_u64::<52>(u64s(a.1))),
+            )
+        }
+    }
 }

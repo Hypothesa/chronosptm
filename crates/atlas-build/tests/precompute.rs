@@ -214,6 +214,51 @@ fn distances_input() -> Value {
            "runs": [{"run_id": "invented-run", "study_key": "Invented2026", "left_out": [], "entities": entities}]})
 }
 
+/// Invented reaction rates of the engine folder (σ step): 5 pairs and a lone reaction at 41 times, near equilibrium
+/// and far from it, sides at or below atol, a NaN.
+fn engine_fluxes(engine: &Path) {
+    let pairs: Vec<Value> = (0..5)
+        .map(|k| json!({"node": format!("S{k}"), "forward": format!("rx_f{k}"), "reverse": format!("rx_r{k}")}))
+        .collect();
+    let knobs = json!({"time_unit": "min", "reaction_pairs": pairs, "unpaired": ["rx_lone"]});
+    std::fs::write(
+        engine.join("knobs.json"),
+        serde_json::to_vec(&knobs).unwrap(),
+    )
+    .unwrap();
+    let mut columns = vec!["time".to_string()];
+    for k in 0..5 {
+        columns.extend([format!("rx_f{k}"), format!("rx_r{k}")]);
+    }
+    columns.push("rx_lone".into());
+    let rows = 41;
+    let mut values = Vec::new();
+    for i in 0..rows {
+        values.push(i as f64 * 6.0);
+        for k in 0..5 {
+            let f = 0.1 + ((i * 7 + k * 13) % 29) as f64 / 7.0;
+            let r = match (i + k) % 9 {
+                0 => 0.0,
+                1 => 1e-9,
+                2 => f64::NAN,
+                3 | 4 => f * 1.0001,
+                _ => f * (1.0 + ((i * 3 + k) % 11) as f64 / 3.0),
+            };
+            values.extend([f, r]);
+        }
+        values.push(0.5);
+    }
+    let fluxes = json!({"format": "chronosptm-atlas-fluxes/1", "file": "fitted-fluxes.f64", "columns": columns,
+                        "rows": rows, "atol": 1e-8, "rtol": 1e-8});
+    std::fs::write(
+        engine.join("fluxes.json"),
+        serde_json::to_vec(&fluxes).unwrap(),
+    )
+    .unwrap();
+    let bytes: Vec<u8> = values.iter().flat_map(|v| v.to_le_bytes()).collect();
+    std::fs::write(engine.join("fitted-fluxes.f64"), bytes).unwrap();
+}
+
 fn fresh(name: &str, input: &Value) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR"))
         .join("atlas-build-tests")
@@ -226,6 +271,7 @@ fn fresh(name: &str, input: &Value) -> PathBuf {
     )
     .unwrap();
     std::fs::create_dir_all(dir.join("runs/invented-run/engine")).unwrap();
+    engine_fluxes(&dir.join("runs/invented-run/engine"));
     std::fs::write(
         dir.join("runs/changepoints-input.json"),
         serde_json::to_vec(&changepoints_input()).unwrap(),
@@ -253,14 +299,15 @@ fn run(snapshot: &Path, extra: &[&str]) {
     );
 }
 
-/// The output files of a snapshot, name -> bytes. index.json, changepoints.json and distances.json are also listed
-/// with their `isa` removed, under `<name>~`.
+/// The output files of a snapshot, name -> bytes. index.json, changepoints.json, distances.json and sigma.json are
+/// also listed with their `isa` removed, under `<name>~`.
 fn outputs(snapshot: &Path) -> BTreeMap<String, Vec<u8>> {
     let mut m = BTreeMap::new();
     let similarity = std::fs::read_dir(snapshot.join("similarity")).unwrap();
     let paths = similarity.map(|e| e.unwrap().path()).chain([
         snapshot.join("runs/invented-run/engine/changepoints.json"),
         snapshot.join("runs/distances.json"),
+        snapshot.join("runs/invented-run/engine/sigma.json"),
     ]);
     for path in paths {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
@@ -268,7 +315,14 @@ fn outputs(snapshot: &Path) -> BTreeMap<String, Vec<u8>> {
             continue;
         }
         let bytes = std::fs::read(path).unwrap();
-        if ["index.json", "changepoints.json", "distances.json"].contains(&name.as_str()) {
+        if [
+            "index.json",
+            "changepoints.json",
+            "distances.json",
+            "sigma.json",
+        ]
+        .contains(&name.as_str())
+        {
             let mut v: Value = serde_json::from_slice(&bytes).unwrap();
             v.as_object_mut().unwrap().remove("isa");
             m.insert(format!("{name}~"), serde_json::to_vec(&v).unwrap());
@@ -301,6 +355,7 @@ fn same_bytes_across_runs_threads_and_isas() {
             && want.contains_key("topk.f32")
             && want.contains_key("changepoints.json")
             && want.contains_key("distances.json")
+            && want.contains_key("sigma.json")
     );
     let mut variants: Vec<(&str, Vec<&str>)> = vec![
         ("det-b", vec![]),
@@ -830,6 +885,53 @@ fn bench_force_prints_one_line_per_isa() {
     ] {
         let out = Command::new(env!("CARGO_BIN_EXE_atlas-build"))
             .args(["bench", "force"])
+            .args(bad)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{bad:?}");
+        assert!(out.stdout.is_empty(), "{bad:?}");
+    }
+}
+
+#[test]
+fn bench_sigma_prints_one_line_per_isa_and_spread() {
+    let out = Command::new(env!("CARGO_BIN_EXE_atlas-build"))
+        .args(["bench", "sigma", "--pairs", "8", "--times", "50"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let isas = Isa::available();
+    assert_eq!(lines.len(), 2 * isas.len());
+    for (i, l) in lines.iter().enumerate() {
+        assert_eq!(l["kernel"], "sigma_terms+sigma_total");
+        assert_eq!(l["isa"], isas[i % isas.len()].name());
+        assert_eq!(l["fluxes"], ["near", "far"][i / isas.len()]);
+        assert_eq!(l["same_bits"], true, "{l}");
+        assert_eq!(
+            (l["pairs"].as_u64(), l["times"].as_u64()),
+            (Some(8), Some(50))
+        );
+        assert!(l["terms_per_s"].as_f64().unwrap() > 0.0);
+    }
+    // the speed-up is against scalar, measured first
+    assert_eq!(lines[0]["speedup"], 1.0);
+    for bad in [
+        &["--pairs", "0"][..],
+        &["--times", "x"],
+        &["--nodes", "3"],
+        &["40"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_atlas-build"))
+            .args(["bench", "sigma"])
             .args(bad)
             .output()
             .unwrap();
