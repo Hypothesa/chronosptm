@@ -4,7 +4,9 @@
   // ◆ your change, ▽ measured, each named in the words under the scrubber), the
   // speed, linear or log time, the engine's state, and the data sources (F9). Its height is fixed (panels.ts PANEL):
   // one row of controls over a line of words; narrower than PANEL.transportWide, a second row for the speed, the time
-  // axis, the state and the sources, the words then across its width. `t` is the page's; a pause, a step, the
+  // axis, the state and the sources, the words then across its width. The time takes its words' width on one line
+  // (an unstated unit is long), its number a box wide enough for any label from 0.1 to 9999, so the scrubber stays
+  // put while the time runs. `t` is the page's; a pause, a step, the
   // end of a drag or of a play commits it (to the link). Space and the arrows drive it while the focus is on the page
   // itself or in here, never in a knob, a field or a menu; on the page itself Up and Down stay the page's, to scroll.
   import { fmtNum } from '../plots/segments'
@@ -167,7 +169,7 @@
   .transport-box { container-type: inline-size; }
   .transport {
     box-sizing: border-box; height: var(--h-wide); display: grid; align-items: center; gap: 4px 10px; padding: 8px 14px; border-top: 1px solid var(--atlas-border); background: var(--atlas-surface);
-    grid-template-columns: 40px 36px 36px 84px minmax(160px, 1fr) auto auto auto; grid-template-rows: 34px 13px;
+    grid-template-columns: 40px 36px 36px max-content minmax(160px, 1fr) auto auto auto; grid-template-rows: 34px 13px;
     grid-template-areas: 'play back loop time scrub speed seg end' '. . . . words words words words';
   }
   .play { grid-area: play; }
@@ -183,8 +185,9 @@
   .icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 34px; padding: 0; color: var(--atlas-ink); }
   .icon svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .loop[aria-pressed='true'] { background: var(--atlas-accent); color: var(--atlas-surface); }
-  .time { min-width: 84px; font-size: var(--pkv-text-sm); color: var(--atlas-ink-2); font-variant-numeric: tabular-nums; }
-  .time b { font-size: 1.2rem; color: var(--atlas-ink); }
+  /* one line whatever the unit; the number's box holds six figures (0.1234 to 9999), so the column keeps its width */
+  .time { min-width: 84px; white-space: nowrap; font-size: var(--pkv-text-sm); color: var(--atlas-ink-2); font-variant-numeric: tabular-nums; }
+  .time b { display: inline-block; min-width: 6ch; text-align: end; font-size: 1.2rem; color: var(--atlas-ink); }
   /* the marks share the range's own travel: the thumb's centre runs from half a thumb in, to half a thumb from the end */
   .scrub-col { grid-area: scrub; min-width: 0; }
   .scrubber { --thumb: 18px; position: relative; height: 30px; }
@@ -215,7 +218,7 @@
      so it overrides the rules above of the same weight */
   @container (width < 1100px) {
     .transport {
-      height: var(--h-narrow); grid-template-columns: 40px 36px 36px 84px minmax(0, 1fr); grid-template-rows: 34px 13px 32px;
+      height: var(--h-narrow); grid-template-columns: 40px 36px 36px max-content minmax(0, 1fr); grid-template-rows: 34px 13px 32px;
       grid-template-areas: 'play back loop time scrub' 'words words words words words' 'tools tools tools tools tools';
     }
     .tools { grid-area: tools; display: flex; align-items: center; gap: 10px; min-width: 0; }

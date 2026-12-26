@@ -1106,6 +1106,103 @@ test('at 1024 px the transport keeps the scrubber wide and every control inside 
   expect(fits).toEqual({ over: 0, inside: true })
 })
 
+// The time's words are as long as its unit makes them: with no unit stated, "240 (time unit not stated)". The transport's
+// rows are fixed, so its time column takes those words' width on one line (never wrapping over the words' line under it)
+// and its number a box wide enough for every label from 0.1 to 9999, so the scrubber stays put while the time runs.
+test.describe('the transport with the time unit not stated', () => {
+  test.use({ serviceWorkers: 'block' })
+
+  /** where the time, the status and the words lie in the transport, and the time's own lines */
+  const layout = (page: Page) =>
+    page.evaluate(() => {
+      const q = (id: string) => document.querySelector(`[data-testid=${id}]`) as HTMLElement
+      const tr = q('transport'), cs = getComputedStyle(tr), b = tr.getBoundingClientRect()
+      const inner = { left: b.left + parseFloat(cs.paddingLeft), right: b.right - parseFloat(cs.paddingRight), top: b.top + parseFloat(cs.paddingTop), bottom: b.bottom - parseFloat(cs.paddingBottom) }
+      const row = parseFloat(cs.gridTemplateRows.split(' ')[0])
+      const time = q('time'), tb = time.getBoundingClientRect(), status = q('engine-status').getBoundingClientRect()
+      const words = q('tick-words')?.getBoundingClientRect() ?? null, scrub = q('scrubber').getBoundingClientRect()
+      const range = document.createRange()
+      range.selectNodeContents(time)
+      const runs = [...range.getClientRects()].filter((r) => r.width > 0)
+      const meets = (a: DOMRect, c: DOMRect) => a.left < c.right - 0.5 && c.left < a.right - 0.5 && a.top < c.bottom - 0.5 && c.top < a.bottom - 0.5
+      return {
+        text: time.textContent!.replace(/\s+/g, ' ').trim(),
+        width: tb.width, scrubLeft: scrub.left, height: b.height,
+        // one line: every run of the time's text shares the line of the first (a wrapped run starts under the first's foot)
+        oneLine: runs.every((r) => r.top < runs[0].bottom - 1) && time.scrollWidth <= time.clientWidth + 1,
+        inRow: tb.top >= inner.top - 0.5 && tb.bottom <= inner.top + row + 0.5 && tb.left >= inner.left - 0.5,
+        clearOfScrubber: tb.right <= scrub.left + 0.5,
+        statusInside: status.top >= inner.top - 0.5 && status.bottom <= inner.bottom + 0.5 && status.right <= inner.right + 0.5,
+        clearOfWords: words === null || (!meets(tb, words) && !meets(status, words)),
+      }
+    })
+
+  const sound = async (page: Page, where: string) => {
+    const l = await layout(page)
+    expect(l.text, where).toMatch(/^\S+ \(time unit not stated\)$/)
+    expect({ oneLine: l.oneLine, inRow: l.inRow, clearOfScrubber: l.clearOfScrubber, statusInside: l.statusInside, clearOfWords: l.clearOfWords }, where).toEqual({ oneLine: true, inRow: true, clearOfScrubber: true, statusInside: true, clearOfWords: true })
+    return l
+  }
+
+  for (const [vw, vh] of [[1024, 768], [1100, 768]]) {
+    test(`at ${vw} × ${vh}, the sidebar folded and open, the time reads on one line inside its row`, async ({ page, go }) => {
+      await patchJson(page, 'runs/run-open-1/engine/knobs.json', (k) => (k.time_unit = null))
+      await page.setViewportSize({ width: vw, height: vh })
+      await go(`${MODEL}?cp=1&x=${KNOCKOUT}`)
+      await answered(page)
+      await expect(page.getByTestId('time')).toContainText('(time unit not stated)')
+      // the transport's own width picks its form (at 1100 px folded, exactly PANEL.transportWide: one row); its height is the token
+      const form = async () => {
+        const b = await box(page, 'transport')
+        return { height: b.height, token: b.width < PANEL.transportWide ? PANEL.transportNarrow : PANEL.transport }
+      }
+      await sound(page, 'sidebar folded')
+      let f = await form()
+      expect(f.height).toBe(f.token)
+      await page.getByRole('button', { name: 'Show the navigation' }).click()
+      await sound(page, 'sidebar open')
+      f = await form()
+      expect(f.height).toBe(f.token)
+      expect(f.token).toBe(PANEL.transportNarrow)
+    })
+  }
+
+  test('just wider than PANEL.transportWide (the tightest one-row transport), the time and the state stay in their row', async ({ page, go }) => {
+    await patchJson(page, 'runs/run-open-1/engine/knobs.json', (k) => (k.time_unit = null))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await go(`${MODEL}?cp=1&x=${KNOCKOUT}`)
+    await answered(page)
+    let w = 0
+    for (let vw = 1440, i = 0; i < 4; i++) {
+      w = (await box(page, 'transport')).width
+      if (w >= PANEL.transportWide + 2 && w <= PANEL.transportWide + 12) break
+      vw += PANEL.transportWide + 6 - w
+      await page.setViewportSize({ width: Math.round(vw), height: 900 })
+      await page.waitForTimeout(100)
+    }
+    expect(w).toBeGreaterThanOrEqual(PANEL.transportWide)
+    expect(w).toBeLessThanOrEqual(PANEL.transportWide + 12)
+    const l = await sound(page, `transport ${Math.round(w)} px`)
+    expect(l.height).toBe(PANEL.transport)
+  })
+
+  test('the time keeps its width, and the scrubber its place, while the time runs', async ({ page, go }) => {
+    await patchJson(page, 'runs/run-open-1/engine/knobs.json', (k) => (k.time_unit = null))
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await go(`${MODEL}?t=0`)
+    await answered(page)
+    const seen: { t: string; width: number; scrubLeft: number }[] = []
+    for (const t of ['0', '0.6123', '5', '12.34', '123.4', '240']) {
+      await page.evaluate((h) => (location.hash = h), `#${MODEL}?t=${t}`)
+      await expect(page.getByTestId('time').locator('b')).toHaveText(t)
+      const l = await sound(page, `t = ${t}`)
+      seen.push({ t, width: Math.round(l.width * 2) / 2, scrubLeft: Math.round(l.scrubLeft * 2) / 2 })
+    }
+    expect(new Set(seen.map((s) => s.width)).size, JSON.stringify(seen)).toBe(1)
+    expect(new Set(seen.map((s) => s.scrubLeft)).size, JSON.stringify(seen)).toBe(1)
+  })
+})
+
 // The cards at the desktop's narrowest widths, with the site's sidebar open and folded: no card loses its plot, and no
 // word is cut (the axis words wrap between words only, under the title when the header is tight).
 test.describe('the cards at 1024 and 1280 px', () => {
