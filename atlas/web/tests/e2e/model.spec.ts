@@ -1284,6 +1284,51 @@ test.describe('the cards at 1024 and 1280 px', () => {
     await everyView(page, `1024, narrowed by ${OLD_SIDEBAR} px`)
   })
 
+  // A card's plot box is measured (a ResizeObserver) only at the browser's next rendering update, and the cards of a
+  // row share its height: from Δ at the narrowest cards to fold change, the Protein card's box shrinks by 41 px while
+  // its last measure is still the Δ one. Read in the same task as the change, before any rendering update, every card
+  // must already hold its whole drawing (CI's WebKit read the cards there once: "the drawing ends 36 px below its card").
+  test('at 1024 × 768, as narrow as beside the old sidebar, a card holds its whole drawing before its plot is measured again', async ({ page, go }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await go(`${MODEL}?x=${DOSE}&dd=1`)
+    await answered(page)
+    await narrowByOldSidebar(page)
+    /** go from one view to the next and read every card in the same task, once the next view is in the page (`gone`
+     *  matches nothing): the page's own hashchange handler runs first and its DOM update follows in microtasks */
+    const change = (to: string, gone: string) => page.evaluate(({ h, gone }) => new Promise<string[]>((res) => {
+      const read = () => [...document.querySelectorAll('[data-testid=card]')].flatMap((c) => {
+        const box = c.getBoundingClientRect(), d = c.querySelector('.plot svg')?.getBoundingClientRect()
+        const title = c.querySelector('h3')?.textContent ?? '?'
+        if (!d) return [`${title}: no drawing`]
+        return [
+          ...(d.bottom > box.bottom + 0.5 ? [`${title}: the drawing ends ${Math.round(d.bottom - box.bottom)} px below its card`] : []),
+          ...(d.right > box.right + 0.5 ? [`${title}: the drawing ends ${Math.round(d.right - box.right)} px right of its card`] : []),
+        ]
+      })
+      addEventListener('hashchange', () => {
+        const wait = (n: number): void => {
+          if (!document.querySelector(gone)) return res(read())
+          if (n === 0) return res(['the view did not change within the task'])
+          queueMicrotask(() => wait(n - 1))
+        }
+        queueMicrotask(() => wait(100))
+      }, { once: true })
+      location.hash = h
+    }), { h: `#${MODEL}${to}`, gone })
+    const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    // from Δ to fold change: the Δ note goes, the Protein card's box shrinks by 41 px
+    await expect(page.getByTestId('card').first().getByTestId('delta-axis')).toBeVisible()
+    await frames()
+    expect(await change('', '[data-testid=delta-axis]'), 'fold change after Δ').toEqual([])
+    await readable(page, '1024, narrowed, fold change after Δ')
+    // change points off: measured's spans and the rows they took under the time axis go
+    await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&x=${KNOCKOUT}`)
+    await expect(page.locator('[data-testid=card] line.cp-span').first()).toBeAttached()
+    await frames()
+    expect(await change(`?x=${KNOCKOUT}`, '[data-testid=card] line.cp-span'), 'change points off').toEqual([])
+    await readable(page, '1024, narrowed, change points off')
+  })
+
   test('at 1280 × 800 every card keeps its plot and every word whole', async ({ page, go }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await go(MODEL)

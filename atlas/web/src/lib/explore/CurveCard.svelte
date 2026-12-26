@@ -30,21 +30,25 @@
     marks?: { fitted: readonly Mark[]; changed: readonly Mark[]; measured: readonly Mark[] } | null
   } = $props()
 
-  let width = $state(0)
-  /** the plot's box: what the card's title, legend and note leave */
-  let boxH = $state(0)
+  /** the plot's box (what the card's title, legend and note leave) as last measured, at the browser's rendering update;
+   *  the drawing takes its whole pixels, so it is never larger than the box it was measured in */
+  let box = $state<DOMRectReadOnly | undefined>()
+  const width = $derived(Math.floor(box?.width ?? 0))
+  const boxH = $derived(Math.floor(box?.height ?? 0))
   const ML = 46, MT = 8, MB = 22
   /** the time axis's labels: their baseline below the plot */
   const TICK_Y = 15
-  /** a dose label as this browser lays it out (a hidden probe): its height and the width of a character; the labels
-   *  are at least a line apart, the off-chart ones (with their halo) a line and the halo */
+  /** a dose label as this browser lays it out (a hidden probe): its height and the width of a character, in the
+   *  drawing's own units (the drawing is scaled only while it is fitted into a box that changed, see .plot > svg); the
+   *  labels are at least a line apart, the off-chart ones (with their halo) a line and the halo */
   let probe = $state<SVGTextElement | null>(null)
   let line = $state({ h: 13, ch: 5.6 })
   $effect(() => {
     void width
     if (!probe) return
-    const r = probe.getBoundingClientRect()
-    if (r.height > 0) line = { h: r.height, ch: r.width / (probe.textContent?.length || 1) }
+    const r = probe.getBoundingClientRect(), m = probe.getScreenCTM()
+    const sx = m && m.a > 0 ? m.a : 1, sy = m && m.d > 0 ? m.d : 1
+    if (r.height > 0) line = { h: r.height / sy, ch: r.width / sx / (probe.textContent?.length || 1) }
   })
   const GAP = $derived(Math.ceil(line.h) + 1)
   /** no card loses its plot: the card grows to keep it this tall (its row in Curves.svelte grows with it) */
@@ -282,11 +286,13 @@
   {#if notes.length}
     <p class="note" data-testid="card-note">{@render words(notes.join(' · '))}</p>
   {/if}
-  <div class="plot" bind:clientWidth={width} bind:clientHeight={boxH}>
+  <div class="plot" bind:contentRect={box}>
     {#if !domain}
       <p class="empty-card">{card.empty ?? 'No value to draw.'}</p>
     {:else if width > 0}
-      <svg {width} height={plotH} role="img" aria-label={plotLabel}>
+      <!-- drawn in the plot's box as last measured; from a change of the box to the browser's next rendering update the
+           drawing can be larger than the box is now, and is then fitted into it (its CSS), never hung out of the card -->
+      <svg {width} height={plotH} viewBox="0 0 {width} {plotH}" preserveAspectRatio="none" role="img" aria-label={plotLabel}>
         {#each yTicks as v (v)}
           <line class="grid" x1={ML} x2={ML + iw} y1={y(v)} y2={y(v)} />
           <text class="tick" x={ML - 6} y={y(v) + 3} text-anchor="end">{tick(v)}</text>
@@ -359,7 +365,9 @@
   /* the drawing out of the flow: what the card asks of its row is the plot's least height, never the drawing's (which
      follows the plot, and would keep a stretched row from shrinking back) */
   .plot { position: relative; flex: 1 1 0px; min-height: var(--plot-min); overflow: hidden; }
-  .plot > svg { position: absolute; left: 0; top: 0; }
+  /* the drawing at its own size (width and height above, never larger than its box once measured), and never larger than
+     the box as it is now: only then does the viewBox scale it, to fit */
+  .plot > svg { position: absolute; left: 0; top: 0; max-width: 100%; max-height: 100%; }
   .empty-card { margin: 12px 0; color: var(--atlas-ink-3); font-size: var(--pkv-text-sm); }
   svg { display: block; overflow: visible; }
   .grid { stroke: var(--atlas-grid); }
