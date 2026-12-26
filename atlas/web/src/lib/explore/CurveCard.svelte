@@ -30,11 +30,25 @@
     marks?: { fitted: readonly Mark[]; changed: readonly Mark[]; measured: readonly Mark[] } | null
   } = $props()
 
-  /** the plot's box (what the card's title, legend and note leave) as last measured, at the browser's rendering update;
-   *  the drawing takes its whole pixels, so it is never larger than the box it was measured in */
-  let box = $state<DOMRectReadOnly | undefined>()
-  const width = $derived(Math.floor(box?.width ?? 0))
-  const boxH = $derived(Math.floor(box?.height ?? 0))
+  /** the plot's box (what the card's title, legend and note leave): read at once when it is laid out (as
+   *  bind:clientWidth does), then at each of the browser's rendering updates that change it (a ResizeObserver). The
+   *  drawing takes its whole pixels, so it is never larger than the box it was measured in */
+  let plotEl = $state<HTMLElement | undefined>()
+  let box = $state({ w: 0, h: 0 })
+  $effect(() => {
+    const el = plotEl
+    if (!el) return
+    const read = () => {
+      const r = el.getBoundingClientRect()
+      box = { w: r.width, h: r.height }
+    }
+    read()
+    const ro = new ResizeObserver(read)
+    ro.observe(el)
+    return () => ro.disconnect()
+  })
+  const width = $derived(Math.floor(box.w))
+  const boxH = $derived(Math.floor(box.h))
   const ML = 46, MT = 8, MB = 22
   /** the time axis's labels: their baseline below the plot */
   const TICK_Y = 15
@@ -286,7 +300,7 @@
   {#if notes.length}
     <p class="note" data-testid="card-note">{@render words(notes.join(' · '))}</p>
   {/if}
-  <div class="plot" bind:contentRect={box}>
+  <div class="plot" bind:this={plotEl}>
     {#if !domain}
       <p class="empty-card">{card.empty ?? 'No value to draw.'}</p>
     {:else if width > 0}
