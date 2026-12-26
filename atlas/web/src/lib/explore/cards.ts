@@ -231,8 +231,11 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
   const ps = sbml === null ? undefined : c.parity?.series.find((s) => s.sbml_id === sbml)
   const fold = ps ? /^fold change over t = (.+)$/.exec(ps.scale) : null
   const base = fold ? Number(fold[1]) : null
-  const modelUnit = ps ? (fold ? 'fold change' : (c.units[ps.sbml_id] ?? null)) : null
-  const modelWords = ps ? (fold ? ps.scale : `${modelUnit ?? 'unit not stated'}, as stored`) : "the model's own amounts, as simulated"
+  // a species parity did not compare: its stored curve is in the stored unit; a simulation, in the model's own amounts
+  const storedUnit = sbml === null ? null : (c.units[sbml] ?? null)
+  const asStored = !ps && c.fittedFrom === 'stored'
+  const modelUnit = ps ? (fold ? 'fold change' : storedUnit) : asStored ? storedUnit : null
+  const modelWords = ps && fold ? ps.scale : ps || asStored ? `${modelUnit ?? 'unit not stated'}, as stored` : "the model's own amounts, as simulated"
   let note: string | null = null
 
   /** a result's series on the model's scale: a simulation over its own value at the baseline time */

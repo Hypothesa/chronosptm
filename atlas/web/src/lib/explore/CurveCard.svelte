@@ -17,8 +17,10 @@
   } = $props()
 
   let width = $state(0)
+  /** the plot's box: what the card's title, legend and note leave */
+  let boxH = $state(0)
   const M = { l: 46, r: 14, t: 8, b: 22 }
-  const plotH = $derived(Math.max(60, height - 92))
+  const plotH = $derived(Math.max(60, boxH))
   const iw = $derived(Math.max(10, width - M.l - M.r))
   const ih = $derived(plotH - M.t - M.b)
 
@@ -53,10 +55,10 @@
     }
     return d
   }
-  /** about four round values on the y axis */
+  /** four to six round values on the y axis */
   const yTicks = $derived.by(() => {
     if (!domain) return []
-    const span = domain[1] - domain[0], raw = span / 4, mag = 10 ** Math.floor(Math.log10(raw))
+    const span = domain[1] - domain[0], raw = span / 5, mag = 10 ** Math.floor(Math.log10(raw))
     const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) ?? raw
     const out: number[] = []
     for (let v = Math.ceil(domain[0] / step) * step; v <= domain[1] + 1e-12; v += step) out.push(+v.toPrecision(12))
@@ -83,7 +85,7 @@
       {[card.note, card.derivedWhy, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`)].filter(Boolean).join(' · ')}
     </p>
   {/if}
-  <div class="plot" bind:clientWidth={width}>
+  <div class="plot" bind:clientWidth={width} bind:clientHeight={boxH}>
     {#if !domain}
       <p class="empty-card">{card.empty ?? 'No value to draw.'}</p>
     {:else if width > 0}
@@ -113,7 +115,7 @@
   .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
   .legend li { display: inline-flex; align-items: center; gap: 4px; }
   .note { margin: 2px 0 0; font-size: 0.7rem; color: var(--atlas-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .plot { flex: 1; min-height: 0; }
+  .plot { flex: 1; min-height: 0; overflow: hidden; }
   .empty-card { margin: 12px 0; color: var(--atlas-ink-3); font-size: var(--pkv-text-sm); }
   svg { display: block; overflow: visible; }
   .grid { stroke: var(--atlas-grid); }

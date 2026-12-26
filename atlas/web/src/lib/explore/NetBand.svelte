@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The Explorer's network band: a bar (▸ Network, Cascade | SBGN, how many changes, and when open the legend) over
-  // the drawing (NetCascade.svelte or NetSbgn.svelte), laid out for the band's own size: the layout plus PAD on every
+  // The Explorer's network band: a bar (▸ Network, Cascade | SBGN, how many changes) and when open a one-line legend,
+  // over the drawing (NetCascade.svelte or NetSbgn.svelte), laid out for the band's own size: the layout plus PAD on every
   // side, and in Cascade the 20 px row of lane titles. Closed, the bar alone.
   import { ENGINE_LABEL } from '../engine/engine'
   import type { SimResult } from '../engine/types'
@@ -54,20 +54,18 @@
       <button type="button" aria-pressed={style === 'sbgn'} onclick={() => onstyle('sbgn')}>SBGN</button>
     </span>
     <span class="count" class:some={changes > 0} data-testid="net-changes">{count}</span>
-    {#if open}
-      <span class="legend" data-testid="net-legend">
-        <span><svg width="18" height="8" aria-hidden="true"><line x1="1" x2="17" y1="4" y2="4" class="l-fit" /></svg>as fitted{fittedFrom === 'stored' ? ', stored trajectories' : ''}</span>
-        {#if fittedFrom === 'simulated'}
-          <span><svg width="18" height="8" aria-hidden="true"><line x1="1" x2="17" y1="4" y2="4" class="l-chg" /></svg>your change</span>
-          <span class="muted">both {ENGINE_LABEL}</span>
-          <span><svg width="10" height="12" aria-hidden="true"><line x1="5" x2="5" y1="0" y2="12" class="l-head" /></svg>playhead</span>
-          <span><span class="up">▲</span><span class="down">▼</span> higher / lower than as fitted</span>
-        {:else}
-          <span><svg width="10" height="12" aria-hidden="true"><line x1="5" x2="5" y1="0" y2="12" class="l-head" /></svg>playhead</span>
-        {/if}
-      </span>
-    {/if}
   </div>
+  {#if open}
+    <p class="legend" data-testid="net-legend">
+      <span><svg width="18" height="8" aria-hidden="true"><line x1="1" x2="17" y1="4" y2="4" class="l-fit" /></svg>as fitted{fittedFrom === 'stored' ? ', stored trajectories' : ''}</span>
+      {#if fittedFrom === 'simulated'}
+        <span><svg width="18" height="8" aria-hidden="true"><line x1="1" x2="17" y1="4" y2="4" class="l-chg" /></svg>your change</span>
+        <span class="muted">both {ENGINE_LABEL}</span>
+      {/if}
+      <span><svg width="8" height="12" aria-hidden="true"><line x1="4" x2="4" y1="0" y2="12" class="l-head" /></svg>playhead</span>
+      {#if fittedFrom === 'simulated'}<span><span class="up">▲</span><span class="down">▼</span> higher / lower than as fitted</span>{/if}
+    </p>
+  {/if}
   {#if open}
     <div class="body" data-testid="net-scroll" data-scroll-panel bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       {#if layout && graph && fitted}
@@ -91,7 +89,8 @@
   .seg > button { padding: 2px 10px; }
   .count { color: var(--atlas-ink-2); }
   .count.some { color: var(--atlas-change); font-weight: 700; }
-  .legend { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); white-space: nowrap; overflow: hidden; }
+  .bar > * { flex: none; white-space: nowrap; }
+  .legend { flex: none; display: flex; align-items: center; gap: 14px; height: 22px; margin: 0; padding: 0 14px; color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--atlas-border); }
   .legend > span { display: inline-flex; align-items: center; gap: 4px; }
   .l-fit { stroke: var(--atlas-ink-3); stroke-width: 1.6; }
   .l-chg { stroke: var(--atlas-change); stroke-width: 1.8; stroke-dasharray: 4 2; }

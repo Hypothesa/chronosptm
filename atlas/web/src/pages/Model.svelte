@@ -264,7 +264,7 @@
             <div class="tabs" role="tablist" aria-label="Knobs">
               <button type="button" role="tab" class="on" aria-selected="true">Experiments</button>
               <button type="button" role="tab" aria-selected="false" disabled>Parameters</button>
-              <button type="button" role="tab" aria-selected="false" disabled>Changes{changes ? ` ${changes}` : ''}</button>
+              <button type="button" role="tab" aria-selected="false" disabled>Changes{#if changes}<span class="badge">{changes}</span>{/if}</button>
             </div>
           {:else}
             <b>Knobs</b>
@@ -297,7 +297,9 @@
   .knobs { grid-area: knobs; display: flex; flex-direction: column; min-height: 0; background: var(--atlas-surface); border-left: 1px solid var(--atlas-border); }
   .knobs.rail { align-items: center; padding-top: 6px; gap: 10px; }
   .knobs-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 6px 10px; border-bottom: 1px solid var(--atlas-border); }
-  .knobs-head .tabs { flex: 1; }
+  .knobs-head .tabs { flex: 1; display: flex; flex-wrap: nowrap; gap: 2px; min-width: 0; }
+  .knobs-head .tabs > button { padding: 6px 9px; white-space: nowrap; }
+  .badge { margin-left: 5px; padding: 0 6px; border-radius: 999px; background: var(--atlas-change); color: var(--atlas-surface); font-size: 0.7rem; font-weight: 700; }
   .fold { margin-left: auto; padding: 2px 8px; font-size: 1rem; }
   .vertical { writing-mode: vertical-rl; color: var(--atlas-ink-2); font-weight: 700; font-size: var(--pkv-text-sm); }
   .knobs-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; font-size: var(--pkv-text-sm); }

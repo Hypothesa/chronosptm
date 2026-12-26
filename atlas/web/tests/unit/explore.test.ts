@@ -257,6 +257,19 @@ describe('the curve cards', () => {
     expect(k.empty).toBe('The run stores no curve for this node, and the model does not run here.')
   })
 
+  it('unavailable without parity.json: the stored curves are in their stored unit, as stored, never "as simulated"', () => {
+    const stored = storedResult(STORED, null, KNOBS)!
+    expect([...stored.series.get('X_P1_S_5')!]).toEqual([1, 2, 4])
+    const units = { X_P1_S_5: 'fold change', X_P1_T_9: 'fold change' }
+    const t9 = cardCurves(node('site:P1_T_9'), ctx({ parity: null, fitted: stored, fittedFrom: 'stored', units }))
+    expect(t9.scale).toBe('fold change, as stored')
+    expect(t9.fitted!.map((p) => p.y)).toEqual([1, null, 0.5])
+    // with measured values: the stored fold change on their log2 scale
+    const s5 = cardCurves(node('site:P1_S_5'), ctx({ parity: null, fitted: stored, fittedFrom: 'stored', units }))
+    expect(s5.scale).toBe('log2_fc')
+    expect(s5.fitted!.map((p) => p.y)).toEqual([0, 1, 2])
+  })
+
   it('the CSV: one column per curve named as the legend names it, times in the run’s unit, an empty cell for missing', () => {
     const a = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0, 4] }) }))
     const b = cardCurves(node('site:P1_T_9'), ctx())

@@ -118,25 +118,30 @@ test.describe('the Explorer', () => {
     await go(`${MODEL}?net=open`)
     const split = page.getByTestId('split-band')
     const height = async () => Math.round((await box(page, 'net-band')).height)
-    const drag = async (testid: string, dx: number, dy: number) => {
+    /** drag a splitter from its middle by (dx, dy), or to the point `to`; every point is inside the window (a pointer
+     *  outside it gives Firefox's events no position to follow) */
+    const drag = async (testid: string, dx: number, dy: number, to?: { x?: number; y?: number }) => {
       const b = await box(page, testid)
-      await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+      const x = b.x + b.width / 2, y = b.y + b.height / 2
+      await page.mouse.move(x, y)
       await page.mouse.down()
-      await page.mouse.move(b.x + b.width / 2 + dx, b.y + b.height / 2 + dy, { steps: 6 })
+      await page.mouse.move(to?.x ?? x + dx, to?.y ?? y + dy, { steps: 6 })
       await page.mouse.up()
     }
+    const view = page.viewportSize()!
     await expect(split).toHaveAttribute('role', 'separator')
     await expect(split).toHaveAttribute('aria-valuenow', '320')
     expect(await height()).toBe(320)
-    await drag('split-band', 0, 60)
-    expect(await height()).toBe(380)
-    await expect(split).toHaveAttribute('aria-valuenow', '380')
-    // past the limit: the curves keep their 240 px
-    await drag('split-band', 0, 2000)
+    await drag('split-band', 0, -60)
+    expect(await height()).toBe(260)
+    await expect(split).toHaveAttribute('aria-valuenow', '260')
+    // past the limit (the foot of the window): the curves keep their 240 px
+    await drag('split-band', 0, 0, { y: view.height - 2 })
     const max = Number(await split.getAttribute('aria-valuemax'))
+    expect(max).toBeGreaterThanOrEqual(320)
     expect(await height()).toBe(max)
     expect((await box(page, 'curves')).height).toBeGreaterThanOrEqual(239)
-    await drag('split-band', 0, -2000)
+    await drag('split-band', 0, 0, { y: 2 })
     expect(await height()).toBe(160)
     // the keyboard
     await split.focus()
@@ -155,9 +160,9 @@ test.describe('the Explorer', () => {
     await expect(knobs).toHaveAttribute('aria-valuenow', '330')
     await drag('split-knobs', -100, 0)
     expect(await width()).toBe(430)
-    await drag('split-knobs', -1000, 0)
+    await drag('split-knobs', 0, 0, { x: 2 })
     expect(await width()).toBe(560)
-    await drag('split-knobs', 1000, 0)
+    await drag('split-knobs', 0, 0, { x: view.width - 2 })
     expect(await width()).toBe(280)
     await knobs.focus()
     await page.keyboard.press('ArrowLeft')

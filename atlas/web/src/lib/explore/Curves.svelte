@@ -142,8 +142,10 @@
   .popover li.active, .popover li:hover { background: var(--atlas-accent-soft); }
   .popover .none { margin: 6px 8px; font-size: var(--pkv-text-sm); }
   .views { margin-left: auto; }
-  .line { display: flex; align-items: center; gap: 14px; margin: 6px 12px 0; font-size: var(--pkv-text-sm); color: var(--atlas-ink-2); flex-wrap: wrap; }
+  .line { display: flex; align-items: center; gap: 12px; margin: 6px 12px 0; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); white-space: nowrap; min-width: 0; }
+  .line > span:first-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .line .change { color: var(--atlas-change); }
+  .line .seg > button { padding: 1px 8px; font-size: var(--pkv-text-xs); }
   .chip-toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px dashed var(--atlas-border-strong); border-radius: 999px; padding: 1px 8px; }
   .later { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
   .cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px 12px 12px; align-content: start; }
