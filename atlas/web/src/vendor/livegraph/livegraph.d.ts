@@ -1,5 +1,6 @@
 // chronosptm atlas: types for the vendored livegraph 1.0.0 viewer (viewer.js; MIT, Copyright (c) 2026 Aditya Mishra),
-// written from livegraph's docs/SCHEMA.md and the header of viewer.js. Only what those state is typed here.
+// written from livegraph's docs/SCHEMA.md, the header of viewer.js and its exports (onPick's null is from its pick()
+// code). Only what those state is typed here.
 
 export type Theme = 'midnight' | 'graphite' | 'daylight'
 export type Mode = 'orbit' | 'flow'

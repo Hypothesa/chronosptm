@@ -1,4 +1,4 @@
-<!-- chronosptm atlas: copied from livegraph 1.0.0, zip supplied by the user on 2026-12-25, sha256 c619132138e3a9ade9527c8f3a037753169977d37338a3fe0e2a4ff1897cdd51, MIT, Copyright (c) 2026 Aditya Mishra. See COPIED.md. -->
+<!-- chronosptm atlas: patch list for the files copied from livegraph 1.0.0, zip supplied by the user on 2026-12-25, sha256 c619132138e3a9ade9527c8f3a037753169977d37338a3fe0e2a4ff1897cdd51, MIT, Copyright (c) 2026 Aditya Mishra. See COPIED.md. -->
 
 # Changes to the vendored viewer
 
