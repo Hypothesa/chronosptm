@@ -4,13 +4,17 @@
   // derived (ptmcurve, dotted) on the page's one scale (scale.ts), named in its legend and on its axis, with the
   // playhead at t; in its header the distance to the measured data (distance.ts, on its own comparison scale), as
   // fitted → your change. A missing value is a gap in its line; nothing is drawn between two values the curve does not
-  // have.
+  // have. With "Show where the dynamics change", each curve's change points (changes.ts) in its own line style: a rule
+  // across as fitted (solid) or your change (dashed) at the first time after the change, a dotted span with open ends
+  // at the plot's foot for measured, from the last measured time before the change to the last it spans; a hover names
+  // the curve. Not in the Δ view (its note says so).
   import { fmtNum } from '../plots/segments'
   import type { CardCurves, Pt } from './cards'
+  import { finiteRuns, hoverWords, MIN_RUN, type Mark } from './changes'
   import { fmtDistance, type Distance } from './distance'
   import { deltaDomain, fanDomain, fitLabels, flatPad, leaderOf, offWords, placeLabels, shareLabels } from './dosefan'
 
-  let { card, t, t0, t1, timeUnit, height, chip = null }: {
+  let { card, t, t0, t1, timeUnit, height, chip = null, marks = null }: {
     card: CardCurves
     t: number
     /** the x axis: the run's time span */
@@ -21,6 +25,8 @@
     height: number
     /** the distance of the card's entity to its measured values, as fitted and of your change; null: not measured */
     chip?: { fitted: Distance | null; changed: Distance | null } | null
+    /** the change points of the card's curves, when they are shown (changes.ts); null: not shown */
+    marks?: { fitted: readonly Mark[]; changed: readonly Mark[]; measured: readonly Mark[] } | null
   } = $props()
 
   let width = $state(0)
@@ -158,22 +164,85 @@
   /** words with the tokens a browser would break at their hyphen ("1e-8)", "sbmlsim-core") apart, to keep them whole */
   const pieces = (s: string | null) => (s ?? '').split(/(\S*\w-\w\S*)/).map((t, i) => ({ t, whole: i % 2 === 1 })).filter((p) => p.t)
   const doseWords = $derived(nb(card.labels.doses))
+
+  // ---------------------------------------------------------------- change points
+  /** shown: the tickbox is on, and this is not the Δ view (which draws none) */
+  const cpOn = $derived(marks !== null && !dview)
+  const inRun = (m: Mark) => m.t >= t0 && m.t <= t1
+  const clampY = (v: number) => Math.min(Math.max(v, MTd), MTd + ih)
+  /** as fitted's and your change's: a rule 26 px tall centred on the line where it changes (at its foot where the line
+   *  has no point there on this scale) */
+  const ruleMarks = $derived.by(() => {
+    if (!cpOn || !domain) return []
+    return (['fitted', 'changed'] as const).flatMap((curve) => {
+      const pts = card[curve]
+      if (!pts) return []
+      return marks![curve].filter(inRun).map((m, i) => {
+        const p = pts.find((q) => q.t === m.t)
+        const cy = p && p.y !== null && Number.isFinite(p.y) ? y(p.y) : MTd + ih - 13
+        return { id: `${curve}-${i}`, curve, t: m.t, x: x(m.t), y1: clampY(cy - 13), y2: clampY(cy + 13), words: hoverWords(curve, m) }
+      })
+    })
+  })
+  /** measured's: one span per change, the replicates that share it named together; spans that would overlap stacked */
+  const spanMarks = $derived.by(() => {
+    if (!cpOn || !domain || !card.measuredSeries.length) return []
+    const by = new Map<string, { t: number; after: number; until: number; reps: (string | null)[] }>()
+    for (const m of marks!.measured.filter(inRun)) {
+      const k = `${m.after}\u0000${m.until}`
+      const one = by.get(k)
+      if (one) one.reps.push(m.replicate)
+      else by.set(k, { t: m.t, after: m.after, until: m.until, reps: [m.replicate] })
+    }
+    const rows: number[] = []
+    return [...by.values()].sort((a, b) => a.after - b.after).map((m, i) => {
+      const x1 = x(m.after), x2 = x(m.until)
+      let row = rows.findIndex((end) => end + 8 < x1)
+      if (row < 0) row = rows.push(x2) - 1
+      else rows[row] = x2
+      return { id: i, t: m.t, x1, x2, y: MTd + ih - 7 - row * 9, words: hoverWords('measured', m, m.reps.length > 1 || m.reps[0] !== null ? m.reps : []) }
+    })
+  })
+  /** the change points in words, for the plot's label */
+  const cpWords = $derived(
+    cpOn
+      ? [...(['fitted', 'changed'] as const).map((c) => ({ c, ts: ruleMarks.filter((m) => m.curve === c).map((m) => fmtNum(+m.t.toPrecision(4))) })), { c: 'measured' as const, ts: spanMarks.map((m) => fmtNum(+m.t.toPrecision(4))) }]
+        .filter((p) => p.ts.length).map((p) => `${p.c === 'fitted' ? 'as fitted' : p.c === 'changed' ? 'your change' : 'measured'} at t = ${p.ts.join(', ')}`).join('; ')
+      : '',
+  )
+  /** the card's notes on change points: none found, or measured runs too short to search */
+  const cpNotes = $derived.by(() => {
+    if (!cpOn || !domain) return []
+    const out: string[] = []
+    if (!ruleMarks.length && !spanMarks.length) out.push('no change point on this card’s curves (computed by the atlas, cpdust)')
+    if (card.measuredSeries.some((r) => finiteRuns(r.values).some(([, n]) => n < MIN_RUN))) out.push(`measured runs of fewer than ${MIN_RUN} values have no change point`)
+    return out
+  })
+  let article: HTMLElement | undefined = $state()
+  /** the hover's words, by the pointer */
+  let tip = $state<{ x: number; y: number; right: boolean; text: string } | null>(null)
+  function hover(e: PointerEvent, text: string) {
+    if (!article) return
+    const r = article.getBoundingClientRect()
+    const px = e.clientX - r.left, py = e.clientY - r.top
+    tip = { x: px < r.width / 2 ? px + 12 : r.width - px + 12, y: Math.max(4, py - 34), right: px >= r.width / 2, text }
+  }
   /** the line under the legend: in the Δ view what it leaves out first, then only the notes of the lines it draws */
   const notes = $derived(
     dview
       ? (card.deltaNotes ?? [])
-      : [card.note, card.derivedWhy, ...card.foldNotes, ...card.floorNotes, card.floorDrawn, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`)].filter((n): n is string => !!n),
+      : [card.note, card.derivedWhy, ...card.foldNotes, ...card.floorNotes, card.floorDrawn, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`), ...cpNotes].filter((n): n is string => !!n),
   )
   const plotLabel = $derived(
     dview
       ? `${card.long}, ${card.deltaAxis}: ${card.labels.doses} (${card.doseNote}); as fitted is the zero line; over time`
-      : `${card.long}: ${[card.measured.length ? card.labels.measured : '', card.fitted ? card.labels.fitted : '', card.changed ? card.labels.changed : '', card.doses ? `${card.labels.doses} (${card.doseNote})` : '', card.derived ? card.labels.derived : ''].filter(Boolean).join('; ')}, over time`,
+      : `${card.long}: ${[card.measured.length ? card.labels.measured : '', card.fitted ? card.labels.fitted : '', card.changed ? card.labels.changed : '', card.doses ? `${card.labels.doses} (${card.doseNote})` : '', card.derived ? card.labels.derived : ''].filter(Boolean).join('; ')}, over time${cpWords ? `; change points (computed by the atlas, cpdust): ${cpWords}` : ''}`,
   )
 </script>
 
 {#snippet words(text: string | null)}{#each pieces(text) as p, i (i)}{#if p.whole}<span class="nb">{p.t}</span>{:else}{p.t}{/if}{/each}{/snippet}
 
-<article class="card" data-testid="card" style:min-height="{height}px" style:--plot-min="{PLOT_MIN}px" aria-labelledby="card-{card.key}">
+<article class="card" data-testid="card" bind:this={article} style:min-height="{height}px" style:--plot-min="{PLOT_MIN}px" aria-labelledby="card-{card.key}">
   <header>
     <div class="head-text">
       <h3 id="card-{card.key}">{card.title}</h3>
@@ -236,14 +305,34 @@
           <path class="changed" d={path(card.changed)} />
           {#each card.measured as p, i (i)}<circle class="meas" cx={x(p.t)} cy={y(p.y)} r="3"><title>{card.labels.measured}{p.replicate ? `, replicate ${p.replicate}` : ''}: {fmtNum(p.y)} at {fmtNum(p.t)}{timeUnit ? ` ${timeUnit}` : ''}</title></circle>{/each}
         {/if}
+        <!-- the marks' words are in the plot's label; the pointer gets them as a tip (the plot is one image to a reader) -->
+        {#each ruleMarks as m (m.id)}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <g class="cp cp-{m.curve}" data-testid="cp-mark" data-curve={m.curve} data-t={m.t} onpointerenter={(e) => hover(e, m.words)} onpointerleave={() => (tip = null)}>
+            <line class="cp-rule" x1={m.x} x2={m.x} y1={m.y1} y2={m.y2} />
+            <rect class="cp-hit" x={m.x - 5} y={m.y1} width="10" height={m.y2 - m.y1} />
+          </g>
+        {/each}
+        {#each spanMarks as m (m.id)}
+          <!-- svelte-ignore a11y_no_static_element_interactions -->
+          <g class="cp cp-measured" data-testid="cp-mark" data-curve="measured" data-t={m.t} onpointerenter={(e) => hover(e, m.words)} onpointerleave={() => (tip = null)}>
+            <line class="cp-span" x1={m.x1} x2={m.x2} y1={m.y} y2={m.y} />
+            <circle class="cp-end" cx={m.x1} cy={m.y} r="3.6" />
+            <circle class="cp-end" cx={m.x2} cy={m.y} r="3.6" />
+            <rect class="cp-hit" x={m.x1 - 5} y={m.y - 5} width={m.x2 - m.x1 + 10} height="10" />
+          </g>
+        {/each}
         <line class="playhead" data-testid="playhead" x1={x(head)} x2={x(head)} y1={MTd} y2={MTd + ih} />
       </svg>
     {/if}
   </div>
+  {#if tip && cpOn}
+    <div class="cp-tip" role="tooltip" data-testid="cp-tip" style:left={tip.right ? null : `${tip.x}px`} style:right={tip.right ? `${tip.x}px` : null} style:top="{tip.y}px">{tip.text}</div>
+  {/if}
 </article>
 
 <style>
-  .card { box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; padding: 8px 12px 4px; }
+  .card { position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; padding: 8px 12px 4px; }
   /* where the card is narrow the chip goes under the title, never over it; a title too long for the card breaks
      between its words */
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
@@ -274,5 +363,14 @@
   .chip { margin-left: auto; flex: none; padding: 0 8px; border-radius: 999px; background: var(--atlas-surface-2); color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .chip b { color: var(--atlas-change); }
   .meas { fill: var(--atlas-surface); stroke: var(--atlas-ink); stroke-width: 1.4; }
+  /* change points, each in its curve's style: as fitted solid ink, your change dashed in the change colour, measured a
+     dotted span with open ends like its circles; an unseen box around each takes the pointer */
+  .cp-hit { fill: transparent; pointer-events: all; }
+  .cp-rule { stroke-width: 2.6; pointer-events: none; }
+  .cp-fitted .cp-rule { stroke: var(--atlas-ink); }
+  .cp-changed .cp-rule { stroke: var(--atlas-change); stroke-dasharray: 4 2.5; }
+  .cp-span { stroke: var(--atlas-ink); stroke-width: 1.6; stroke-dasharray: 1.5 2.5; pointer-events: none; }
+  .cp-end { fill: var(--atlas-surface); stroke: var(--atlas-ink); stroke-width: 1.6; pointer-events: none; }
+  .cp-tip { position: absolute; z-index: 5; max-width: 240px; padding: 4px 8px; border-radius: 6px; background: var(--atlas-ink); color: var(--atlas-surface); font-size: var(--pkv-text-xs); line-height: 1.3; pointer-events: none; box-shadow: var(--pkv-shadow-pop); }
   .playhead { stroke: var(--atlas-accent); stroke-width: 1.2; }
 </style>

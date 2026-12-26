@@ -1,12 +1,14 @@
 <script lang="ts">
-  // The Explorer's transport: play or pause and loop, the time, the scrubber with a tick at each measured time, the
+  // The Explorer's transport: play or pause and loop, the time, the scrubber with a tick at each measured time (and,
+  // with "Show where the dynamics change", a ▼ at each change point of the cards' curves, changes.ts), the
   // speed, linear or log time, the engine's state, and the data sources (F9). `t` is the page's; a pause, a step, the
   // end of a drag or of a play commits it (to the link). Space and the arrows drive it while the focus is on the page
   // itself or in here, never in a knob, a field or a menu; on the page itself Up and Down stay the page's, to scroll.
   import { fmtNum } from '../plots/segments'
+  import type { CurveName } from './changes'
   import { advance, frameClock, measuredStep, SPEEDS, timeMap } from './transport'
 
-  let { t = $bindable(), t0, t1, timeUnit, measured, logUnit, status, oncommit }: {
+  let { t = $bindable(), t0, t1, timeUnit, measured, logUnit, status, oncommit, changes = [] }: {
     t: number
     t0: number
     t1: number
@@ -18,7 +20,13 @@
     /** the engine's state in words (transport.ts engineStatus) */
     status: string
     oncommit: (t: number) => void
+    /** the change points of the cards' curves to mark, one per time and curve; empty: none shown */
+    changes?: readonly { t: number; curve: CurveName }[]
   } = $props()
+  /** the scrubber's marks in words: they are unnamed shapes without them */
+  const tickWords = $derived(
+    [measured.length ? `ticks: ${measured.length} measured time${measured.length === 1 ? '' : 's'}` : '', changes.length ? '▼ change points (computed by the atlas, cpdust)' : ''].filter(Boolean).join(' · '),
+  )
 
   let playing = $state(false)
   let loop = $state(false)
@@ -111,13 +119,14 @@
       <div class="track" aria-hidden="true"><div class="done" style:width="{at * 100}%"></div></div>
       <div class="marks" aria-hidden="true">
         {#each measured as m (m)}<span class="mt" data-testid="measured-tick" style:left="{map.pos(m) * 100}%"></span>{/each}
+        {#each changes as c (`${c.curve}:${c.t}`)}<svg class="cpm cpm-{c.curve}" data-testid="cp-tick" data-curve={c.curve} data-t={c.t} width="10" height="8" viewBox="0 0 10 8" style:left="{map.pos(c.t) * 100}%"><path d="M1 1h8L5 7z" /></svg>{/each}
         <span class="head" data-testid="scrub-head" style:left="{at * 100}%"></span>
       </div>
-      <input class="scrub" type="range" min="0" max="1" step={measured.length ? 'any' : 0.01} value={at} aria-label="Time, {timeUnit ?? 'unit not stated'}{log && logUnit !== null ? ', log scale' : ''}" aria-valuetext={words(t)} aria-describedby={measured.length ? 'tick-words' : undefined} data-testid="scrubber"
+      <input class="scrub" type="range" min="0" max="1" step={measured.length ? 'any' : 0.01} value={at} aria-label="Time, {timeUnit ?? 'unit not stated'}{log && logUnit !== null ? ', log scale' : ''}" aria-valuetext={words(t)} aria-describedby={tickWords ? 'tick-words' : undefined} data-testid="scrubber"
         oninput={(e) => { halt(); t = map.time(Number(e.currentTarget.value)) }} onchange={() => oncommit(t)} />
     </div>
     <!-- the marks are unnamed shapes without these words (the range takes every hover, so no tooltip could say it) -->
-    {#if measured.length}<span class="tick-words" id="tick-words" data-testid="tick-words">ticks: {measured.length} measured time{measured.length === 1 ? '' : 's'}</span>{/if}
+    {#if tickWords}<span class="tick-words" id="tick-words" data-testid="tick-words">{tickWords}</span>{/if}
   </div>
   <select class="speed" aria-label="Speed" title="Speed: at 1× the time course takes 8 s" bind:value={speed}>
     {#each SPEEDS as s (s)}<option value={s}>{s}×</option>{/each}
@@ -150,6 +159,12 @@
   .done { height: 100%; background: var(--atlas-accent); }
   .marks { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 0; bottom: 0; }
   .mt { position: absolute; top: 8px; width: 3px; height: 14px; border-radius: 2px; background: var(--atlas-ink-3); transform: translateX(-50%); }
+  /* above the track, by curve: as fitted ink, your change the change colour, measured open like its circles */
+  .cpm { position: absolute; top: 0; transform: translateX(-50%); overflow: visible; }
+  .cpm path { stroke-width: 1.2; stroke-linejoin: round; }
+  .cpm-fitted path { fill: var(--atlas-ink-2); stroke: var(--atlas-ink-2); }
+  .cpm-changed path { fill: var(--atlas-change); stroke: var(--atlas-change); }
+  .cpm-measured path { fill: var(--atlas-surface); stroke: var(--atlas-ink); }
   .head { position: absolute; top: 6px; width: var(--thumb); height: var(--thumb); box-sizing: border-box; border-radius: 50%; background: var(--atlas-surface); border: 3px solid var(--atlas-accent); transform: translateX(-50%); }
   /* the native range over the drawing, unseen but for its focus: it takes the pointer and the keys */
   .scrub { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: transparent; cursor: pointer; }

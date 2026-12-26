@@ -15,6 +15,8 @@ export const ROUTES: Record<string, string> = {
   'study (citation)': '/study/Synthetic2026_atlas_second',
   run: '/run/run-open-1',
   model: '/model/run-open-1',
+  // the band open (the curves' cards then scroll) with the change points shown
+  'model (band open, change points)': '/model/run-open-1?net=open&cp=1',
   site: '/site/P10001-S-5-phospho',
   protein: '/protein/P10001',
   kinase: '/kinase/Z9ZZK6',

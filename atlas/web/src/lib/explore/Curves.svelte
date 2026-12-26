@@ -1,13 +1,15 @@
 <script lang="ts">
   // The Explorer's curves: the entity strip (name, kind, accession, the picker; the cards of the chosen entity, of
-  // what your change moves, or of every node), a line of switches, and the cards (CurveCard.svelte). Folded, one bar.
+  // what your change moves, or of every node), a line of switches ("Show where the dynamics change": each curve's
+  // change points, changes.ts, with their legend under the line), and the cards (CurveCard.svelte). Folded, one bar.
   import { ENGINE_LABEL } from '../engine/engine'
   import { searchEntities, type CardCurves, type CurveView, type ModelEntity } from './cards'
+  import { cpKey, legendWords, type CurveName, type Mark } from './changes'
   import CurveCard from './CurveCard.svelte'
   import type { Distance } from './distance'
   import { PANEL } from './panels'
 
-  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase, chips = null, drawn = '' }: {
+  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase, chips = null, drawn = '', cp = false, oncp = () => {}, marks = null, delta = false, cpWhy = null }: {
     open: boolean
     ontoggle: () => void
     entities: ModelEntity[]
@@ -31,6 +33,15 @@
     chips?: ((card: CardCurves) => { fitted: Distance | null; changed: Distance | null } | null) | null
     /** the scenario whose simulation the cards draw (its share-link text; empty: none) */
     drawn?: string
+    /** "Show where the dynamics change" is ticked (the link's cp=1) */
+    cp?: boolean
+    oncp?: (on: boolean) => void
+    /** the change points of the cards' curves (changes.ts), keyed <node key>:<curve>; null while they are found */
+    marks?: ReadonlyMap<string, readonly Mark[]> | null
+    /** the dose response's Δ view is on: the cards draw no change points */
+    delta?: boolean
+    /** why no change point could be found here */
+    cpWhy?: string | null
   } = $props()
 
   let picking = $state(false)
@@ -66,6 +77,13 @@
   function outside(e: PointerEvent) {
     if (picking && picker && !picker.contains(e.target as Node)) picking = false
   }
+
+  /** each card's change points, while they are shown */
+  const marksOf = (key: string) => (cp && marks ? { fitted: marks.get(cpKey(key, 'fitted')) ?? [], changed: marks.get(cpKey(key, 'changed')) ?? [], measured: marks.get(cpKey(key, 'measured')) ?? [] } : null)
+  /** the legend of the marks: one entry per curve the cards draw (none in the Δ view) */
+  const cpLegend = $derived<CurveName[]>(
+    cp && !delta ? (['fitted', 'changed', 'measured'] as const).filter((c) => cards.some((k) => (c === 'measured' ? k.measured.length > 0 : k[c] !== null))) : [],
+  )
 
   let areaH = $state(0)
   const rowH = $derived(Math.max(220, Math.floor((areaH - 12 - 10) / 2)))
@@ -114,15 +132,32 @@
     <div class="line">
       <span class:change={phase === 'runs'}>{phase === 'runs' ? `your change: ${ENGINE_LABEL}` : phase === 'opening' ? 'opening the model…' : 'the model does not run here: the stored trajectories only'}</span>
       <label class="chip-toggle"><input type="checkbox" checked={ptm} onchange={(e) => onptm(e.currentTarget.checked)} data-testid="derived-toggle" /> derived (ptmcurve)</label>
-      <!-- F10: Similar: off | top k; F8: Show where the dynamics change -->
+      <!-- F10: Similar: off | top k -->
       <span class="later">
         <span class="seg" role="group" aria-label="Similar curves (not available yet)"><button type="button" disabled aria-pressed="true">Similar: off</button><button type="button" disabled aria-pressed="false">top k</button></span>
-        <label class="muted"><input type="checkbox" disabled /> Show where the dynamics change</label>
+        <label class="cp-toggle"><input type="checkbox" checked={cp} onchange={(e) => oncp(e.currentTarget.checked)} data-testid="cp-toggle" /> Show where the dynamics change</label>
       </span>
     </div>
-    <div class="cards" data-scroll-panel bind:clientHeight={areaH} style:grid-auto-rows="minmax({rowH}px, auto)">
+    {#if cpLegend.length}
+      <ul class="cp-legend" data-testid="cp-legend">
+        {#each cpLegend as c (c)}
+          <li>
+            {#if c === 'measured'}
+              <svg width="30" height="12" aria-hidden="true"><line class="l-span" x1="4" x2="26" y1="6" y2="6" /><circle class="l-end" cx="4" cy="6" r="3.2" /><circle class="l-end" cx="26" cy="6" r="3.2" /></svg>
+            {:else}
+              <svg width="10" height="16" aria-hidden="true"><line class="l-{c}" x1="5" x2="5" y1="2" y2="14" /></svg>
+            {/if}
+            {legendWords(c)}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+    {#if cp && cpWhy}<p class="cp-why" role="status">{cpWhy}</p>{/if}
+    <!-- a scroll region the keyboard can reach (it scrolls when the cards are taller than the panel) -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="cards" role="region" aria-label="Curve cards" tabindex="0" data-scroll-panel bind:clientHeight={areaH} style:grid-auto-rows="minmax({rowH}px, auto)">
       {#each cards as card (card.key)}
-        <CurveCard {card} {t} {t0} {t1} {timeUnit} height={rowH} chip={chips?.(card) ?? null} />
+        <CurveCard {card} {t} {t0} {t1} {timeUnit} height={rowH} chip={chips?.(card) ?? null} marks={marksOf(card.key)} />
       {:else}
         <p class="empty" role="status">{empty}</p>
       {/each}
@@ -147,12 +182,22 @@
   .popover li.active, .popover li:hover { background: var(--atlas-accent-soft); }
   .popover .none { margin: 6px 8px; font-size: var(--pkv-text-sm); }
   .views { margin-left: auto; }
-  .line { display: flex; align-items: center; gap: 12px; margin: 6px 12px 0; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); white-space: nowrap; min-width: 0; }
-  .line > span:first-child { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  /* it wraps where the panel is narrow (no switch or word is cut) */
+  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 12px 0; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); min-width: 0; }
+  .line > label, .line .seg { white-space: nowrap; }
   .line .change { color: var(--atlas-change); }
   .line .seg > button { padding: 1px 8px; font-size: var(--pkv-text-xs); }
   .chip-toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px dashed var(--atlas-border-strong); border-radius: 999px; padding: 1px 8px; }
-  .later { margin-left: auto; display: inline-flex; align-items: center; gap: 12px; }
+  .later { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+  .cp-toggle { display: inline-flex; align-items: center; gap: 4px; }
+  .cp-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 12px 0; padding: 0; list-style: none; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
+  .cp-legend li { display: inline-flex; align-items: center; gap: 5px; }
+  .l-fitted { stroke: var(--atlas-ink); stroke-width: 2.6; }
+  .l-changed { stroke: var(--atlas-change); stroke-width: 2.6; stroke-dasharray: 4 2.5; }
+  .l-span { stroke: var(--atlas-ink); stroke-width: 1.6; stroke-dasharray: 1.5 2.5; }
+  .l-end { fill: var(--atlas-surface); stroke: var(--atlas-ink); stroke-width: 1.5; }
+  .cp-why { margin: 4px 12px 0; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
+  .cards:focus-visible { outline: 2px solid var(--atlas-accent); outline-offset: -2px; }
   .cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; padding: 10px 12px 12px; align-content: start; }
   .cards .empty { grid-column: 1 / -1; }
 </style>

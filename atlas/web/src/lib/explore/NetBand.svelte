@@ -1,9 +1,12 @@
 <script lang="ts">
-  // The Explorer's network band: a bar (▸ Network, Cascade | SBGN, how many changes) and when open a one-line legend,
-  // over the drawing (NetCascade.svelte or NetSbgn.svelte), laid out for the band's own size: the layout plus PAD on every
-  // side, and in Cascade the 20 px row of lane titles. Closed, the bar alone.
+  // The Explorer's network band: a bar (▸ Network, Cascade | SBGN, how many changes, "Show where the dynamics change")
+  // and when open a legend, over the drawing (NetCascade.svelte or NetSbgn.svelte), laid out for the band's own size:
+  // the layout plus PAD on every side, and in Cascade the 20 px row of lane titles. Closed, the bar alone. Change points
+  // (changes.ts) tick Cascade's sparklines: as fitted's stand on the foot, your change's hang from the top.
   import { ENGINE_LABEL } from '../engine/engine'
   import type { SimResult } from '../engine/types'
+  import type { Change } from '../wasm/changepoints'
+  import { legendWords } from './changes'
   import type { EvidenceLookup } from './evidence'
   import { cascadeLayout, sbgnLayout, type Graph } from './graph'
   import NetCascade from './NetCascade.svelte'
@@ -11,7 +14,7 @@
   import NetSbgn from './NetSbgn.svelte'
   import { PANEL } from './panels'
 
-  let { open, height, fill, style, changes, graph, fitted, fittedFrom, changed, scaled = null, t, tolerance, evidence, timeUnit, measuredAt, waiting, ontoggle, onstyle }: {
+  let { open, height, fill, style, changes, graph, fitted, fittedFrom, changed, scaled = null, t, tolerance, evidence, timeUnit, measuredAt, waiting, ontoggle, onstyle, cp = false, oncp = () => {}, changepoints = null }: {
     open: boolean
     /** the open band's height in px, its bar included (ignored when `fill`) */
     height: number
@@ -36,6 +39,11 @@
     waiting: string
     ontoggle: () => void
     onstyle: (s: NetStyle) => void
+    /** "Show where the dynamics change" is ticked (the link's cp=1, shared with the curves' tickbox) */
+    cp?: boolean
+    oncp?: (on: boolean) => void
+    /** the model curves' change points, keyed <node key>:fitted | changed; their indices are the results' */
+    changepoints?: ReadonlyMap<string, readonly Change[]> | null
   } = $props()
 
   let bodyW = $state(0)
@@ -59,6 +67,7 @@
       <button type="button" aria-pressed={style === 'sbgn'} onclick={() => onstyle('sbgn')}>SBGN</button>
     </span>
     <span class="count" class:some={changes > 0} data-testid="net-changes">{count}</span>
+    <label class="cp-toggle"><input type="checkbox" checked={cp} onchange={(e) => oncp(e.currentTarget.checked)} data-testid="net-cp-toggle" /> Show where the dynamics change</label>
   </div>
   {#if open}
     <p class="legend" data-testid="net-legend">
@@ -70,13 +79,19 @@
       <span><svg width="8" height="12" aria-hidden="true"><line x1="4" x2="4" y1="0" y2="12" class="l-head" /></svg>playhead</span>
       {#if fittedFrom === 'simulated'}<span><span class="up">▲</span><span class="down">▼</span> higher / lower than as fitted</span>{/if}
       {#if scaled}<span class="muted" data-testid="net-scale">on {scaleName}</span>{/if}
+      {#if cp && style === 'cascade'}
+        <span data-testid="net-cp-legend"><svg width="8" height="12" aria-hidden="true"><line x1="1" x2="7" y1="11.5" y2="11.5" class="l-base" /><line x1="4" x2="4" y1="6" y2="11.5" class="l-cpf" /></svg>{legendWords('fitted')}</span>
+        {#if changed}<span data-testid="net-cp-legend"><svg width="8" height="12" aria-hidden="true"><line x1="1" x2="7" y1="0.5" y2="0.5" class="l-base" /><line x1="4" x2="4" y1="0.5" y2="6" class="l-cpc" /></svg>{legendWords('changed')}</span>{/if}
+      {:else if cp}
+        <span class="muted">change points are ticked in Cascade</span>
+      {/if}
     </p>
   {/if}
   {#if open}
     <div class="body" data-testid="net-scroll" data-scroll-panel bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       {#if layout && graph && fitted}
         {#if style === 'cascade'}
-          <NetCascade {graph} {layout} {fitted} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} />
+          <NetCascade {graph} {layout} {fitted} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} changepoints={cp ? (changepoints ?? undefined) : undefined} />
         {:else}
           <NetSbgn {graph} {layout} {fitted} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} />
         {/if}
@@ -96,8 +111,14 @@
   .count { color: var(--atlas-ink-2); }
   .count.some { color: var(--atlas-change); font-weight: 700; }
   .bar > * { flex: none; white-space: nowrap; }
-  .legend { flex: none; display: flex; align-items: center; gap: 14px; height: 22px; margin: 0; padding: 0 14px; color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-top: 1px solid var(--atlas-border); }
-  .legend > span { display: inline-flex; align-items: center; gap: 4px; }
+  /* one line where it fits; where the band is narrow it wraps (no entry is cut), each entry whole */
+  .legend { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 22px; box-sizing: border-box; margin: 0; padding: 2px 14px; color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); border-top: 1px solid var(--atlas-border); }
+  .legend > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+  /* where the bar is narrow its words go on two lines within the bar, never cut */
+  .bar > .cp-toggle { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--atlas-ink-2); white-space: normal; line-height: 1.1; }
+  .l-base { stroke: var(--atlas-border-strong); stroke-width: 1; }
+  .l-cpf { stroke: var(--atlas-ink-3); stroke-width: 1.2; }
+  .l-cpc { stroke: var(--atlas-change); stroke-width: 1.2; }
   .l-fit { stroke: var(--atlas-ink-3); stroke-width: 1.6; }
   .l-chg { stroke: var(--atlas-change); stroke-width: 1.8; stroke-dasharray: 4 2; }
   .l-head { stroke: var(--atlas-accent); stroke-width: 1.2; }

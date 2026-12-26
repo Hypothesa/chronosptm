@@ -13,6 +13,7 @@
   import type { ModelHandle, SimResult } from '../lib/engine/types'
   import { parseHash, router } from '../lib/route.svelte'
   import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, scaledCurves, solverAtol, storedResult, storedUnits, type CurveView } from '../lib/explore/cards'
+  import { changePoints, scrubberMarks, type Mark, type StoredChangepoints } from '../lib/explore/changes'
   import Curves from '../lib/explore/Curves.svelte'
   import { distance, entityDistance, simulatedRows, type Distances } from '../lib/explore/distance'
   import { evidenceLookup } from '../lib/explore/evidence'
@@ -243,6 +244,38 @@
   )
   /** the band's curves on the page's scale: once per result, never per frame */
   const scaled = $derived(fitted && knobs && data ? scaledCurves(fitted, changed, { knobs, parity: data.parity, units, fittedFrom, scale }) : null)
+  // ---------------------------------------------------------------- where the dynamics change (changes.ts)
+  const cp = $derived(s.cp)
+  /** engine/changepoints.json of the run's engine, read where the model does not run here (file null: it has none) */
+  let storedCp = $state.raw<{ engine: string; file: StoredChangepoints | null } | null>(null)
+  $effect(() => {
+    const engine = data?.run.engine ?? null
+    if (!cp || phase !== 'unavailable' || !engine || storedCp?.engine === engine) return
+    const path = `${engine}/changepoints.json`
+    if (!atlas.snap.has(path)) {
+      storedCp = { engine, file: null }
+      return
+    }
+    atlas.snap.json<StoredChangepoints>(path).then((file) => (storedCp = { engine, file }), () => (storedCp = { engine, file: null }))
+  })
+  let marks = $state.raw<Map<string, Mark[]> | null>(null)
+  let cpWhy = $state<string | null>(null)
+  // on each result (never per frame); the band's other nodes too while its Cascade is shown
+  $effect(() => {
+    const on = cp, cs = cards, f = fitted, c = changed, unav = phase === 'unavailable', engine = data?.run.engine ?? null
+    const st = !engine ? null : storedCp && storedCp.engine === engine ? storedCp.file : undefined
+    const band = s.net === 'open' && s.style === 'cascade' && graph ? graph.nodes : []
+    if (!on || phase === 'opening' || (unav && st === undefined)) {
+      marks = null
+      cpWhy = null
+      return
+    }
+    let gone = false
+    changePoints(cs, unav, { fitted: f, changed: c, stored: st, nodes: band })
+      .then((m) => !gone && ((marks = m), (cpWhy = unav && !st ? 'The snapshot stores no change points of this model (engine/changepoints.json), so only the measured values have them.' : null)))
+      .catch((e) => !gone && ((marks = null), (cpWhy = `The change points could not be found in this browser: ${(e as Error).message}`)))
+    return () => (gone = true)
+  })
   const emptyCards = $derived(
     view === 'changed' ? (changes === 0 ? 'No change yet: every node is as fitted.' : changed ? 'Your change moves no node beyond the engine’s tolerance.' : 'Your change is being simulated…') : 'The model has no node to show.',
   )
@@ -318,6 +351,8 @@
       .sort((a, b) => a - b),
   )
   const logUnit = $derived(firstPositive(measuredTimes, fitted?.times ?? null))
+  /** the scrubber's marks: the cards' change points, not in the Δ view (whose cards draw none) */
+  const scrubCps = $derived(cp && marks && !delta ? scrubberMarks(cards, marks, t0, t1) : [])
 
   // ---------------------------------------------------------------- panels
   const stored0 = loadSizes()
@@ -388,7 +423,7 @@
       <NetBand
         open={s.net === 'open'} height={bandShown} fill={s.plots === 'closed'} style={s.style} {changes}
         {graph} {fitted} {fittedFrom} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {waiting}
-        ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })}
+        ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })} {cp} oncp={(on) => setState({ cp: on })} changepoints={marks}
       />
       {#if s.net === 'open' && s.plots === 'open'}
         <Splitter orientation="horizontal" bind:value={() => bandShown, (v) => (band = v)} min={limits.min} max={limits.max} initial={DEFAULT_SIZES.bandHeight} label="Network band height" testid="split-band" controls="explore-band" oncommit={keepSizes} />
@@ -396,7 +431,7 @@
       <Curves
         open={s.plots === 'open'} ontoggle={() => togglePanel('plots')} {entities} entity={chosen.entity} onentity={(entity) => setState({ entity })}
         {view} onview={(v) => (view = v)} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => (derivedOn = on)} {phase}
-        chips={chipOf} drawn={changed ? changedKey : ''}
+        chips={chipOf} drawn={changed ? changedKey : ''} {cp} oncp={(on) => setState({ cp: on })} {marks} {delta} {cpWhy}
       />
     </div>
     {#if s.knobs === 'open'}
@@ -450,7 +485,7 @@
       {/if}
     </aside>
     <div class="tr">
-      <Transport bind:t {t0} {t1} {timeUnit} measured={measuredTimes} {logUnit} {status} oncommit={commitT} />
+      <Transport bind:t {t0} {t1} {timeUnit} measured={measuredTimes} {logUnit} {status} oncommit={commitT} changes={scrubCps} />
     </div>
   </div>
 {/if}

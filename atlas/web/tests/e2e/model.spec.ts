@@ -248,6 +248,21 @@ test.describe('a model that cannot run here', () => {
     await expect(page.getByTestId('net-legend')).not.toContainText('your change')
   })
 
+  test('the snapshot’s change points mark the stored fit; measured values are searched here', async ({ page, go }) => {
+    await patchParity(page, (p) => Object.assign(p, { reproduces: false, n_failed: 3, reason: '3 of 69 stored points differ beyond the tolerance (invented for this test)' }))
+    await go(`${MODEL}?cp=1`)
+    await answered(page)
+    await expect(page.getByTestId('engine-status')).toHaveText('stored trajectories')
+    const card = page.getByTestId('card').first()
+    await expect(card.locator('h3')).toHaveText('S5 phospho')
+    // engine/changepoints.json: X_P10001_S_5 changes at t = 5 and 60 of its stored times
+    const times = (curve: string) => card.locator(`[data-testid=cp-mark][data-curve=${curve}]`).evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-t'))))
+    await expect.poll(() => times('fitted')).toEqual([5, 60])
+    expect(await times('changed')).toEqual([])
+    expect((await times('measured')).length).toBeGreaterThan(0)
+    await expect(page.getByTestId('cp-legend').locator('li')).toHaveText(['as fitted — change point (computed by the atlas, cpdust)', 'measured — change point (computed by the atlas, cpdust)'])
+  })
+
   test('a browser without wasm SIMD shows the reason', async ({ page, go }) => {
     await page.addInitScript(() => {
       WebAssembly.validate = () => false
@@ -1172,5 +1187,145 @@ test.describe('the cards at 1024 and 1280 px', () => {
     await page.reload()
     await answered(page)
     await expect(nav(page)).toHaveCount(0)
+  })
+})
+
+// Where the dynamics change: each curve of a card (as fitted, your change, measured) gets its change points (atlas-core's
+// cpdust), found on the curve's own values; the band's sparklines tick and the scrubber marks them.
+test.describe('change points', () => {
+  const link = (page: Page) => decodeURIComponent(new URL(page.url()).hash)
+  const DOSE = x(['dose', ['inhibit', 'K10001', 0.8]])
+  const LEGEND = ['as fitted', 'your change', 'measured'].map((c) => `${c} — change point (computed by the atlas, cpdust)`)
+  /** each mark as "<card> <curve> <time> <x>" */
+  const placed = (page: Page) => page.getByTestId('cp-mark').evaluateAll((els) => els.map((e) => `${e.closest('article')!.querySelector('h3')!.textContent} ${e.getAttribute('data-curve')} ${e.getAttribute('data-t')} ${e.querySelector('line')!.getAttribute('x1')}`).sort())
+
+  test('the tickbox marks all three curves and the legend names each', async ({ page, go }) => {
+    await go(`${MODEL}?x=${KNOCKOUT}`)
+    await answered(page)
+    const card = page.getByTestId('card').first()
+    await expect(card.locator('path.changed')).toHaveAttribute('d', /^M/)
+    await expect(page.getByTestId('cp-mark')).toHaveCount(0)
+    await expect(page.getByTestId('cp-legend')).toHaveCount(0)
+    await expect(page.getByTestId('cp-tick')).toHaveCount(0)
+    const tick = page.getByTestId('curves').getByRole('checkbox', { name: 'Show where the dynamics change' })
+    await tick.check()
+    await expect.poll(() => link(page)).toContain('cp=1')
+    // every card of the measured gene: marks on as fitted, your change and measured
+    for (const c of await page.getByTestId('card').all())
+      await expect.poll(() => c.getByTestId('cp-mark').evaluateAll((els) => [...new Set(els.map((e) => e.getAttribute('data-curve')))].sort())).toEqual(['changed', 'fitted', 'measured'])
+    await expect(page.getByTestId('cp-legend').locator('li')).toHaveText(LEGEND)
+    // each mark in its curve's line style: as fitted solid, your change dashed in the change colour, measured a dotted
+    // span with open ends
+    const style = (curve: string) => card.locator(`[data-testid=cp-mark][data-curve=${curve}]`).first().evaluate((g) => {
+      const line = g.querySelector('line')!, cs = getComputedStyle(line)
+      return { stroke: cs.stroke, dash: cs.strokeDasharray, ends: g.querySelectorAll('circle').length }
+    })
+    const ink = await card.locator('path.fitted').evaluate((e) => getComputedStyle(e).stroke)
+    const change = await card.locator('path.changed').evaluate((e) => getComputedStyle(e).stroke)
+    expect(await style('fitted')).toEqual({ stroke: ink, dash: 'none', ends: 0 })
+    expect(await style('changed')).toMatchObject({ stroke: change, ends: 0 })
+    expect((await style('changed')).dash).not.toBe('none')
+    expect(await style('measured')).toMatchObject({ stroke: ink, ends: 2 })
+    expect((await style('measured')).dash).not.toBe('none')
+    // in words in the plot's label
+    await expect(card.getByRole('img')).toHaveAttribute('aria-label', /; change points \(computed by the atlas, cpdust\): as fitted at t = [\d., ]+; your change at t = [\d., ]+; measured at t = [\d., ]+$/)
+    // the scrubber marks each time a card's curve changes, and names them
+    const cardTimes = await page.getByTestId('cp-mark').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-curve')}@${e.getAttribute('data-t')}`))
+    const scrub = await page.getByTestId('cp-tick').evaluateAll((els) => els.map((e) => `${e.getAttribute('data-curve')}@${e.getAttribute('data-t')}`))
+    expect(scrub.length).toBeGreaterThan(0)
+    expect([...new Set(cardTimes)].sort()).toEqual([...scrub].sort())
+    await expect(page.getByTestId('tick-words')).toHaveText('ticks: 9 measured times · ▼ change points (computed by the atlas, cpdust)')
+    // the band's tickbox is the same switch; its sparklines tick (as fitted on the foot, your change from the top) and its
+    // legend names them
+    await page.getByTestId('net-toggle').click()
+    const bandTick = page.getByTestId('net-band').getByRole('checkbox', { name: 'Show where the dynamics change' })
+    await expect(bandTick).toBeChecked()
+    await expect(page.locator('[data-testid=net-cascade] line.tick.fitted').first()).toBeAttached()
+    await expect(page.locator('[data-testid=net-cascade] line.tick.changed').first()).toBeAttached()
+    await expect(page.getByTestId('net-cp-legend')).toHaveText(LEGEND.slice(0, 2))
+    // switching the scale moves no mark: the same curves, times and places
+    const before = await placed(page)
+    expect(before.length).toBeGreaterThan(8)
+    await page.getByTestId('scale').getByRole('button', { name: 'log2 fold change', exact: true }).click()
+    await expect.poll(() => link(page)).toContain('scale=log2')
+    await expect(card.locator('header .scale')).toContainText('log2')
+    await expect.poll(() => placed(page)).toEqual(before)
+    // off on the band: off everywhere, and cp leaves the link
+    await bandTick.uncheck()
+    await expect.poll(() => link(page)).not.toContain('cp=1')
+    await expect(tick).not.toBeChecked()
+    await expect(page.getByTestId('cp-mark')).toHaveCount(0)
+    await expect(page.getByTestId('cp-legend')).toHaveCount(0)
+    await expect(page.locator('[data-testid=net-cascade] line.tick')).toHaveCount(0)
+    await expect(page.getByTestId('cp-tick')).toHaveCount(0)
+    await expect(page.getByTestId('tick-words')).toHaveText('ticks: 9 measured times')
+  })
+
+  test('at 1024 px, the sidebar open, the band’s tickbox and the legends keep every word whole', async ({ page, go }) => {
+    await page.setViewportSize({ width: 1024, height: 768 })
+    await go(`${MODEL}?net=open&cp=1&x=${KNOCKOUT}`)
+    await answered(page)
+    await page.getByRole('button', { name: 'Show the navigation' }).click()
+    await expect(page.locator('nav#side-nav')).toBeVisible()
+    await expect(page.getByTestId('cp-mark').first()).toBeAttached()
+    const bad = await page.evaluate(() => {
+      const out: string[] = []
+      const bar = document.querySelector('[data-testid=net-band] .bar')!.getBoundingClientRect()
+      for (const el of document.querySelectorAll('[data-testid=net-band] .bar label, [data-testid=net-cp-legend], [data-testid=cp-legend] li, [data-testid=curves] .line label')) {
+        const box = el.getBoundingClientRect()
+        const within = el.closest('.bar') ? bar : box
+        const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+        for (let n = walk.nextNode(); n; n = walk.nextNode())
+          for (const m of (n.textContent ?? '').matchAll(/\S+/g)) {
+            const r = document.createRange()
+            r.setStart(n, m.index!)
+            r.setEnd(n, m.index! + m[0].length)
+            const rects = [...r.getClientRects()].filter((x) => x.width > 0)
+            if (rects.length > 1) out.push(`"${m[0]}" is broken across lines`)
+            for (const x of rects) if (x.left < Math.max(box.left, within.left) - 1 || x.right > Math.min(box.right, within.right) + 1 || x.top < within.top - 1 || x.bottom > within.bottom + 1) out.push(`"${m[0]}" leaves its box (${el.textContent!.trim().slice(0, 40)})`)
+          }
+      }
+      return out
+    })
+    expect(bad).toEqual([])
+  })
+
+  test('the hover names the curve', async ({ page, go }) => {
+    await go(`${MODEL}?cp=1&x=${KNOCKOUT}`)
+    await answered(page)
+    const card = page.getByTestId('card').first()
+    const tip = card.getByTestId('cp-tip')
+    const mark = (curve: string) => card.locator(`[data-testid=cp-mark][data-curve=${curve}]`).first()
+    await expect(mark('measured')).toBeAttached()
+    await mark('measured').hover()
+    await expect(tip).toHaveText('measured: changes between t = 5 and 15 (replicates r1 and r2)')
+    // a step or a ramp: drawn at the first time after the change, which is within what the hover names
+    for (const [curve, words] of [['fitted', 'as fitted'], ['changed', 'your change']] as const) {
+      await mark(curve).hover()
+      await expect(tip).toHaveText(new RegExp(`^${words}: changes between t = [\\d.]+ and [\\d.]+$`))
+      const [after, until] = [...(await tip.textContent())!.matchAll(/t = ([\d.]+) and ([\d.]+)/g)][0].slice(1).map(Number)
+      const t = Number(await mark(curve).getAttribute('data-t'))
+      expect(after < t && t <= until, `${after} < ${t} ≤ ${until}`).toBe(true)
+    }
+    await page.mouse.move(0, 0)
+    await expect(tip).toHaveCount(0)
+  })
+
+  test('in the Δ view the marks hide and the tickbox stays', async ({ page, go }) => {
+    await go(`${MODEL}?cp=1&x=${DOSE}&dd=1`)
+    await answered(page)
+    const card = page.getByTestId('card').first()
+    await expect(card.getByTestId('delta-axis')).toBeVisible()
+    await expect(card.locator('path.dose')).toHaveCount(4)
+    await expect(card.getByTestId('card-note')).toContainText('change points are not shown')
+    await expect(page.getByTestId('curves').getByRole('checkbox', { name: 'Show where the dynamics change' })).toBeChecked()
+    await expect(page.getByTestId('cp-mark')).toHaveCount(0)
+    await expect(page.getByTestId('cp-legend')).toHaveCount(0)
+    await expect(page.getByTestId('cp-tick')).toHaveCount(0)
+    // Δ off: the marks are back
+    await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&x=${DOSE}`)
+    await expect(card.getByTestId('delta-axis')).toHaveCount(0)
+    await expect(card.locator('[data-testid=cp-mark][data-curve=fitted]').first()).toBeAttached()
+    await expect(page.getByTestId('cp-legend').locator('li')).toHaveText(LEGEND)
   })
 })

@@ -223,9 +223,20 @@ export const DELTA_NOTE = 'Δ view: only the dose response is drawn, as change f
 /** with the derived (ptmcurve) chip on, the line names it too */
 const DELTA_NOTE_DERIVED = 'Δ view: only the dose response is drawn, as change from as fitted; your change, measured values, the derived (ptmcurve) curve and change points are not shown'
 
+/** A card's measured values as stored (never on the page's scale), one replicate (and condition) over time, ascending:
+ *  what change points are found on (changes.ts). A null is a value that is missing or not finite: it splits the runs. */
+export interface MeasuredSeries {
+  replicate: string | null
+  condition: string | null
+  times: number[]
+  values: (number | null)[]
+}
+
 export interface CardCurves {
   /** the node's key */
   key: string
+  /** the node's species in the model (knobs.json), null where it has none */
+  sbml: string | null
   /** the card's title under its entity ("S5 phospho", "mRNA") and with it ("GENEP1 S5 phospho") */
   title: string
   long: string
@@ -259,6 +270,8 @@ export interface CardCurves {
   /** those, in words, for the card */
   foldNotes: string[]
   measured: { t: number; y: number; replicate: string | null }[]
+  /** the measured values as stored, by replicate, where the card draws them (on any scale); empty where it does not */
+  measuredSeries: MeasuredSeries[]
   /** measured values of the node not drawn, by reason */
   measuredLeftOut: { reason: string; count: number }[]
   fitted: Pt[] | null
@@ -474,9 +487,17 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
   const kind = ENTITY_KIND[n.kind]
   let measured: CardCurves['measured'] = []
   let valueType: string | null = null
+  /** the values as stored at the times the card places (minutes), by replicate: a null kept */
+  const series = new Map<string, MeasuredSeries & { at: [number, number | null][] }>()
   if (entityId && kind) {
     for (const m of c.measured) {
       if (m.entity_id !== entityId || m.entity_kind !== kind || m.study_key !== c.studyKey) continue
+      if (isMinutes(m.time_unit) && isMinutes(c.knobs.time_unit)) {
+        const k = `${m.condition ?? ''}\u0000${m.replicate ?? ''}`
+        let one = series.get(k)
+        if (!one) series.set(k, (one = { replicate: m.replicate, condition: m.condition, times: [], values: [], at: [] }))
+        one.at.push([m.time, finite(m.value) ? m.value : null])
+      }
       if (m.value === null) out('the measured value is null (missing)')
       else if (!Number.isFinite(m.value)) out('the measured value is not finite')
       else if (!isMinutes(m.time_unit)) out(`the measured time unit is ${m.time_unit ?? 'not stated'}, not minutes`)
@@ -519,6 +540,13 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
     }
   }
   const note = [modelNote, notDrawn].filter(Boolean).join(' · ') || null
+  // the values as stored, where the card draws measured values at all (whatever the page's scale drops of them)
+  const measuredSeries: MeasuredSeries[] = measuredDrawn
+    ? [...series.values()].map(({ at, ...one }) => {
+      at.sort((a, b) => a[0] - b[0])
+      return { ...one, times: at.map((p) => p[0]), values: at.map((p) => p[1]) }
+    })
+    : []
 
   // derived (ptmcurve): where it is the measured values' quantity, on the page's scale as they are
   let derived: Pt[] | null = null
@@ -589,8 +617,8 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
     computed.push('Δ of each dose line from as fitted')
   }
   return {
-    key: n.key, title, long: `${ownerName(n, c)} ${title}`, entityId, entityKind: kind ?? null, view, scale, lineScale, note, computed, atol, below,
-    floorNotes: floorParts.map((p) => p.text), atFloor: floors, floorDrawn, noFold, foldNotes: foldParts.map((p) => p.text), measured,
+    key: n.key, sbml, title, long: `${ownerName(n, c)} ${title}`, entityId, entityKind: kind ?? null, view, scale, lineScale, note, computed, atol, below,
+    floorNotes: floorParts.map((p) => p.text), atFloor: floors, floorDrawn, noFold, foldNotes: foldParts.map((p) => p.text), measured, measuredSeries,
     measuredLeftOut: [...left].map(([reason, count]) => ({ reason, count })),
     fitted, changed, derived, doses, doseNote: doses ? 'dose 0 % is the model as fitted' : null, ...delta, derivedWhy, labels, empty,
   }
