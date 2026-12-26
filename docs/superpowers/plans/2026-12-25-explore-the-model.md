@@ -855,9 +855,10 @@ fold change an option at the bottom of the right panel, followed by the curves a
   - **Canonical order, with a spatial grid** (the user's request, 2026-12-26; the scalar reference is the definition):
     each iteration puts every node in a cubic cell of side h ≥ the cut-off radius (300, from `d2 > 90000`), its cell
     computed in shared scalar code; for each node i the candidates are the nodes of the 27 cells around its cell,
-    cells visited z, then y, then x, each −1, 0, +1, nodes within a cell in index order, i itself left out; repulsion
-    summed over the candidates with four accumulators by candidate position mod 4, combined `(a0 + a1) + (a2 + a3)`,
-    then the tail in order; the cut-off as a lane mask; springs and anchor pulls after, in link and node order;
+    cells visited z, then y, then x, each −1, 0, +1, nodes within a cell in index order, i itself left out; the nodes
+    sorted by (cell z, y, x, index) give each node its place; repulsion summed over the candidates with four
+    accumulators by the candidate's place mod 4 (each pair computed once, its term added to both rows), combined
+    `(a0 + a1) + (a2 + a3)`, no separate tail, padding masked (ruled 2026-12-26 after K2's grid round); the cut-off as a lane mask; springs and anchor pulls after, in link and node order;
     positions updated at the end of each iteration; no FMA. It need not equal livegraph's original JS loop or the
     earlier n² order bit for bit; it must equal itself on every ISA, and give the n² forces within rounding.
 - Modify: `lanes/{avx2,neon,wasm}.rs`, `lib.rs`, `wasm_abi.rs` (`atlas_force_layout`), `WASM_ABI.md`,
