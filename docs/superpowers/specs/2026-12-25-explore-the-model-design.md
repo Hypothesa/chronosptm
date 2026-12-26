@@ -231,12 +231,12 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
       more than 3× wider; such a line runs to the chart's edge and its label says where it goes, in words
       ("100 % ↓ to −20.3 by 240 min");
     - one tickbox "Δ" beside the Dose response switch (its accessible name and hover in words: "Δ: each dose as its
-      change from the model as fitted") turns the card into the change view: as fitted is the zero line, and your
-      change and each dose line are drawn as their difference from as fitted on the card's scale (on log2 fold change,
-      log2 of the ratio to as fitted, since the baseline is the same), so the curves fan from top to bottom as the dose
-      grows (on fold change: the difference of the fold changes). The axis reads "Δ <scale> from as fitted (computed by
-      the atlas)"; measured values and change points are
-      not drawn in this view and a line says so; a time where either value is missing is a gap, never zero; the same
+      change from the model as fitted") turns the card into the change view, for the dose response only: as fitted is
+      the zero line, and each dose line (25–100 %) is drawn as its change from as fitted at each time — on fold change
+      FC_dose(t) − FC_fitted(t), on log2 fold change the difference of the log2 values — so the curves read as troughs
+      and bumps stacked from top to bottom as the dose grows. Your change, measured values and change points are not
+      drawn in this view, and a line says so (the user: Δ is for the dose response; no residuals). The axis reads "Δ <scale> from as fitted (computed by
+      the atlas)"; a time where either value is missing is a gap, never zero; the same
       label rules hold; the CSV names each Δ column so. It is in the link (`dd=1`) and is off by default;
   - no "Add an experiment" menu.
 - **How an experiment becomes a model change:** each maps to values of the lifted parameters (built in F2).
