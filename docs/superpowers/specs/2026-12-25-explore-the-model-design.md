@@ -168,7 +168,23 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 - **Curves**, below the band: the entity strip (name, kind, accession, picker), chosen | changed | all, 2×2 cards
   (measured, as fitted, your change; the derived (ptmcurve) curve behind a chip), a distance chip per card, the
   "Show where the dynamics change" tickbox, and **Similar: off | top k**.
-- **Knobs panel**, right, 330 px, hideable to a rail: Experiments | Parameters | Changes.
+- **Scale: fold change by default, log2 fold change as an option** (the user, 2026-12-26: model output and data are
+  positive in general, so a log2 line is not the default view). A control at the bottom of the knobs panel,
+  `Scale: Fold change | log2 fold change`, sets one scale for the whole Explorer: the curve cards (measured, as fitted,
+  your change, the dose lines and the Δ view), the network band (sparklines, the node and edge hover cards' numbers)
+  and the CSV.
+  - Fold change (default): model lines are the fold change over t = 0, positive; measured values stored as log2 fold
+    change are drawn as 2^value and named so ("measured, as fold change from its log2 values (computed by the
+    atlas)"); measured values stored as fold change are drawn as they are. A value at or below the solver's tolerance
+    is drawn as it is (no gap on this scale).
+  - log2 fold change: today's view — log2 of each line, a value at or below the tolerance a gap with its note, a
+    measured value ≤ 0 has no log2 and is left out, counted.
+  - The distance to the measured data does not change with the scale: it stays on the comparison scale of
+    `compute/residuals.ts` (SIMILARITY).
+  - It is in the link (`scale=log2`; fold change is the default and is left out). Zen's node sizes stay on the positive
+    scale (a size cannot be a log).
+- **Knobs panel**, right, 330 px, hideable to a rail: Experiments | Parameters | Changes; the Scale control at its
+  foot.
 - **Transport**, bottom: play, loop, time readout, scrubber with measured-time ticks, speed, linear or log time, engine
   status, Data sources.
 - **Three panels, each can be hidden and resized** (the user's request): the network band, the curves (plots) and the
@@ -187,7 +203,7 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 - **Data sources drawer** for this model.
 - **Unavailable:** a model the engine could not reproduce shows its stored curves, the reason in one sentence, and no
   knobs.
-- **URL state:** `style`, `net=open|closed` (default closed), `plots=open|closed` (default open), `knobs=open|closed`, `t`, `cp=1`, `dd=1` (Δ change view of the dose response), `entity`,
+- **URL state:** `style`, `net=open|closed` (default closed), `plots=open|closed` (default open), `knobs=open|closed`, `t`, `cp=1`, `dd=1` (Δ change view of the dose response), `scale=log2`, `entity`,
   `sim=k[:pool]`, `zen=1`, and the changes as `x=<list>`. Copy link and Share reproduce the view exactly.
 
 ### Knobs
@@ -218,7 +234,8 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
       change from the model as fitted") turns the card into the change view: as fitted is the zero line, and your
       change and each dose line are drawn as their difference from as fitted on the card's scale (on log2 fold change,
       log2 of the ratio to as fitted, since the baseline is the same), so the curves fan from top to bottom as the dose
-      grows. The axis reads "Δ <scale> from as fitted (computed by the atlas)"; measured values and change points are
+      grows (on fold change: the difference of the fold changes). The axis reads "Δ <scale> from as fitted (computed by
+      the atlas)"; measured values and change points are
       not drawn in this view and a line says so; a time where either value is missing is a gap, never zero; the same
       label rules hold; the CSV names each Δ column so. It is in the link (`dd=1`) and is off by default;
   - no "Add an experiment" menu.

@@ -615,6 +615,35 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
 - [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
 - [ ] **Step 5:** Commit `feat(atlas): experiments, parameters and changes in one knob layout`.
 
+### Task F6b: Scale — fold change by default, log2 fold change as an option
+
+The user's request (2026-12-26): model output and data are positive in general; fold change is the default view, log2
+fold change an option at the bottom of the right panel, followed by the curves and the network alike. Spec: the
+"Scale" bullet.
+
+**Files:**
+- Create: `atlas/web/src/lib/explore/scale.ts`: `type ViewScale = 'fc' | 'log2'`;
+  `toView(value: number | null, from: 'fc' | 'log2fc', to: ViewScale, atol: number): {v: number | null, why?: string}`
+  (measured and model alike; null stays null; ≤ 0 has no log2 → null with its reason; at or below atol on log2 → null
+  with the tolerance note; on fc drawn as it is) and the scale's words for legends, axes and CSV columns.
+- Modify: `cards.ts` (every line through `toView`; `lineScale` words per scale; the dose lines, the 3× span rule and
+  `deltaLines` on the view scale), `CurveCard.svelte` (axis words), `KnobsPanel` foot (`Scale: Fold change | log2 fold
+  change`, a segmented control from the theme tokens), `url.ts` (`scale=log2`, default left out), the network band's
+  sparklines and hover cards (`netView.svelte.ts`, `NetNodeCard`, edge card numbers), the CSV export.
+- Not changed: `distance.ts` and `compute/residuals.ts` (the distance stays on the comparison scale); Zen sizes.
+- Test: unit `scale.test.ts`, `cards.test.ts`, `url.test.ts`; e2e.
+
+- [ ] **Step 1:** Tests:
+  - unit `fold change is the default and every line is positive`;
+  - unit `measured log2 values are drawn as 2^value on fold change and named so`;
+  - unit `on log2 a value at or below atol is a gap with its note, on fold change it is drawn`;
+  - unit `a measured value ≤ 0 has no log2 and is counted`;
+  - unit `scale=log2 round-trips and fold change is left out of the link`;
+  - unit `the distance does not change with the scale`;
+  - e2e `the scale control at the foot of the knobs panel switches the cards, the band's hover card and the CSV`.
+- [ ] **Step 2:** → FAIL. **Step 3:** Implement. **Step 4:** → PASS.
+- [ ] **Step 5:** Commit `feat(atlas): fold change by default, log2 fold change as an option`.
+
 ### Task F7: Transport
 
 **Files:**
