@@ -91,7 +91,6 @@ def test_what_was_left_out_is_counted_with_its_reason(snapshot):
 
 def test_every_join_failure_is_listed(snapshot):
     joins = {(j["section"], j["item"]) for j in atlas(snapshot)["joins"]}
-    assert ("runs", "run-open-1: example.kinopt.zip: Z9ZZS3-T-30-phospho") in joins   # KinOpt site not measured
     for run in ("run-open-1", "run-open-2"):                                          # T10001 is not in the study
         assert ("runs", f"{run}: protein T10001") in joins and ("runs", f"{run}: rna T10001") in joins
     trajectories = rows(snapshot / "runs" / "trajectories.parquet")
@@ -112,11 +111,6 @@ def test_the_three_kinds_stay_apart(snapshot):
 
 
 def test_times_are_in_minutes_and_missing_stays_null(snapshot):
-    contributions = rows(snapshot / "runs" / "kinopt_contributions.parquet")
-    assert {c["time_min"] for c in contributions} == {0.0, 1.0, 2.5, 5.0, 10.0, 20.0, 45.0, 90.0}
-    assert {c["time_unit"] for c in contributions} == {"min"}
-    unjoined = {c["site_id"] for c in contributions if c["entity_id"] is None}
-    assert unjoined == {"Z9ZZS3-T-30-phospho"}                          # kept, with a null id, and listed
     measurements = rows(snapshot / "export" / "measurements.parquet")
     assert {m["time_unit"] for m in measurements} == {"minutes"}
     assert all(m["sigma"] is None or m["sigma"] >= 0 for m in measurements)
@@ -268,18 +262,23 @@ def test_a_home_folder_never_reaches_a_sealed_snapshot(inputs, tmp_path):
         seal(out)
 
 
-def test_tfopt_weights_and_contributions_are_model_values_of_the_run(snapshot):
-    weights = rows(snapshot / "runs" / "tfopt_weights.parquet")
-    assert {(w["tf_id"], w["target_id"]) for w in weights} >= {("Z9ZZT1", "Z9ZZG1"), ("Z9ZZT2", "Z9ZZG2")}
-    assert {w["target_id"] for w in weights if w["entity_id"] is None} == {"Z9ZZG4"}   # not a transcript of the study
-    assert {w["entity_id"] for w in weights if w["entity_id"]} == {"Z9ZZG1", "Z9ZZG2", "Z9ZZG3"}
-    contributions = rows(snapshot / "runs" / "tfopt_contributions.parquet")
-    assert contributions and all(c["time_unit"] is None and c["time_min"] is None for c in contributions)
-    joins = {(j["item"], j["reason"]) for j in atlas(snapshot)["joins"]}
-    assert any(item == "run-open-1: synthetic-study.tfopt.zip" and "no time unit" in why for item, why in joins)
-    assert any(item == "run-open-1: synthetic-study.tfopt.zip: Z9ZZG4" for item, _ in joins)
-    files = {f["path"]: f["kind"] for f in atlas(seal_copy(snapshot))["files"]}
-    assert files["runs/tfopt_weights.parquet"] == files["runs/tfopt_contributions.parquet"] == "model"
+def test_gather_writes_no_companion_tables(inputs, snapshot):
+    # a registry may keep a run's KinOpt and TFOpt bundles next to it (the invented one does, for run-open-1): the
+    # gather reads none of them, so no table of theirs, no bundle and no "companions" field reaches the snapshot
+    import tomllib
+
+    registry = Path(tomllib.loads(inputs.read_text())["models"]["root"])
+    assert {p.name for p in registry.rglob("*") if p.name.endswith((".kinopt.zip", ".tfopt.zip"))} == {
+        "example.kinopt.zip", "synthetic-study.tfopt.zip"}
+    for name in ("kinopt_contributions.parquet", "tfopt_weights.parquet", "tfopt_contributions.parquet"):
+        assert not (snapshot / "runs" / name).exists(), name
+    assert [p for p in snapshot.rglob("*") if p.name.endswith((".kinopt.zip", ".tfopt.zip"))] == []
+    runs = json.loads((snapshot / "runs" / "runs.json").read_text())["runs"]
+    assert runs and all("companions" not in r for r in runs)
+    assert set(atlas(snapshot)["sections"]["runs"]) == {"runs", "trajectories", "note"}
+    assert [j for j in atlas(snapshot)["joins"] if ".kinopt.zip" in j["item"] or ".tfopt.zip" in j["item"]] == []
+    files = {f["path"] for f in atlas(seal_copy(snapshot))["files"]}
+    assert not {f for f in files if "kinopt" in f or "tfopt" in f}
 
 
 def seal_copy(snapshot: Path) -> Path:

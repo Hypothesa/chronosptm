@@ -41,16 +41,10 @@ runs/                           registered public runs of phoskintime-models
   changepoints-input.json       the stored trajectories atlas-build searches for change points (below)
   distances-input.json          each run's measured values paired with its stored fitted values (below)
   distances.json                each run's distance to the measured data, written by atlas-build precompute (below)
-  kinopt_contributions.parquet  kind "model": run_id, study_key, bundle, bundle_id, site_id, entity_id (null if the
-                                study does not hold the site), kinase_id, kinase_gene, time, time_unit, time_min (null
-                                if the bundle states no unit), contribution (KinOpt's contributions table)
-  tfopt_weights.parquet         kind "model": run_id, study_key, bundle, bundle_id, tf_id, tf_gene, target_id,
-                                target_gene, entity_id (the study's transcript, or null), alpha (TFOpt's edge_weights)
-  tfopt_contributions.parquet   kind "model": run_id, study_key, bundle, bundle_id, tf_id, tf_gene, target_id,
-                                entity_id, time, time_unit, time_min, contribution (TFOpt's contributions table)
   <run_id>/                     RUN_CARD.json, run_spec.toml, the mechanism file, DATA_LICENSE.md, and the bundle
-                                (<bundle>.pkt.zip) and its .kinopt.zip/.tfopt.zip companions when each is at most the
-                                embed limit; otherwise runs.json links the registry's released file
+                                (<bundle>.pkt.zip) when it is at most the embed limit; otherwise runs.json links the
+                                registry's released file. A run's KinOpt and TFOpt bundles (.kinopt.zip, .tfopt.zip),
+                                if its registry folder keeps them, are not gathered
     model.xml                   the fitted SBML: the bundle's provenance/model/model.xml, unchanged
     petab/v1/, petab/v2/        the bundle's PEtab problems, every file unchanged, if it has them
     engine/                     the model the Explore page simulates (below), when the bundle has a fitted SBML
@@ -123,9 +117,9 @@ recompute the curve for another length scale. It is present only for sources tha
 "sha256", "bundle_schema", "bundle_id", "embedded": true|false, "path": "runs/<run_id>/<file> or null", "url": "… or
 null"}, "model": "runs/<run_id>/model.xml or null", "petab_v1": "runs/<run_id>/petab/v1/problem.yaml or null",
 "petab_v2": "runs/<run_id>/petab/v2/problem.yaml or null", "engine": "runs/<run_id>/engine or null", "mechanism":
-{"file", "sha256", "path"}, "sbml": [{"inside_bundle": "<path>"}], "companions": ["<file>"],
-"licence": {…}, "entities": ["<entity_id>"], "layers": [<bundle manifest layers>], "producer": {…}, "rivals":
-["<run_id>"], "data_ref": {"records_sha256", "api_version", "n_records", …}}], "note": "…"}`
+{"file", "sha256", "path"}, "sbml": [{"inside_bundle": "<path>"}], "licence": {…}, "entities": ["<entity_id>"],
+"layers": [<bundle manifest layers>], "producer": {…}, "rivals": ["<run_id>"], "data_ref": {"records_sha256",
+"api_version", "n_records", …}}], "note": "…"}`
 
 A run is in the snapshot only if all hold: its card is under `models/` with `visibility` public; `pktmodels.licence.load`
 reads its study's licence record (and its measured drive's) and `pktmodels.licence.may_publish_bundle` allows each;

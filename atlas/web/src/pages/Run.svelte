@@ -11,7 +11,6 @@
   import { PANELS } from '../vendor/pkv/lib/panels/registry'
   import RivalsSection from '../lib/sections/RivalsSection.svelte'
   import MissesSection from '../lib/sections/MissesSection.svelte'
-  import { Companion } from '../lib/data/companion'
   import Table, { type Col } from '../lib/ui/Table.svelte'
   import type { RunEntry } from '../lib/data/types'
 
@@ -31,20 +30,7 @@
     const rivals = (run.rivals ?? []).map((r) => runs.find((x) => x.run_id === r)).filter((x): x is RunEntry => !!x)
     const missingRivals = (run.rivals ?? []).filter((r) => !runs.some((x) => x.run_id === r))
     const prov: AtlasProvenance = await atlas.provenance([`model (${id}), drawn by the viewer’s panels from the bundle’s own tables`], [run.study_key], run.bundle.path ? [run.bundle.path, P.runs] : [P.runs], [atlas.licenceLine('run', id)])
-    const companions = []
-    for (const c of run.companions ?? []) {
-      const path = dir + c
-      const listed = atlas.snap.entry(path)
-      let tables: string[] = []
-      let manifest: Record<string, any> | null = null
-      if (listed) {
-        const comp = await Companion.open(atlas.snap, path).catch(() => null)
-        tables = comp?.tables() ?? []
-        manifest = comp?.manifest ?? null
-      }
-      companions.push({ file: c, path, listed, tables, manifest, tool: c.endsWith('.kinopt.zip') ? 'KinOpt' : c.endsWith('.tfopt.zip') ? 'TFOpt' : 'companion' })
-    }
-    return { run, mech, spec, lic, rivals, missingRivals, prov, companions }
+    return { run, mech, spec, lic, rivals, missingRivals, prov }
   }
   const p = load().then((d) => {
     if (d?.run.bundle.embedded && d.run.bundle.path) {
@@ -175,21 +161,6 @@
       {:else}<p class="empty">The run names no rival{d.missingRivals.length ? ` that this snapshot holds (named but absent: ${d.missingRivals.join(', ')})` : ''}.</p>{/if}
     </section>
     <section class="block" aria-labelledby="h-miss"><h2 id="h-miss">What the model misses, against the public export (computed by the atlas)</h2><MissesSection {atlas} runs={[r]} /></section>
-    <section class="block" aria-labelledby="h-comp">
-      <h2 id="h-comp">Companion bundles</h2>
-      {#if !d.companions.length}<p class="empty">No KinOpt or TFOpt companion.</p>{/if}
-      {#each d.companions as c (c.file)}
-        <div class="box">
-          <h3>{c.tool}: {c.file}</h3>
-          {#if c.listed}
-            <p><a href={atlas.snap.url(c.path)} download={c.file}>Download {c.file}</a> · sha256 <code class="sha">{c.listed.sha256}</code></p>
-            {#if c.manifest}<p class="lede">{c.manifest.producer ? `${Object.entries(c.manifest.producer).filter(([k, v]) => /version/.test(k) && v).map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}{c.manifest.bundle_schema ? ` · schema ${c.manifest.bundle_schema}` : ''}{c.manifest.bundle_id ? ` · ${c.manifest.bundle_id}` : ''}</p>{/if}
-            <p class="lede">Tables: {c.tables.join(', ')}.</p>
-            <p class="lede">{c.tool === 'KinOpt' ? 'Its contributions, knockouts and the atlas’s “remove kinase” are on each site’s and kinase’s page' : c.tool === 'TFOpt' ? 'Its edge weights, contributions, knockout effects and the atlas’s “remove TF” are on each TF’s and mRNA’s page' : ''}. The full set of {c.tool === 'KinOpt' ? 'kinopt-vis' : c.tool === 'TFOpt' ? 'tfopt-vis' : 'viewer'} panels is not drawn here (see GAPS): download the bundle and open it in {c.tool === 'KinOpt' ? `kinopt-vis (${viewer.kinopt_vis?.demo ?? 'demo'})` : c.tool === 'TFOpt' ? `tfopt-vis (${viewer.tfopt_vis?.demo ?? 'demo'})` : 'its viewer'}.</p>
-          {:else}<p class="empty">{c.file} is not in this snapshot.</p>{/if}
-        </div>
-      {/each}
-    </section>
   {/if}
 {:catch e}
   <div class="alert" role="alert">{(e as Error).message}</div>

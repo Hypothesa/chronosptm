@@ -4,7 +4,6 @@
   import { href } from '../lib/route.svelte'
   import MeasuredSection from '../lib/sections/MeasuredSection.svelte'
   import RegulatorsTable from '../lib/sections/RegulatorsTable.svelte'
-  import KinoptSection from '../lib/sections/KinoptSection.svelte'
   import ModelSection from '../lib/sections/ModelSection.svelte'
   import MissesSection from '../lib/sections/MissesSection.svelte'
   import SimilarSection from '../lib/sections/SimilarSection.svelte'
@@ -32,7 +31,6 @@
   {:else}
     <section class="block" aria-labelledby="h-meas"><h2 id="h-meas">Measured and derived</h2><MeasuredSection {atlas} entityId={id} kinds={['ptm_site']} /></section>
     <section class="block" aria-labelledby="h-reg"><h2 id="h-reg">Regulators</h2><RegulatorsTable {atlas} ids={[id]} /></section>
-    <section class="block" aria-labelledby="h-kin"><h2 id="h-kin">KinOpt</h2><KinoptSection {atlas} siteId={id} /></section>
     <section class="block" aria-labelledby="h-mod"><h2 id="h-mod">Fitting runs</h2><ModelSection {atlas} entityId={id} kinds={['ptm_site']} /></section>
     <section class="block" aria-labelledby="h-miss">
       <h2 id="h-miss">What the model misses (computed by the atlas)</h2>

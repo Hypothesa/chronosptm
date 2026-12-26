@@ -5,7 +5,7 @@ import { readRows, type ReadStats } from './parquet'
 import type { Snapshot } from './snapshot'
 import type { AtlasProvenance } from '../../vendor/pkv/lib/export/settings'
 import type {
-  Contribution, TfoptContribution, TfoptWeight, CurveRow, DerivedSource, Edge, Entity, ForgeRelease, LicenceRecord, Measurement, NetNode, NetworkSource, Row, RunEntry, SearchEntry,
+  CurveRow, DerivedSource, Edge, Entity, ForgeRelease, LicenceRecord, Measurement, NetNode, NetworkSource, Row, RunEntry, SearchEntry,
   SimilarityIndex, Study, Trajectory,
 } from './types'
 
@@ -23,9 +23,6 @@ export const P = {
   edges: 'network/edges.parquet',
   runs: 'runs/runs.json',
   trajectories: 'runs/trajectories.parquet',
-  contributions: 'runs/kinopt_contributions.parquet',
-  tfoptWeights: 'runs/tfopt_weights.parquet',
-  tfoptContributions: 'runs/tfopt_contributions.parquet',
   forge: 'forge/releases.json',
   search: 'search.json',
   simIndex: 'similarity/index.json',
@@ -90,17 +87,6 @@ export class Atlas {
   }
   trajectories = (entityId: string) => this.once(`t:${entityId}`, () => this.rows<Trajectory>(P.trajectories, { entity_id: entityId }))
   trajectoriesOfRun = (runId: string) => this.once(`tr:${runId}`, () => this.rows<Trajectory>(P.trajectories, { run_id: runId }))
-  contributions = (entityId: string) => this.once(`k:${entityId}`, () => this.rows<Contribution>(P.contributions, { entity_id: entityId }))
-  contributionsOfKinase = (kinaseId: string) => this.once(`kk:${kinaseId}`, () => this.rows<Contribution>(P.contributions, { kinase_id: kinaseId }))
-  contributionsOfRun = (runId: string) => this.once(`kr:${runId}`, () => this.rows<Contribution>(P.contributions, { run_id: runId }))
-  private optional<T>(path: string, where: Record<string, any>): Promise<T[]> {
-    return this.snap.has(path) ? this.rows<T>(path, where) : Promise.resolve([])
-  }
-  tfoptWeightsOfTf = (tf: string) => this.once(`tw:${tf}`, () => this.optional<TfoptWeight>(P.tfoptWeights, { tf_id: tf }))
-  tfoptWeightsOfEntity = (id: string) => this.once(`twe:${id}`, () => this.optional<TfoptWeight>(P.tfoptWeights, { entity_id: id }))
-  tfoptWeightsOfRun = (run: string) => this.once(`twr:${run}`, () => this.optional<TfoptWeight>(P.tfoptWeights, { run_id: run }))
-  tfoptContributionsOfEntity = (id: string) => this.once(`tce:${id}`, () => this.optional<TfoptContribution>(P.tfoptContributions, { entity_id: id }))
-  tfoptContributionsOfTf = (tf: string) => this.once(`tct:${tf}`, () => this.optional<TfoptContribution>(P.tfoptContributions, { tf_id: tf }))
 
   // ------------------------------------------------------------------ forge, search, similarity
   forge = () => this.once('forge', () => this.snap.json<{ releases: ForgeRelease[]; note: string | null }>(P.forge))
@@ -145,7 +131,7 @@ export class Atlas {
     const studies = lic.filter((l) => l.scope === 'study')
     const per = (ls: LicenceRecord[]) => (ls.length ? ls.map((l) => `${l.key}: ${l.license ?? 'not stated'}`).join('; ') : 'no licence record')
     const run = /^runs\/([^/]+)\//.exec(path)
-    if (run && !['trajectories.parquet', 'kinopt_contributions.parquet', 'runs.json'].includes(run[1])) {
+    if (run && !['trajectories.parquet', 'runs.json'].includes(run[1])) {
       const l = this.licence('run', run[1])
       if (l) return `run ${run[1]}: ${l.license ?? 'not stated'}`
     }
@@ -168,7 +154,6 @@ export const KIND = {
   measured: (study: string) => `measured, ${study}`,
   derived: 'derived (ptmcurve)',
   model: (run: string) => `model (${run})`,
-  kinopt: 'model (KinOpt)',
 } as const
 
 /** A site's canonical id `ACC-RES-POS-ptm` in parts, or null for any other id. */

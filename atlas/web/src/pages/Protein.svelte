@@ -4,12 +4,11 @@
   import MeasuredSection from '../lib/sections/MeasuredSection.svelte'
   import RegulatorsTable from '../lib/sections/RegulatorsTable.svelte'
   import ModelSection from '../lib/sections/ModelSection.svelte'
-  import TfoptSection from '../lib/sections/TfoptSection.svelte'
   import SimilarSection from '../lib/sections/SimilarSection.svelte'
 
   let { atlas, acc }: { atlas: Atlas; acc: string } = $props()
   async function load() {
-    const [ents, nodes, edges, contribs] = await Promise.all([atlas.entities(), atlas.nodes().catch(() => []), atlas.edges().catch(() => []), atlas.contributionsOfKinase(acc).catch(() => [])])
+    const [ents, nodes, edges] = await Promise.all([atlas.entities(), atlas.nodes().catch(() => []), atlas.edges().catch(() => [])])
     const mine = ents.filter((e) => e.protein === acc || e.uniprot_id === acc || e.entity_id === acc)
     const sites = mine.filter((e) => e.entity_kind === 'ptm_site')
     const kinds = [...new Set(mine.filter((e) => e.entity_id === acc).map((e) => e.entity_kind))]
@@ -18,8 +17,8 @@
       gene: mine.find((e) => e.gene)?.gene ?? nodes.find((n) => n.id === acc)?.gene ?? null,
       sites,
       kinds,
-      isKinase: out.some((e) => e.edge_type === 'enzyme->site') || contribs.length > 0,
-      isTf: out.some((e) => e.edge_type === 'tf->gene') || (await atlas.tfoptWeightsOfTf(acc).catch(() => [])).length > 0,
+      isKinase: out.some((e) => e.edge_type === 'enzyme->site'),
+      isTf: out.some((e) => e.edge_type === 'tf->gene'),
       inNetwork: nodes.some((n) => n.id === acc),
       known: mine.length > 0 || nodes.some((n) => n.id === acc),
     }
@@ -43,7 +42,6 @@
     <section class="block"><h2>Fitting runs</h2><ModelSection {atlas} entityId={acc} kinds={['protein', 'transcript']} /></section>
   {/if}
   <section class="block"><h2>Regulators of the gene</h2><RegulatorsTable {atlas} ids={[acc]} /></section>
-  <section class="block"><h2>TFOpt (this mRNA)</h2><TfoptSection {atlas} mrna={acc} /></section>
   {#if d.kinds.length}<section class="block"><h2>Similar curves</h2><SimilarSection {atlas} entityId={acc} /></section>{/if}
 {:catch e}
   <div class="alert" role="alert">{(e as Error).message}</div>

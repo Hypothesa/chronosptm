@@ -2,8 +2,6 @@
   import type { Atlas } from '../lib/data/atlas'
   import { href } from '../lib/route.svelte'
   import RegulatorsTable from '../lib/sections/RegulatorsTable.svelte'
-  import KinoptSection from '../lib/sections/KinoptSection.svelte'
-  import TfoptSection from '../lib/sections/TfoptSection.svelte'
 
   let { atlas, id, kind }: { atlas: Atlas; id: string; kind: 'kinase' | 'tf' } = $props()
   async function load() {
@@ -22,11 +20,6 @@
     <span class="sub"><code>{id}</code> {#if d.measured}· <a href={href('protein', id)}>its own measured values</a>{/if} {#if d.inNetwork}· <a href={href('network', id)}>network</a>{/if}</span>
   </header>
   <section class="block"><h2>{kind === 'kinase' ? 'Target sites' : 'Target genes'} (network)</h2><RegulatorsTable {atlas} ids={[id]} direction="out" /></section>
-  {#if kind === 'kinase'}
-    <section class="block"><h2>KinOpt</h2><KinoptSection {atlas} kinaseId={id} /></section>
-  {:else}
-    <section class="block"><h2>TFOpt</h2><TfoptSection {atlas} tfId={id} /></section>
-  {/if}
 {:catch e}
   <div class="alert" role="alert">{(e as Error).message}</div>
 {/await}

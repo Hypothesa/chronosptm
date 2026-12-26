@@ -15,8 +15,6 @@ EMBED_BYTES = 50 * 1024 * 1024
 TEXT = (".json", ".html", ".toml", ".md", ".cff", ".txt", ".csv", ".tsv", ".yaml", ".svg", ".xml")
 KIND = {"export/measurements.parquet": "measured", "derived/curves.parquet": "derived",
         "derived/observations.parquet": "measured (as ptmcurve read it)", "runs/trajectories.parquet": "model",
-        "runs/kinopt_contributions.parquet": "model", "runs/tfopt_weights.parquet": "model",
-        "runs/tfopt_contributions.parquet": "model",
         "runs/changepoints-input.json": "computed by the atlas (change-point input from the stored trajectories)",
         "runs/distances-input.json": "computed by the atlas (distance input from the stored trajectories and the "
                                      "measured values)",
@@ -41,7 +39,7 @@ def kind_of(path: str) -> str:
         return KIND[path]
     if path.startswith("similarity/"):
         return "similarity (resampled for comparison)"
-    if path.startswith("runs/") and path.endswith((".pkt.zip", ".kinopt.zip", ".tfopt.zip")):
+    if path.startswith("runs/") and path.endswith(".pkt.zip"):
         return "model bundle"
     parts = path.split("/")
     if parts[0] == "runs" and parts[2:] == ["model.xml"]:

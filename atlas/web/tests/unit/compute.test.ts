@@ -4,10 +4,9 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { baselinesOf, residuals, sharedPoints, fitSummaries, entityFits, layerFits, signPatterns, comparisonScale } from '../../src/lib/compute/residuals'
 import { fittedParameterCount } from '../../src/lib/compute/params'
-import { checkAdditivity, removeRegulator, ADDITIVITY_BOUND } from '../../src/lib/compute/additivity'
+import { checkAdditivity, removeRegulator } from '../../src/lib/compute/additivity'
 import { Snapshot } from '../../src/lib/data/snapshot'
 import { Atlas } from '../../src/lib/data/atlas'
-import { Companion } from '../../src/lib/data/companion'
 import type { Measurement, Trajectory } from '../../src/lib/data/types'
 import { SNAPSHOT, folderFetcher, haveSnapshot } from './helpers'
 
@@ -151,48 +150,6 @@ describe('remove a regulator (computed by the atlas)', () => {
 
 describe.skipIf(!haveSnapshot)('demo snapshot: atlas computations', () => {
   const load = async () => new Atlas(await Snapshot.load({ base: './data/', fetcher: folderFetcher(SNAPSHOT), cache: null }))
-
-  it('KinOpt: estimated = Σ contributions per site and time, to the stated bound (independent sum)', async () => {
-    const a = await load()
-    const run = (await a.runs()).runs.find((r) => (r.companions ?? []).some((c) => c.endsWith('.kinopt.zip')))!
-    const path = `runs/${run.run_id}/${run.companions!.find((c) => c.endsWith('.kinopt.zip'))}`
-    const k = await Companion.open(a.snap, path)
-    const est = (await k.table('estimated')) as { site_id: string; time: number; value: number }[]
-    const con = (await k.table('contributions')) as { site_id: string; kinase_id: string; time: number; contribution: number }[]
-    // independent: sum with a plain object keyed by site and time
-    const sum: Record<string, number> = {}
-    for (const c of con) sum[`${c.site_id}@${c.time}`] = (sum[`${c.site_id}@${c.time}`] ?? 0) + c.contribution
-    let worst = 0
-    for (const e of est) worst = Math.max(worst, Math.abs(e.value - sum[`${e.site_id}@${e.time}`]) / Math.max(1, Math.abs(e.value)))
-    expect(worst).toBeLessThanOrEqual(ADDITIVITY_BOUND)
-    const chk = checkAdditivity(est.map((e) => ({ target: e.site_id, time: e.time, value: e.value })), con.map((c) => ({ target: c.site_id, regulator: c.kinase_id, time: c.time, contribution: c.contribution })))
-    expect([...chk.values()].every((c) => c.ok)).toBe(true)
-    expect(chk.size).toBe(new Set(est.map((e) => e.site_id)).size)
-    // a site with two kinases: without one = the other's contribution
-    const site = [...new Set(con.map((c) => c.site_id))].find((s) => new Set(con.filter((c) => c.site_id === s).map((c) => c.kinase_id)).size === 2)!
-    const [x, y] = [...new Set(con.filter((c) => c.site_id === site).map((c) => c.kinase_id))]
-    const rm = removeRegulator(est.map((e) => ({ target: e.site_id, time: e.time, value: e.value })), con.map((c) => ({ target: c.site_id, regulator: c.kinase_id, time: c.time, contribution: c.contribution })), site, x)!
-    for (const r of rm) expect(Math.abs(r.without - con.find((c) => c.site_id === site && c.kinase_id === y && c.time === r.time)!.contribution)).toBeLessThanOrEqual(1e-12)
-  })
-
-  it('TFOpt: estimated = Σ contributions per mRNA; removing a TF reproduces TFOpt’s own knockout AUCs (trapezoid)', async () => {
-    const a = await load()
-    const run = (await a.runs()).runs.find((r) => (r.companions ?? []).some((c) => c.endsWith('.tfopt.zip')))!
-    const t = await Companion.open(a.snap, `runs/${run.run_id}/${run.companions!.find((c) => c.endsWith('.tfopt.zip'))}`)
-    const est = ((await t.table('estimated')) as { mrna: string; time: number; value: number }[]).map((e) => ({ target: e.mrna, time: e.time, value: e.value }))
-    const con = ((await t.table('contributions')) as { mrna: string; tf: string; time: number; contribution: number }[]).map((c) => ({ target: c.mrna, regulator: c.tf, time: c.time, contribution: c.contribution }))
-    const chk = checkAdditivity(est, con)
-    expect([...chk.values()].every((c) => c.ok)).toBe(true)
-    const ko = (await t.table('knockout_effects')) as { mrna: string; tf: string; baseline_auc: number; knockout_auc: number }[]
-    expect(ko.length).toBeGreaterThan(0)
-    const trap = (xs: number[], ys: number[]) => xs.slice(1).reduce((s, x, i) => s + ((x - xs[i]) * (ys[i + 1] + ys[i])) / 2, 0)
-    for (const k of ko) {
-      const rm = removeRegulator(est, con, k.mrna, k.tf)!
-      const ts = rm.map((r) => r.time)
-      expect(Math.abs(trap(ts, rm.map((r) => r.estimate)) - k.baseline_auc)).toBeLessThanOrEqual(1e-9 * Math.max(1, k.baseline_auc))
-      expect(Math.abs(trap(ts, rm.map((r) => r.without)) - k.knockout_auc)).toBeLessThanOrEqual(1e-9 * Math.max(1, k.baseline_auc))
-    }
-  })
 
   it('residuals of each run against the export equal an independent computation', async () => {
     const a = await load()

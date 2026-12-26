@@ -5,7 +5,7 @@
   import type { Atlas } from '../data/atlas'
   import { P } from '../data/atlas'
   import type { RunEntry } from '../data/types'
-  import { Companion } from '../data/companion'
+  import { BundleZipSource } from '../../vendor/pkv/lib/sources/zip'
   import AtlasPanel from '../ui/AtlasPanel.svelte'
   import Table, { type Col } from '../ui/Table.svelte'
   import OverlayPlot from '../plots/OverlayPlot.svelte'
@@ -15,9 +15,22 @@
 
   let { atlas, runs }: { atlas: Atlas; runs: RunEntry[] } = $props()
 
-  async function bundleOf(r: RunEntry): Promise<Companion | null> {
+  // the run's own .pkt.zip (checked against its sha256 in atlas.json), its tables read as rows, as stored: rows(name)
+  // is null when the bundle has no tables/<name>.parquet. The Parquet decoder loads with the first table read.
+  async function bundleOf(r: RunEntry): Promise<{ rows(name: string): Promise<Record<string, unknown>[] | null> } | null> {
     if (!r.bundle.embedded || !r.bundle.path || !atlas.snap.has(r.bundle.path)) return null
-    return Companion.open(atlas.snap, r.bundle.path)
+    const src = new BundleZipSource(r.bundle.path.split('/').pop()!, await atlas.snap.bytes(r.bundle.path))
+    return {
+      async rows(name) {
+        if (!src.list().includes(`tables/${name}.parquet`)) return null
+        const [{ parquetMetadataAsync, parquetReadObjects }, { compressors }] = await Promise.all([import('hyparquet'), import('../data/parquet-decode')])
+        const buf = await src.read(`tables/${name}.parquet`)
+        const file = { byteLength: buf.byteLength, slice: (s: number, e?: number) => buf.slice(s, e) }
+        const rows = (await parquetReadObjects({ file, metadata: await parquetMetadataAsync(file), compressors })) as Record<string, unknown>[]
+        for (const row of rows) for (const k in row) if (typeof row[k] === 'bigint') row[k] = Number(row[k])
+        return rows
+      },
+    }
   }
 
   async function load() {
@@ -28,8 +41,8 @@
       runs.map(async (r) => {
         const traj = await atlas.trajectoriesOfRun(r.run_id)
         const b = await bundleOf(r).catch(() => null)
-        const params = b && b.has('tables/parameters.parquet') ? await b.table('parameters') : null
-        const metrics = b && b.has('tables/metrics.parquet') ? await b.table('metrics') : null
+        const params = b ? await b.rows('parameters') : null
+        const metrics = b ? await b.rows('metrics') : null
         const k = params ? fittedParameterCount(params) : null
         return { run: r, traj, k, metrics, set: residuals(r.run_id, study, meas, traj, baselinesOf(r, st?.baseline_time ?? null)), bundleFile: b ? r.bundle.path : null }
       }),

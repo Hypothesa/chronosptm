@@ -13,7 +13,7 @@
   })
   const hits = $derived<Hit[]>(search(entries, q, 60))
   const a = $derived(atlas.json)
-  const SECTION_WORDS: Record<string, string> = { export: 'Public export (measured values)', derived: 'ptmcurve curves (derived)', network: 'Networks (ptmweave)', runs: 'Model runs (phoskintime-models, KinOpt, TFOpt)', forge: 'ChronosForge releases', similarity: 'Similar curves' }
+  const SECTION_WORDS: Record<string, string> = { export: 'Public export (measured values)', derived: 'ptmcurve curves (derived)', network: 'Networks (ptmweave)', runs: 'Model runs (phoskintime-models)', forge: 'ChronosForge releases', similarity: 'Similar curves' }
   const counts = (s: Record<string, unknown>) => Object.entries(s).filter(([k, v]) => k !== 'note' && typeof v === 'number') as [string, number][]
   const empty = (s: Record<string, unknown>) => counts(s).every(([, v]) => v === 0)
 </script>

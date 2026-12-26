@@ -18,7 +18,7 @@
     <dt><kbd>Esc</kbd></dt><dd>close a dialog or menu</dd>
   </dl>
   <h2>Kinds of value</h2>
-  <p>Every plot and table names the kind of each value in words: <b>measured</b> (a study’s values, as the public export holds them), <b>derived (ptmcurve)</b> (ptmcurve’s posterior curves), <b>model (&lt;run&gt;)</b> (a fitted PhosKinTime, KinOpt or TFOpt run), and <b>computed by the atlas</b> (a summary this site computes, with its method stated). They are never mixed in one series.</p>
+  <p>Every plot and table names the kind of each value in words: <b>measured</b> (a study’s values, as the public export holds them), <b>derived (ptmcurve)</b> (ptmcurve’s posterior curves), <b>model (&lt;run&gt;)</b> (a fitted PhosKinTime run), and <b>computed by the atlas</b> (a summary this site computes, with its method stated). They are never mixed in one series.</p>
   <button onclick={() => (open = false)}>Close</button>
 </dialog>
 
