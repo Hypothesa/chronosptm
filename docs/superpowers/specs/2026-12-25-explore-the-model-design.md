@@ -134,8 +134,8 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 - A top bar on every page: the atlas name, search, theme toggle. No sidebar of pages.
 - **Old links keep working** (the Zenodo release and the docs carry them):
   - `#/run/<id>` → `#/model/<id>`;
-  - `#/protein/<acc>`, `#/site/<id>`, `#/tf/<id>` → the Explorer of a model that fits that entity, with it chosen
-    (the same rule as Home search);
+  - `#/protein/<acc>`, `#/site/<id>`, `#/kinase/<id>`, `#/tf/<id>` → the Explorer of a model that fits that entity,
+    with it chosen (the same rule as Home search); kinases are Explorer entities like transcription factors;
   - every other old route (`network`, `files`, `sql`, `source`, `similar`, `about`, unknown) → Home with one line:
     "That page moved into the Explorer." (or "…into Home's Data sources." for `about`).
 
