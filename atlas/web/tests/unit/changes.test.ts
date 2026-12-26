@@ -112,6 +112,7 @@ const KNOBS: Knobs = {
   edges: [{ kind: 'kinase-site', from: 'K1', to: 'P1_S_5', param: 'w1', value: 1 }],
   species: [{ sbml_id: 'Kt_K1', kind: 'kinase', entity_id: null }, { sbml_id: 'X_P1_S_5', kind: 'site', entity_id: 'P1-S-5-phospho' }],
   omitted: [], t_end: 110, measured_times: [0, 10, 20, 30, 40, 50, 60, 70], time_unit: 'min', solver: { atol: 1e-8, rtol: 1e-8, max_steps: null, from: {} },
+  reaction_pairs: [], unpaired: [],
 }
 const PARITY = {
   reproduces: true, atol: 1e-8, rtol: 1e-8, factor: 100,
