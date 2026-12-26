@@ -22,7 +22,9 @@
 
   /** by node key: its sparkline on the range of both curves, and the x of its change points; absent: no curve */
   const sparks = $derived.by(() => {
-    const { fitted, changed, changepoints } = props
+    const { changepoints } = props
+    // on the page's scale (scale.ts): the same times as the engine's results
+    const fitted = props.scaled?.fitted ?? props.fitted, changed = props.scaled ? props.scaled.changed : props.changed
     const t0 = fitted.times[0], t1 = fitted.times[fitted.times.length - 1]
     return new Map(view.nodes.flatMap(({ n, box }) => {
       const range = curveRange(n, fitted, changed)

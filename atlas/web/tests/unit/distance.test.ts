@@ -15,6 +15,7 @@ import type { Measurement, Trajectory } from '../../src/lib/data/types'
 import { closeEngine, openModel, simulate, useHost } from '../../src/lib/engine/engine'
 import type { ModelHandle, Parity, SimResult } from '../../src/lib/engine/types'
 import { distance, fmtDistance, simulatedRows, type Distance } from '../../src/lib/explore/distance'
+import { toView, type ViewScale } from '../../src/lib/explore/scale'
 import { SNAPSHOT, folderFetcher, haveSnapshot } from './helpers'
 
 /** nSeries of every rssBatch call, to see that the entities go in one call */
@@ -77,6 +78,22 @@ describe.skipIf(!haveCore)('the distance to the measured data (invented rows)', 
     expect(only.total).toEqual({ rss: null, n: 0, left_out: 1, reasons: [{ reason: 'the run’s value at this time is null', count: 1 }] })
     const empty = await distance([], traj, RUN)
     expect(empty).toEqual({ total: { rss: null, n: 0, left_out: 0, reasons: [] }, entities: [] })
+  })
+
+  it('the distance does not change with the scale', async () => {
+    // a site measured as log2 fold change, its model a fold change: compared on the log2 scale (compute/residuals.ts),
+    // whichever scale the cards draw (scale.ts); the page's scale is not an input of distance()
+    const traj = [T({ time_min: 0, value_pred: 1 }), T({ time_min: 30, value_pred: 2 }), T({ time_min: 60, value_pred: 0.5 })]
+    const meas = [M({ time: 0, value: 0.1 }), M({ time: 30, value: 1.5 }), M({ time: 60, value: -0.5 })]
+    const d = await distance(meas, traj, RUN)
+    // (0.1 − 0)² + (1.5 − 1)² + (−0.5 − (−1))²
+    expect(close(d.total.rss, 0.51)).toBe(true)
+    // what the cards draw at the measured times, on each scale: on log2 fold change its squares sum to the distance; on
+    // fold change (2^measured against the fold change) they do not, and the distance is still the one above
+    const drawn = (to: ViewScale) => meas.reduce((acc, m, i) => acc + (toView(m.value, 'log2fc', to, null).v! - toView(traj[i].value_pred, 'fc', to, null).v!) ** 2, 0)
+    expect(close(d.total.rss, drawn('log2'))).toBe(true)
+    expect(Math.abs(drawn('fc') - d.total.rss!)).toBeGreaterThan(0.01)
+    expect(await distance(meas, traj, RUN)).toEqual(d)
   })
 
   it("a simulation in the stored fit's place: the same points, its values on the stored scale; log2 of the solver's noise is left out", async () => {

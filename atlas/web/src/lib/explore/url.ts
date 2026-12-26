@@ -7,11 +7,13 @@
 //   t       a time ≥ 0, the run's unit the playhead (default: the page's, the end of the run)
 //   cp      1                          change points shown (F8)
 //   dd      1                          the dose response as change from as fitted (Δ); only with a dose response on
+//   scale   log2                       the page's scale (scale.ts): log2 fold change; fold change is the default, left out
 //   entity  an entity id of the export, or a model id   the entity whose curves are chosen
 //   sim     k[:pool]                   similar curves, top k (F10); k clamped to 1–20, pool measured | model | both
 //   zen     1                          Zen mode (H2)
 //   x       scenario.ts encode()       the changes (decoded against the run's knobs.json by the page)
 import type { NetStyle } from './netFrame'
+import { DEFAULT_SCALE, type ViewScale } from './scale'
 
 export type Shown = 'open' | 'closed'
 export type SimPool = 'measured' | 'model' | 'both'
@@ -26,6 +28,8 @@ export interface ExploreState {
   cp: boolean
   /** the Δ view of the dose response; dropped when no dose response is on */
   dd: boolean
+  /** the scale of every curve the page draws (scale.ts) */
+  scale: ViewScale
   entity: string | null
   /** null: similar curves off */
   sim: { k: number; pool: SimPool } | null
@@ -34,7 +38,7 @@ export interface ExploreState {
   x: string | null
 }
 
-export const DEFAULT_STATE: ExploreState = { style: 'cascade', net: 'closed', plots: 'open', knobs: 'open', t: null, cp: false, dd: false, entity: null, sim: null, zen: false, x: null }
+export const DEFAULT_STATE: ExploreState = { style: 'cascade', net: 'closed', plots: 'open', knobs: 'open', t: null, cp: false, dd: false, scale: DEFAULT_SCALE, entity: null, sim: null, zen: false, x: null }
 export const K_MIN = 1
 export const K_MAX = 20
 const POOLS: readonly SimPool[] = ['measured', 'model', 'both']
@@ -70,6 +74,7 @@ export function readState(params: Record<string, string>, dropped: string[] = []
   }
   s.cp = flag('cp')
   s.dd = flag('dd')
+  s.scale = choose('scale', ['fc', 'log2'] as const, 'fc or log2') ?? s.scale
   if (has('entity') && params.entity !== '') s.entity = params.entity
   if (has('sim')) s.sim = readSim(params.sim, dropped)
   s.zen = flag('zen')
@@ -121,6 +126,7 @@ export function writeState(s: ExploreState): string {
   if (s.t !== null) q.set('t', String(s.t))
   if (s.cp) q.set('cp', '1')
   if (s.dd) q.set('dd', '1')
+  if (s.scale !== DEFAULT_STATE.scale) q.set('scale', s.scale)
   if (s.sim) q.set('sim', s.sim.pool === 'both' ? String(s.sim.k) : `${s.sim.k}:${s.sim.pool}`)
   if (s.zen) q.set('zen', '1')
   if (s.x !== null) q.set('x', s.x)

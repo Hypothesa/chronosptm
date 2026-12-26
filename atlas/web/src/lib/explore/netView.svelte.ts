@@ -49,11 +49,11 @@ export class NetView {
     this.hoveredEdge = $derived(this.hover && 'edge' in this.hover ? this.hover.edge : null)
     this.nodeHover = $derived.by(() => {
       if (this.hoveredNode === null) return null
-      const { graph, layout, fitted, changed, t, tolerance, timeUnit, measuredAt } = this.props
+      const { graph, layout, fitted, changed, t, tolerance, timeUnit, measuredAt, scaled } = this.props
       const n = graph.nodes[this.hoveredNode], box: Box | undefined = n && layout.nodes.get(n.key)
       if (!box) return null
       return {
-        card: nodeCard(n, fitted, changed, t, { tolerance, timeUnit, measuredAt }),
+        card: nodeCard(n, fitted, changed, t, { tolerance, timeUnit, measuredAt, scaled }),
         place: cardStyle({ ...box, x: box.x + PAD, y: box.y + PAD }, this.W, this.H),
       }
     })
@@ -66,8 +66,8 @@ export class NetView {
     })
     // every t: attributes only, in place
     $effect(() => {
-      const { layout, fitted, changed, t, graph, tolerance, dim } = this.props
-      const frame = frameAttrs(layout, fitted, changed, t, { graph, prefix: this.p, style: this.style, tolerance, dim })
+      const { layout, fitted, changed, t, graph, tolerance, dim, scaled } = this.props
+      const frame = frameAttrs(layout, fitted, changed, t, { graph, prefix: this.p, style: this.style, tolerance, dim, scaled })
       if (this.svg) applyFrame(this.svg, frame)
     })
   }

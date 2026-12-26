@@ -7,7 +7,9 @@ import { join } from 'node:path'
 import { Atlas as AtlasClass, type Atlas } from '../../src/lib/data/atlas'
 import { Snapshot } from '../../src/lib/data/snapshot'
 import type { Edge as NetEdge } from '../../src/lib/data/types'
-import type { Knobs, SimResult } from '../../src/lib/engine/types'
+import type { Knobs, Parity, SimResult } from '../../src/lib/engine/types'
+import { scaledCurves } from '../../src/lib/explore/cards'
+import type { ViewScale } from '../../src/lib/explore/scale'
 import { buildGraph, cascadeLayout, sbgnLayout, type Graph, type Layout } from '../../src/lib/explore/graph'
 import {
   applyFrame, cardStyle, DIM, EDGE_DIM, edgeId, frameAttrs, levelBar, nearest, nodeCard, nodeId, SPARK_SCALE, sparkArea, sparkPath, tickXs, tickY,
@@ -358,6 +360,51 @@ describe('the hover card', () => {
   it('goes right of its anchor and below it where there is room, else left and above; never taller than the drawing has room for', () => {
     expect(cardStyle({ x: 10, y: 10, w: 100, h: 50 }, 1200, 320)).toBe('left: 118px; top: 10px; max-height: 310px')
     expect(cardStyle({ x: 1100, y: 250, w: 100, h: 50 }, 1200, 320)).toBe('right: 108px; bottom: 20px; max-height: 300px')
+  })
+})
+
+describe('the band on a scale', () => {
+  // parity compared S5 and mRNA P1 as fold change over t = 0; the kinase is in the model's own amounts
+  const series = (sbml_id: string) => ({ layer: 'phospho', protein: 'P1', psite: null, role: 'observed', sbml_id, scale: 'fold change over t = 0', n: 4, n_failed: 0, max_abs_diff: 0 })
+  const PARITY = { reproduces: true, atol: 1e-8, rtol: 1e-8, factor: 100, series: [series('X_P1_S_5'), series('R_P1')] } as unknown as Parity
+  const on = (scale: ViewScale, changed: SimResult | null) => scaledCurves(FITTED, changed, { knobs: KNOBS, parity: PARITY, units: {}, fittedFrom: 'simulated', scale })
+  const n = (k: string) => graph.nodes[key(k)]
+  // S5 as fitted 1, 1, 2, 2 (a fold change of itself); your change falls to the solver's noise at 30
+  const changed = result({ ...Object.fromEntries(FITTED.series), X_P1_S_5: [1, 0.5, 4, 1e-12] } as any)
+
+  it("sparklines, levels and the node card's numbers follow the scale; halos compare the engine's amounts", () => {
+    const fc = on('fc', changed), lg = on('log2', changed)
+    expect([...fc.changed!.series.get('X_P1_S_5')!]).toEqual([1, 0.5, 4, 1e-12])
+    expect([...lg.fitted.series.get('X_P1_S_5')!]).toEqual([0, 0, 1, 1])
+    expect([...lg.changed!.series.get('X_P1_S_5')!]).toEqual([0, -1, 2, NaN])
+    // a curve in its own unit is drawn as it is on both scales; one with no fold change (its amount 0 at the baseline
+    // time) has no value on either
+    expect([...lg.fitted.series.get('Kt_K1')!]).toEqual([1, 2, 3, 4])
+    expect([...fc.fitted.series.get('R_P1')!]).toEqual([NaN, NaN, NaN, NaN])
+    expect([fc.words('X_P1_S_5'), lg.words('X_P1_S_5'), lg.words('Kt_K1')]).toEqual(['fold change over t = 0', 'log2 of fold change over t = 0, computed by the atlas', "the model's own amounts, as simulated"])
+    const layout = LAYOUTS[1][1], s5 = nodeId('net-t', key('site:P1_S_5'), 'level'), halo = nodeId('net-t', key('site:P1_S_5'), 'halo')
+    // the level of your change on the range of both curves, on the scale: at t = 10 it is 0.5 of [1e-12, 4] on fold
+    // change, the least of [−1, 2] on log2; at t = 30 it has no log2, so no level
+    const level = (scaled: ReturnType<typeof on>, t: number) => frameAttrs(layout, FITTED, changed, t, opts('sbgn', { scaled })).get(s5)
+    expect(level(fc, 10)).toEqual({ visibility: 'visible', 'stroke-dasharray': `${r2(((0.5 - 1e-12) / (4 - 1e-12)) * 100)} 100` })
+    expect(level(lg, 10)).toEqual({ visibility: 'visible', 'stroke-dasharray': '0 100' })
+    expect(level(lg, 30)).toEqual({ visibility: 'hidden' })
+    // the halo and ▼ compare the engine's amounts: the same on both scales
+    for (const scaled of [fc, lg]) expect(frameAttrs(layout, FITTED, changed, 30, opts('sbgn', { scaled })).get(halo)).toMatchObject({ visibility: 'visible', 'data-dir': 'down' })
+    // no fold change: no sparkline, so no playhead on it
+    const head = nodeId('net-t', key('mrna:P1'), 'head')
+    expect(frameAttrs(LAYOUTS[0][1], FITTED, changed, 10, opts('cascade', { scaled: fc })).get(head)).toEqual({ visibility: 'hidden' })
+    // the node card: its numbers on the scale, the scale in words, and why a value has none there; ▲ ▼ from the amounts
+    expect(nodeCard(n('site:P1_S_5'), FITTED, changed, 30, { tolerance: TOL, timeUnit: 'min', scaled: lg })).toEqual({
+      title: 'P1 S_5', kind: 'site', scale: 'log2 of fold change over t = 0, computed by the atlas',
+      rows: [{ label: 'as fitted', value: '1' }, { label: 'your change', value: "no log2: at or below the solver's tolerance (atol 1e-8)", dir: -1 }],
+    })
+    expect(nodeCard(n('site:P1_S_5'), FITTED, changed, 30, { tolerance: TOL, timeUnit: 'min', scaled: fc }).rows).toEqual([
+      { label: 'as fitted', value: '2' }, { label: 'your change', value: '1.000e-12', dir: -1 },
+    ])
+    expect(nodeCard(n('mrna:P1'), FITTED, null, 10, { tolerance: TOL, timeUnit: 'min', scaled: on('fc', null) }).rows).toEqual([
+      { label: 'as fitted', value: 'no fold change: its amount at the baseline time t = 0 is 0' },
+    ])
   })
 })
 

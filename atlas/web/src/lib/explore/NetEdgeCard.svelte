@@ -1,5 +1,6 @@
 <script lang="ts">
-  // The hover card of an edge of the network band: the model's weight as fitted, and the evidence rows of the
+  // The hover card of an edge of the network band: the model's weight as fitted (a parameter: the same on either of the
+  // page's scales), and the evidence rows of the
   // snapshot's network that join the edge's two entities (evidence.ts), each with its evidence class, source database
   // and version, reference and licence, as stored. A field the row leaves empty says so; nothing is filled in.
   import type { Edge as NetEdge } from '../data/types'
@@ -31,7 +32,8 @@
         {#if edge.param === null}
           <td>none: this edge has no parameter in the model</td>
         {:else}
-          <td>{edge.value === null ? 'no value' : fmtNum(edge.value)} as fitted <span class="param">({edge.param})</span></td>
+          <!-- a parameter of the model, not a curve: the same whatever the page's scale -->
+          <td>{edge.value === null ? 'no value' : fmtNum(edge.value)} as fitted <span class="param">({edge.param}; a parameter, on no curve's scale)</span></td>
         {/if}
       </tr>
     </tbody>

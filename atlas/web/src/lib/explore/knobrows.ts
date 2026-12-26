@@ -287,6 +287,26 @@ export function doseRuns(dose: Experiment, k: Knobs): { fraction: number; scenar
 /** The experiment whose dose response is drawn (the first one), or null. */
 export const doseOf = (s: Scenario): Extract<Experiment, { kind: 'dose' }> | null => (s.experiments.find((e) => e.kind === 'dose') as Extract<Experiment, { kind: 'dose' }> | undefined) ?? null
 
+/** A dose response's row in words, as the cards name its lines ("K1 inhibited, dose 25 %"): its target, and an
+ *  inhibition's time window ("K1 inhibited from t = 30 to 60 min"). */
+export function doseRowWords(dose: Experiment, k: Knobs, name: (id: string) => string): string {
+  const x = targetOf(dose)
+  const unit = unitOf(k)
+  if (x.kind === 'knockdown') return `${name(x.gene)} knocked down`
+  if (x.kind !== 'inhibit') return keyOf(x)
+  const window = x.ton === undefined && x.toff === undefined ? ''
+    : x.toff === undefined || x.toff >= NEVER ? ` from t = ${fmt(x.ton ?? 0)}${unit} on`
+      : ` from t = ${fmt(x.ton ?? 0)} to ${fmt(x.toff)}${unit}`
+  return `${name(x.kinase)} inhibited${window}`
+}
+
+/** What a dose response's runs (doseRuns: that row alone on the model as fitted at 25 … 100 %) depend on: the row and
+ *  its time window, never the row's own fraction or any other change; the page keeps the runs while this holds. */
+export function doseRunKey(dose: Experiment): string {
+  const x = targetOf(dose)
+  return JSON.stringify(x.kind === 'inhibit' ? [keyOf(x), x.ton ?? null, x.toff ?? null] : [keyOf(x)])
+}
+
 // ------------------------------------------------------------------ parameters
 const LAYERS: [Layer | null, string][] = [['kinase', 'Kinase'], ['phospho', 'Phosphorylation'], ['mrna', 'mRNA'], ['protein', 'Protein'], [null, 'No layer stated']]
 

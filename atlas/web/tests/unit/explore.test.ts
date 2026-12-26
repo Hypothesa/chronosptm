@@ -6,7 +6,7 @@ import type { Knobs, ModelHandle, Parity, SimResult } from '../../src/lib/engine
 import { buildGraph } from '../../src/lib/explore/graph'
 import { DEFAULT_STATE, readState, withDelta, writeState, type ExploreState } from '../../src/lib/explore/url'
 import { clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } from '../../src/lib/explore/panels'
-import { cardCurves, cardNodes, curvesCsv, deltaLines, modelEntities, resolveEntity, solverAtol, storedResult, type CardContext } from '../../src/lib/explore/cards'
+import { cardCurves, cardNodes, curvesCsv, DELTA_NOTE, deltaLines, modelEntities, resolveEntity, solverAtol, storedResult, type CardContext } from '../../src/lib/explore/cards'
 import { openSafely, simulateHeld } from '../../src/lib/explore/model'
 import { IntegrityError } from '../../src/lib/data/snapshot'
 import { WasmRefused } from '../../src/lib/wasm/load'
@@ -19,11 +19,25 @@ describe('the page state in the URL', () => {
   })
 
   it('every field round-trips', () => {
-    const s: ExploreState = { style: 'sbgn', net: 'open', plots: 'closed', knobs: 'closed', t: 47.5, cp: true, dd: true, entity: 'P10001-S-5-phospho', sim: { k: 7, pool: 'model' }, zen: true, x: '[["dose",["knockout","K10001"]]]' }
+    const s: ExploreState = { style: 'sbgn', net: 'open', plots: 'closed', knobs: 'closed', t: 47.5, cp: true, dd: true, scale: 'log2', entity: 'P10001-S-5-phospho', sim: { k: 7, pool: 'model' }, zen: true, x: '[["dose",["knockout","K10001"]]]' }
     const q = writeState(s)
     expect(readState(Object.fromEntries(new URLSearchParams(q)))).toEqual(s)
     // a fixed order, so one view is one link
-    expect(q.split('&').map((kv) => kv.split('=')[0])).toEqual(['entity', 'style', 'net', 'plots', 'knobs', 't', 'cp', 'dd', 'sim', 'zen', 'x'])
+    expect(q.split('&').map((kv) => kv.split('=')[0])).toEqual(['entity', 'style', 'net', 'plots', 'knobs', 't', 'cp', 'dd', 'scale', 'sim', 'zen', 'x'])
+  })
+
+  it('scale=log2 round-trips and fold change is left out of the link', () => {
+    expect(DEFAULT_STATE.scale).toBe('fc')
+    const log2: ExploreState = { ...DEFAULT_STATE, scale: 'log2' }
+    expect(writeState(log2)).toBe('scale=log2')
+    expect(readState({ scale: 'log2' })).toEqual(log2)
+    // fold change is the default: never written, and read as the default when a link names it
+    expect(writeState({ ...DEFAULT_STATE, scale: 'fc' })).toBe('')
+    expect(readState({ scale: 'fc' })).toEqual(DEFAULT_STATE)
+    // a scale the page does not have is left out and named; the default stands
+    const dropped: string[] = []
+    expect(readState({ scale: 'ln' }, dropped).scale).toBe('fc')
+    expect(dropped).toEqual(['scale=ln (not fc or log2)'])
   })
 
   it('a tampered value is dropped and named; k is clamped to 1–20', () => {
@@ -220,12 +234,12 @@ describe('the curve cards', () => {
   const ctx = (o: Partial<CardContext> = {}): CardContext => ({
     knobs: KNOBS, parity: PARITY, graph, entities: ENTITIES, studyKey: 'S1', measured: MEASURED,
     fitted: sim({ Kt_K1: [1, 1, 1], X_P1_S_5: [0.5, 1, 2], X_P1_T_9: [2, 2, 1], R_P1: [4, 6, 8], Ptotal_P1: [3, 3, 3] }),
-    fittedFrom: 'simulated', changed: null, units: { Ptotal_P1: 'invented unit' }, ...o,
+    fittedFrom: 'simulated', changed: null, units: { Ptotal_P1: 'invented unit' }, doseRow: 'K1 inhibited', ...o,
   })
   const node = (k: string) => graph.nodes.find((n) => n.key === k)!
 
-  it('a measured site: measured as stored, the model lines on its scale (fold change over t = 0, then log2, computed by the atlas)', () => {
-    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }) }))
+  it('a measured site on log2 fold change: measured as stored, the model lines on its scale (fold change over t = 0, then log2, computed by the atlas)', () => {
+    const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }) }))
     expect(c.title).toBe('S5 phospho')
     expect(c.long).toBe('GENEA S5 phospho')
     // replicates kept apart; the null and the value in hours are left out and counted; another study's is not this run's
@@ -240,7 +254,7 @@ describe('the curve cards', () => {
   })
 
   it('a value of 0 or less has no log2: a gap, never a number', () => {
-    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [1, 0, NaN] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [1, 0, NaN] }) }))
     expect(c.changed).toEqual([{ t: 0, y: 0 }, { t: 30, y: null }, { t: 60, y: null }])
   })
 
@@ -265,7 +279,7 @@ describe('the curve cards', () => {
 
   it('unavailable: as fitted is the stored fit, as stored, and named so', () => {
     const stored = storedResult(STORED, PARITY, KNOBS)!
-    const c = cardCurves(node('site:P1_S_5'), ctx({ fitted: stored, fittedFrom: 'stored' }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', fitted: stored, fittedFrom: 'stored' }))
     expect(c.labels.fitted).toBe('as fitted, stored trajectories')
     // stored values are on parity's scale already: 1, 2, 4 → log2 → 0, 1, 2
     expect(c.fitted).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: 2 }])
@@ -282,29 +296,29 @@ describe('the curve cards', () => {
     expect(t9.scale).toBe('fold change, as stored')
     expect(t9.fitted!.map((p) => p.y)).toEqual([1, null, 0.5])
     // with measured values: the stored fold change on their log2 scale
-    const s5 = cardCurves(node('site:P1_S_5'), ctx({ parity: null, fitted: stored, fittedFrom: 'stored', units }))
+    const s5 = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', parity: null, fitted: stored, fittedFrom: 'stored', units }))
     expect(s5.scale).toBe('log2_fc')
     expect(s5.fitted!.map((p) => p.y)).toEqual([0, 1, 2])
   })
 
   it("a model amount at or below the solver's tolerance has no log2: the line breaks there and the card names the interval", () => {
     // your change falls to 1e-12 (an invented knockout): its log2 would be about -39, the solver's noise
-    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 1e-12, 1e-12] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [0.5, 1e-12, 1e-12] }) }))
     expect(c.changed).toEqual([{ t: 0, y: 0 }, { t: 30, y: null }, { t: 60, y: null }])
     expect(c.below).toEqual({ fitted: [], changed: [{ from: 30, to: 60, end: true }] })
     expect(c.atol).toBe(1e-8)
     expect(c.floorNotes).toEqual(["your change is at or below the solver's tolerance (atol 1e-8) from t ≈ 30 min on: no log2 drawn there"])
     // as fitted the same way, when it happens; one sample is "at", not "from"
-    const f = cardCurves(node('site:P1_S_5'), ctx({ fitted: sim({ X_P1_S_5: [0.5, 1, 5e-9] }) }))
+    const f = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', fitted: sim({ X_P1_S_5: [0.5, 1, 5e-9] }) }))
     expect(f.fitted).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: null }])
     expect(f.floorNotes).toEqual(["as fitted is at or below the solver's tolerance (atol 1e-8) at t ≈ 60 min: no log2 drawn there"])
     // an amount that recovers (a windowed inhibition): only the low interval(s), never "from the first low sample on"
     const times = [0, 15, 30, 45, 60]
-    const w = cardCurves(node('site:P1_S_5'), ctx({ fitted: sim({ X_P1_S_5: [0.5, 0.5, 1, 1, 1] }, times), changed: sim({ X_P1_S_5: [0.5, 1e-12, 1e-12, 2, 1e-9] }, times) }))
+    const w = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', fitted: sim({ X_P1_S_5: [0.5, 0.5, 1, 1, 1] }, times), changed: sim({ X_P1_S_5: [0.5, 1e-12, 1e-12, 2, 1e-9] }, times) }))
     expect(w.below.changed).toEqual([{ from: 15, to: 30, end: false }, { from: 60, to: 60, end: true }])
     expect(w.changed!.map((p) => p.y)).toEqual([0, null, null, 2, null])
     expect(w.floorNotes).toEqual(["your change is at or below the solver's tolerance (atol 1e-8) from t ≈ 15 to 30 min and at t ≈ 60 min: no log2 drawn there"])
-    // on the model's own scale (no measured values, no log2) a small amount is drawn as it is
+    // on fold change (no log2) a small amount is drawn as it is
     const t9 = cardCurves(node('site:P1_T_9'), ctx({ changed: sim({ X_P1_T_9: [2, 1e-12, 1e-12] }) }))
     expect(t9.changed!.map((p) => p.y)).toEqual([1, 5e-13, 5e-13])
     expect(t9.floorNotes).toEqual([])
@@ -319,7 +333,7 @@ describe('the curve cards', () => {
 
   it('a baseline amount of 0, or at or below atol, gives that line no fold change, and the card and the CSV say so', () => {
     for (const [b, why] of [[0, 'its amount at the baseline time t = 0 is 0'], [5e-9, "its amount at the baseline time t = 0 is at or below the solver's tolerance (atol 1e-8)"], [-1e-9, "its amount at the baseline time t = 0 is at or below the solver's tolerance (atol 1e-8)"]] as const) {
-      const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [b, 1, 2] }) }))
+      const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [b, 1, 2] }) }))
       expect(c.changed, String(b)).toEqual([{ t: 0, y: null }, { t: 30, y: null }, { t: 60, y: null }])
       expect(c.noFold).toEqual({ fitted: null, changed: why })
       expect(c.foldNotes).toEqual([`your change has no fold change: ${why}`])
@@ -336,7 +350,7 @@ describe('the curve cards', () => {
     // with the dose response on, one baseline: as fitted and every dose line share it, so the note is said once
     const zeroAt0 = sim({ X_P1_S_5: [0, 1, 2] })
     const dosed = cardCurves(node('site:P1_S_5'), ctx({
-      fitted: zeroAt0, changed: sim({ X_P1_S_5: [0, 3, 4] }),
+      scale: 'log2', fitted: zeroAt0, changed: sim({ X_P1_S_5: [0, 3, 4] }),
       doses: [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0, 1 - fraction, 2 - fraction] }) })),
     }))
     expect(dosed.foldNotes).toEqual([
@@ -345,26 +359,26 @@ describe('the curve cards', () => {
     ])
     // the CSV still names it in each column
     const cols = curvesCsv([dosed], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
-    for (const p of [25, 50, 75, 100]) expect(cols).toContain(`your change, dose ${p} %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (its amount at the baseline time t = 0 is 0)`)
+    for (const p of [25, 50, 75, 100]) expect(cols).toContain(`K1 inhibited, dose ${p} %, alone on the model as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (its amount at the baseline time t = 0 is 0)`)
   })
 
   it('a dose line whose baseline amount is 0 or at or below atol has no fold change, and the card and the CSV say so', () => {
     // never an empty line without a note: a dose of 100 % that takes the baseline amount to 0 (invented)
     // (their own t = 0 values differ from as fitted's, so their notes are their own)
     const doses = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [fraction === 1 ? 0 : fraction === 0.75 ? 5e-9 : 0.5, 1, 2] }) }))
-    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
     const zero = 'its amount at the baseline time t = 0 is 0'
     const low = "its amount at the baseline time t = 0 is at or below the solver's tolerance (atol 1e-8)"
     expect(c.doses!.map((d) => d.noFold)).toEqual([null, null, low, zero])
     expect(c.doses![3].pts.map((p) => p.y)).toEqual([null, null, null])
     expect(c.doses![3].below).toEqual([])
-    expect(c.foldNotes).toEqual([`your change, dose 75 % has no fold change: ${low}`, `your change, dose 100 % has no fold change: ${zero}`])
+    expect(c.foldNotes).toEqual([`K1 inhibited, dose 75 % has no fold change: ${low}`, `K1 inhibited, dose 100 % has no fold change: ${zero}`])
     expect(c.floorNotes).toEqual([])
     const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
-    expect(header).toContain(`"GENEA S5 phospho · your change, dose 100 %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (${zero})"`)
-    expect(header).toContain(`"GENEA S5 phospho · your change, dose 75 %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (${low})"`)
+    expect(header).toContain(`"GENEA S5 phospho · K1 inhibited, dose 100 %, alone on the model as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (${zero})"`)
+    expect(header).toContain(`"GENEA S5 phospho · K1 inhibited, dose 75 %, alone on the model as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty: no fold change (${low})"`)
     // the lines that have a fold change keep their column as it was
-    expect(header).toContain('"GENEA S5 phospho · your change, dose 50 %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas"')
+    expect(header).toContain('"GENEA S5 phospho · K1 inhibited, dose 50 %, alone on the model as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas"')
   })
 
   it('a measured value that is not finite is counted with its own reason, as the distances count it', () => {
@@ -376,7 +390,7 @@ describe('the curve cards', () => {
   it('the Δ view draws only the dose lines, as fitted at zero, in dose order', () => {
     // as fitted 0.5 → 1 → 2; each dose lower than the one before, so Δ stacks from top to bottom as the dose grows
     const doses = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - fraction * 0.4, 2 - fraction] }) }))
-    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses, delta: true }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses, delta: true }))
     expect(c.deltas!.map((d) => d.pct)).toEqual([25, 50, 75, 100])
     // on log2 fold change, the difference of the log2 values: log2(dose / as fitted) at each time
     for (const [i, f] of [0.25, 0.5, 0.75, 1].entries()) {
@@ -391,10 +405,12 @@ describe('the curve cards', () => {
     expect(c.deltaNote).toBe('Δ view: only the dose response is drawn, as change from as fitted; your change, measured values and change points are not shown')
     expect(c.doses!.map((d) => d.pct)).toEqual([25, 50, 75, 100])
     const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
-    for (const p of [25, 50, 75, 100]) expect(header).toContain(`${c.long} · your change, dose ${p} %, Δ log2 fold change from as fitted (computed by the atlas)`)
+    for (const p of [25, 50, 75, 100]) expect(header).toContain(`${c.long} · K1 inhibited, dose ${p} %, alone on the model as fitted, Δ log2 fold change from as fitted (computed by the atlas)`)
+    // the line on the card in the Δ view: what is not drawn, then the notes of the lines drawn (as fitted and the doses)
+    expect(c.deltaNotes).toEqual([c.deltaNote, 'model lines: log2 of their fold change over t = 0 (computed by the atlas)'])
     // off: no Δ
     const off = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
-    expect([off.deltas, off.deltaAxis, off.deltaNote, off.deltaStill]).toEqual([null, null, null, null])
+    expect([off.deltas, off.deltaAxis, off.deltaNote, off.deltaStill, off.deltaNotes]).toEqual([null, null, null, null, null])
     // on, without a dose response: nothing to draw as Δ
     expect(cardCurves(node('site:P1_S_5'), ctx({ delta: true })).deltas).toBeNull()
   })
@@ -403,7 +419,7 @@ describe('the curve cards', () => {
     const tol = { atol: 1e-9, rtol: 1e-6, factor: 10 }
     // every dose within 1e-7 of as fitted (0.5, 1, 2): solver noise, not a dose response
     const still = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 + 1e-7 * fraction, 2 - 1e-7] }) }))
-    const c = cardCurves(node('site:P1_S_5'), ctx({ doses: still, delta: true, tol }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', doses: still, delta: true, tol }))
     expect(c.deltaStill).toBe('no dose moves this curve beyond the engine’s tolerance (atol 1e-9, rtol 0.000001, factor 10)')
     // the values themselves are kept (never set to zero)
     expect(c.deltas![3].pts[1].y).toBeCloseTo(Math.log2(1 + 1e-7), 15)
@@ -440,29 +456,30 @@ describe('the curve cards', () => {
     const doses = [0, 0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - fraction, 2 - fraction] }) }))
     const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
     expect(c.doses!.map((d) => d.pct)).toEqual([25, 50, 75, 100])
-    expect(c.labels.doses).toBe('your change, dose 25 %, 50 %, 75 %, 100 %')
+    expect(c.labels.doses).toBe('dose response of K1 inhibited alone on the model as fitted')
     expect(c.doseNote).toBe('dose 0 % is the model as fitted')
     const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
     expect(header).not.toContain('dose 0 %')
-    expect(header).toContain('your change, dose 25 %, simulated by the atlas')
+    expect(header).toContain('K1 inhibited, dose 25 %, alone on the model as fitted, simulated by the atlas')
     expect(cardCurves(node('site:P1_S_5'), ctx()).doseNote).toBeNull()
   })
 
   it('the dose response: four dotted lines on the card’s scale, each named in words, and one CSV column each', () => {
     const doses = [0.25, 0.5, 0.75, 1].map((fraction, i) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - i * 0.1, 2 - i * 0.3] }) }))
-    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
-    expect(c.doses!.map((d) => [d.label, d.pct])).toEqual([25, 50, 75, 100].map((p) => [`your change, dose ${p} %`, p]))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses }))
+    // each named by its row, not "your change": the doses are that row alone on the model as fitted
+    expect(c.doses!.map((d) => [d.label, d.pct])).toEqual([25, 50, 75, 100].map((p) => [`K1 inhibited, dose ${p} %`, p]))
     // on the measured scale, as your change is: over the value at t = 0, then log2
     expect(c.doses![0].pts).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: 2 }])
     expect(c.doses![3].pts.map((p) => p.y)).toEqual([0, Math.log2(0.7 / 0.5), Math.log2(1.1 / 0.5)])
     const header = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
-    for (const p of [25, 50, 75, 100]) expect(header).toContain(`"GENEA S5 phospho · your change, dose ${p} %, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas"`)
+    for (const p of [25, 50, 75, 100]) expect(header).toContain(`"GENEA S5 phospho · K1 inhibited, dose ${p} %, alone on the model as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas"`)
     expect(cardCurves(node('site:P1_S_5'), ctx()).doses).toBeNull()
     // a dose line at or below the solver's tolerance has no log2 there, and the card says so as for your change
-    const low = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses: [...doses.slice(0, 3), { fraction: 1, result: sim({ X_P1_S_5: [0.5, 0.2, 1e-12] }) }] }))
+    const low = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [0.5, 0.5, 4] }), doses: [...doses.slice(0, 3), { fraction: 1, result: sim({ X_P1_S_5: [0.5, 0.2, 1e-12] }) }] }))
     expect(low.doses![3].pts.map((p) => p.y)).toEqual([0, Math.log2(0.4), null])
     expect(low.doses![3].below).toEqual([{ from: 60, to: 60, end: true }])
-    expect(low.floorNotes).toEqual(["your change, dose 100 % is at or below the solver's tolerance (atol 1e-8) at t ≈ 60 min: no log2 drawn there"])
+    expect(low.floorNotes).toEqual(["K1 inhibited, dose 100 % is at or below the solver's tolerance (atol 1e-8) at t ≈ 60 min: no log2 drawn there"])
   })
 
   it("the solver's atol is parity.json's setting the engine runs with, else knobs.json's", () => {
@@ -473,7 +490,7 @@ describe('the curve cards', () => {
   })
 
   it('the CSV: one column per curve named as the legend names it with its scale, times in the run’s unit, an empty cell for missing', () => {
-    const a = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0, 4] }) }))
+    const a = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [0.5, 0, 4] }) }))
     const b = cardCurves(node('site:P1_T_9'), ctx())
     const derived = { ...b, derived: [{ t: 15, y: 0.25 }, { t: 45, y: null }] }
     const text = curvesCsv([a, derived], { timeUnit: 'min', header: ['chronosptm atlas export: curves', 'INVENTED DATA'] })
@@ -498,6 +515,127 @@ describe('the curve cards', () => {
       '45,,,,,,',
       '60,,,2,3,0.5,',
     ])
+  })
+})
+
+describe('the curve cards on a scale', () => {
+  const ctx = (o: Partial<CardContext> = {}): CardContext => ({
+    knobs: KNOBS, parity: PARITY, graph, entities: ENTITIES, studyKey: 'S1', measured: MEASURED,
+    fitted: sim({ Kt_K1: [1, 1, 1], X_P1_S_5: [0.5, 1, 2], X_P1_T_9: [2, 2, 1], R_P1: [4, 6, 8], Ptotal_P1: [3, 3, 3] }),
+    fittedFrom: 'simulated', changed: null, units: { Ptotal_P1: 'invented unit' }, doseRow: 'K1 inhibited', ...o,
+  })
+  const node = (k: string) => graph.nodes.find((n) => n.key === k)!
+  const header = (c: ReturnType<typeof cardCurves>) => curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')[1]
+
+  it('fold change is the default and every line is positive', () => {
+    const doses = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - fraction * 0.9, 2 - fraction * 1.9] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 1e-12, 4] }), doses }))
+    // as fitted 0.5, 1, 2 over its value at t = 0: 1, 2, 4, drawn as they are; your change's 1e-12 too (no gap)
+    expect(c.fitted).toEqual([{ t: 0, y: 1 }, { t: 30, y: 2 }, { t: 60, y: 4 }])
+    expect(c.changed).toEqual([{ t: 0, y: 1 }, { t: 30, y: 2e-12 }, { t: 60, y: 8 }])
+    for (const line of [c.fitted!, c.changed!, ...c.doses!.map((d) => d.pts), c.measured]) for (const p of line) expect(p.y).toBeGreaterThan(0)
+    expect([c.scale, c.lineScale, c.note]).toEqual(['fold change over t = 0', 'fold change over t = 0', null])
+    // no log2, so nothing at or below the solver's tolerance is left out, and no note says so
+    expect(c.floorNotes).toEqual([])
+    expect(c.below).toEqual({ fitted: [], changed: [] })
+    expect(header(c)).toContain('"GENEA S5 phospho · as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · fold change over t = 0"')
+    expect(header(c)).toContain('"GENEA S5 phospho · K1 inhibited, dose 100 %, alone on the model as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · fold change over t = 0"')
+    // a card without measured values, and one in its own unit, stay as they are
+    expect(cardCurves(node('site:P1_T_9'), ctx()).fitted!.map((p) => p.y)).toEqual([1, 1, 0.5])
+    expect(cardCurves(node('protein:P1'), ctx()).fitted!.map((p) => p.y)).toEqual([3, 3, 3])
+  })
+
+  it('measured log2 values are drawn as 2^value on fold change and named so', () => {
+    const c = cardCurves(node('site:P1_S_5'), ctx())
+    expect(c.measured).toEqual([{ t: 0, y: 1, replicate: 'r1' }, { t: 30, y: 2 ** 1.1, replicate: 'r1' }, { t: 30, y: 2 ** 0.9, replicate: 'r2' }])
+    expect(c.labels.measured).toBe('measured, as fold change from its log2 values (computed by the atlas)')
+    // what cannot be placed is counted as before
+    expect(c.measuredLeftOut).toEqual([{ reason: 'the measured value is null (missing)', count: 1 }, { reason: 'the measured time unit is hours, not minutes', count: 1 }])
+    expect(c.computed).toEqual(['fold change from the measured log2 values'])
+    expect(header(c)).toContain('"GENEA S5 phospho · measured, as fold change from its log2 values (computed by the atlas), replicate r1 · fold change over t = 0"')
+    // on log2 fold change: as stored, and the model lines put on their scale, as before
+    const log2 = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2' }))
+    expect(log2.measured.map((p) => p.y)).toEqual([0, 1.1, 0.9])
+    expect(log2.labels.measured).toBe('measured')
+    expect(log2.computed).toEqual(['log2 of the model’s fold change'])
+    expect(header(log2)).toContain('"GENEA S5 phospho · measured, replicate r1 · log2_fc"')
+  })
+
+  it('on log2 a value at or below atol is a gap with its note, on fold change it is drawn', () => {
+    const knockout = sim({ X_P1_S_5: [0.5, 1e-12, 1e-12] })
+    const fc = cardCurves(node('site:P1_S_5'), ctx({ changed: knockout }))
+    expect(fc.changed!.map((p) => p.y)).toEqual([1, 2e-12, 2e-12])
+    expect([fc.floorNotes, fc.below.changed]).toEqual([[], []])
+    const log2 = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: knockout }))
+    expect(log2.changed!.map((p) => p.y)).toEqual([0, null, null])
+    expect(log2.floorNotes).toEqual(["your change is at or below the solver's tolerance (atol 1e-8) from t ≈ 30 min on: no log2 drawn there"])
+    // a card without measured values follows the scale too: log2 of its fold change, computed by the atlas, said so
+    const t9 = cardCurves(node('site:P1_T_9'), ctx({ scale: 'log2', changed: sim({ X_P1_T_9: [2, 1e-12, 4] }) }))
+    expect(t9.changed!.map((p) => p.y)).toEqual([0, null, 1])
+    expect(t9.fitted!.map((p) => p.y)).toEqual([0, 0, -1])
+    expect([t9.scale, t9.lineScale]).toEqual(['log2 of fold change over t = 0, computed by the atlas', 'log2 of fold change over t = 0, computed by the atlas'])
+    expect(t9.note).toBe('model lines: log2 of their fold change over t = 0 (computed by the atlas)')
+    expect(t9.floorNotes).toEqual(["your change is at or below the solver's tolerance (atol 1e-8) at t ≈ 30 min: no log2 drawn there"])
+    // a line in its own unit is not a fold change: drawn as it is on both scales, its words unchanged
+    const protein = cardCurves(node('protein:P1'), ctx({ scale: 'log2' }))
+    expect([protein.fitted!.map((p) => p.y), protein.scale, protein.note]).toEqual([[3, 3, 3], 'invented unit, as stored', null])
+    const kinase = cardCurves(node('kinase:K1'), ctx({ scale: 'log2' }))
+    expect([kinase.fitted!.map((p) => p.y), kinase.scale]).toEqual([[1, 1, 1], "the model's own amounts, as simulated"])
+  })
+
+  it('a measured value ≤ 0 has no log2 and is counted', () => {
+    // invented: a site measured as a fold change, which the model's fold change is compared with as stored
+    const fcMeas = [[0, 1, 'r1'], [30, 0, 'r1'], [60, -0.5, 'r1'], [60, 2, 'r2']].map(([t, v, r]) => ({ ...meas('P1-T-9-phospho', 'ptm_site', t as number, v as number, r as string), value_type: 'fold change' }))
+    const log2 = cardCurves(node('site:P1_T_9'), ctx({ scale: 'log2', measured: fcMeas }))
+    expect(log2.measured).toEqual([{ t: 0, y: 0, replicate: 'r1' }, { t: 60, y: 1, replicate: 'r2' }])
+    expect(log2.measuredLeftOut).toEqual([{ reason: 'the measured value is ≤ 0, so it has no log2', count: 2 }])
+    expect(log2.labels.measured).toBe('measured, as log2 of its fold change values (computed by the atlas)')
+    expect(log2.computed).toEqual(['log2 of the model’s fold change', 'log2 of the measured fold change'])
+    // on fold change they are drawn as they are
+    const fc = cardCurves(node('site:P1_T_9'), ctx({ measured: fcMeas }))
+    expect(fc.measured.map((p) => p.y)).toEqual([1, 0, -0.5, 2])
+    expect([fc.measuredLeftOut, fc.labels.measured, fc.scale]).toEqual([[], 'measured', 'fold change'])
+  })
+
+  it('Δ follows the scale: on fold change FC_dose − FC_fitted, its axis and CSV named so', () => {
+    const doses = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - fraction * 0.4, 2 - fraction] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ doses, delta: true }))
+    for (const [i, f] of [0.25, 0.5, 0.75, 1].entries()) expect(c.deltas![i].pts.map((p) => p.y)).toEqual([0, (1 - f * 0.4) / 0.5 - 2, (2 - f) / 0.5 - 4])
+    expect(c.deltaAxis).toBe('Δ fold change from as fitted (computed by the atlas)')
+    for (const p of [25, 50, 75, 100]) expect(header(c)).toContain(`GENEA S5 phospho · K1 inhibited, dose ${p} %, alone on the model as fitted, Δ fold change from as fitted (computed by the atlas)`)
+    expect(c.computed).toContain('Δ of each dose line from as fitted')
+    // a card in the model's own amounts: a clean noun phrase, never "Δ the model's own amounts…"
+    const k = cardCurves(node('kinase:K1'), ctx({ doses: doses.map((d) => ({ ...d, result: sim({ Kt_K1: [1, 1 - d.fraction, 1] }) })), delta: true }))
+    expect(k.deltaAxis).toBe("Δ amount (the model's own units) from as fitted (computed by the atlas)")
+    const p = cardCurves(node('protein:P1'), ctx({ doses: doses.map((d) => ({ ...d, result: sim({ Ptotal_P1: [3, 3, 3 - d.fraction] }) })), delta: true }))
+    expect(p.deltaAxis).toBe('Δ value (invented unit) from as fitted (computed by the atlas)')
+  })
+
+  it('the Δ view names what it does not draw, the derived curve too, and keeps only the notes of the lines it draws', () => {
+    // your change at the solver's floor (a line Δ does not draw); the 100 % dose likewise (a line it draws)
+    const doses = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 - fraction * 0.4, fraction === 1 ? 1e-12 : 2 - fraction] }) }))
+    const c = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', changed: sim({ X_P1_S_5: [0.5, 1e-12, 1e-12] }), doses, delta: true, derived: { rows: [], sources: [] } }))
+    expect(c.floorNotes[0]).toMatch(/^your change is at or below/)
+    expect(c.deltaNotes).toEqual([
+      'Δ view: only the dose response is drawn, as change from as fitted; your change, measured values, the derived (ptmcurve) curve and change points are not shown',
+      'model lines: log2 of their fold change over t = 0 (computed by the atlas)',
+      "K1 inhibited, dose 100 % is at or below the solver's tolerance (atol 1e-8) at t ≈ 60 min: no log2 drawn there",
+    ])
+    // without the derived chip, the line does not name it
+    expect(cardCurves(node('site:P1_S_5'), ctx({ doses, delta: true })).deltaNotes![0]).toBe(DELTA_NOTE)
+  })
+
+  it('in the Δ view, “no dose moves this curve” is judged on the scale it is drawn on', () => {
+    const tol = { atol: 1e-8, rtol: 1e-8, factor: 100 }
+    // as fitted falls to 2e-8 by 60 min (above atol); every dose stays within the engine's rule of it in amounts and in
+    // fold change, but its log2 is 1.6 above as fitted's there
+    const fitted = sim({ X_P1_S_5: [0.5, 1, 2e-8] })
+    const doses = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 + 1e-8, 6e-8] }) }))
+    const fc = cardCurves(node('site:P1_S_5'), ctx({ fitted, doses, delta: true, tol }))
+    expect(fc.deltaStill).toBe('no dose moves this curve beyond the engine’s tolerance (atol 1e-8, rtol 1e-8, factor 100)')
+    const log2 = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', fitted, doses, delta: true, tol }))
+    expect(log2.deltas![3].pts[2].y).toBeCloseTo(Math.log2(3), 9)
+    expect(log2.deltaStill).toBeNull()
   })
 })
 

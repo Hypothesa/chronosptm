@@ -1,13 +1,14 @@
 <script lang="ts">
   // One card of the Explorer's curves (cards.ts cardCurves): measured (circles, each replicate), as fitted (solid),
   // your change (dashed), the dose response (25 to 100 %, dotted, light to full; dosefan.ts places their labels) and
-  // derived (ptmcurve, dotted) on the card's one scale, named in its legend, with the playhead at t; in its header the
-  // distance to the measured data (distance.ts), as fitted → your change. A missing value is a gap in its line;
-  // nothing is drawn between two values the curve does not have.
+  // derived (ptmcurve, dotted) on the page's one scale (scale.ts), named in its legend and on its axis, with the
+  // playhead at t; in its header the distance to the measured data (distance.ts, on its own comparison scale), as
+  // fitted → your change. A missing value is a gap in its line; nothing is drawn between two values the curve does not
+  // have.
   import { fmtNum } from '../plots/segments'
   import type { CardCurves, Pt } from './cards'
   import { fmtDistance, type Distance } from './distance'
-  import { fanDomain, fitLabels, offWords, placeLabels, shareLabels } from './dosefan'
+  import { deltaDomain, fanDomain, fitLabels, flatPad, offWords, placeLabels, shareLabels } from './dosefan'
 
   let { card, t, t0, t1, timeUnit, height, chip = null }: {
     card: CardCurves
@@ -46,15 +47,16 @@
   const lines = $derived(card.deltas ?? card.doses)
   /** as fitted in the Δ view: 0 wherever as fitted has a value (a gap where it has none) */
   const zero = $derived(dview ? (card.fitted ?? []).map((p) => ({ t: p.t, y: finite(p.y) ? 0 : null })) : null)
-  /** the y axis: measured, as fitted, your change and derived (in the Δ view, as fitted's zero line); each dose line
-   *  unless it would make the span more than 3× wider (that line runs off the chart) */
+  /** the y axis: measured, as fitted, your change and derived; each dose line unless it would make the span more than
+   *  3× wider (that line runs off the chart, its label says where it goes). In the Δ view: the dose lines' own span,
+   *  from the 25 % line (dosefan.ts deltaDomain); where no dose moves the curve beyond the engine's tolerance, the zero
+   *  line's own axis while every line fits in it, so solver noise is not blown up, and never a line cut off unsaid */
   const fan = $derived.by(() => {
-    const drawn = dview ? [zero] : [card.measured, card.fitted, card.changed, card.derived]
-    const base = drawn.flatMap((c) => (c ?? []).map((p) => p.y)).filter(finite)
+    const base = dview ? [] : [card.measured, card.fitted, card.changed, card.derived].flatMap((c) => (c ?? []).map((p) => p.y)).filter(finite)
     const doses = (lines ?? []).map((d) => d.pts.map((p) => p.y))
-    // no dose moves the curve beyond the engine's tolerance: the axis is the zero line's own, not solver noise blown up
-    const d = fanDomain(base, card.deltaStill ? [] : doses)
-    return { any: base.length > 0 || doses.some((ys) => ys.some(finite)), lo: d.lo, hi: d.hi, off: doses.map((_, i) => d.off[i] ?? false) }
+    const d = dview ? deltaDomain(doses, !!card.deltaStill) : fanDomain(base, doses)
+    const any = base.length > 0 || (zero ?? []).some((p) => p.y !== null) || doses.some((ys) => ys.some(finite))
+    return { any, lo: d.lo, hi: d.hi, off: doses.map((_, i) => d.off[i] ?? false) }
   })
   /** the dose lines that run off the chart, and where they go, in words */
   const offs = $derived(
@@ -68,7 +70,7 @@
     if (!fan.any) return null
     let lo = fan.lo, hi = fan.hi
     if (lo === hi) {
-      const d = Math.abs(lo) * 0.1 || 1
+      const d = flatPad(lo)
       lo -= d
       hi += d
     }
@@ -90,8 +92,9 @@
     const groups = fitLabels(shareLabels(ends), top, bottom, GAP)
     return placeLabels(groups.map((g) => ({ y: g.y, text: g.text })), top, bottom, GAP).map((p) => {
       const members = ends.filter((e) => groups.find((g) => g.text === p.text)!.pcts.includes(e.pct))
-      // (their x is drawn from t: the column's width sets the plot's)
-      return { ...p, leaders: members.filter((e) => Math.abs(e.y - p.y) > 0.5 || members.length > 1).map((e) => ({ t: e.t, y: e.y })) }
+      // a leader runs from the plot's right edge, at its line's end, to the label: never across the plot, also for a
+      // line whose last value comes before the run's end
+      return { ...p, leaders: members.filter((e) => Math.abs(e.y - p.y) > 0.5 || members.length > 1).map((e) => ({ y: e.y })) }
     })
   })
   const MR = $derived(lines ? Math.max(14, 12 + Math.max(0, ...column.map((c) => c.text.length)) * line.ch) : 14)
@@ -147,10 +150,10 @@
   /** "N %" kept on one line */
   const nb = (s: string | null) => (s ?? '').replace(/ %/g, '\u00a0%')
   const doseWords = $derived(nb(card.labels.doses))
-  /** the line under the legend: in the Δ view what it leaves out first, and nothing about what it does not draw */
+  /** the line under the legend: in the Δ view what it leaves out first, then only the notes of the lines it draws */
   const notes = $derived(
     dview
-      ? [card.deltaNote, card.deltaStill, card.note, ...card.foldNotes, ...card.floorNotes].filter((n): n is string => !!n)
+      ? (card.deltaNotes ?? [])
       : [card.note, card.derivedWhy, ...card.foldNotes, ...card.floorNotes, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`)].filter((n): n is string => !!n),
   )
   const plotLabel = $derived(
@@ -175,7 +178,7 @@
   <ul class="legend" data-testid="legend">
     {#if dview}
       {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg>{card.labels.fitted}: the zero line</li>{/if}
-      <li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{doseWords}, as change from as fitted <span class="dnote">· {nb(card.doseNote)}</span></span></li>
+      <li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>{doseWords}: each dose as change from as fitted <span class="dnote">· {nb(card.doseNote)}</span></span></li>
     {:else}
       {#if card.measured.length}<li><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="3" class="meas" /></svg>{card.labels.measured}</li>{/if}
       {#if card.fitted}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg>{card.labels.fitted}</li>{/if}
@@ -211,7 +214,7 @@
             {#each lines as d (d.pct)}<path class="dose" data-pct={d.pct} d={path(d.pts)} style:stroke-opacity={grade(d.pct)}><title>{d.label}{dview ? ', as change from as fitted' : ''}</title></path>{/each}
           </g>
           {#each column as c (c.text)}
-            {#each c.leaders as l, k (k)}<line class="leader" x1={x(l.t) + 2} y1={l.y} x2={ML + iw + 3} y2={c.y} />{/each}
+            {#each c.leaders as l, k (k)}<line class="leader" x1={ML + iw + 1} y1={l.y} x2={ML + iw + 3} y2={c.y} />{/each}
             <text class="dose-label" data-testid="dose-label" x={ML + iw + 5} y={c.y} dominant-baseline="central">{c.text}</text>
           {/each}
           {#each offLabels as o (o.pct)}<text class="dose-label off" data-testid="dose-label" x={o.x} y={o.y} dominant-baseline="central">{o.text}</text>{/each}
@@ -231,7 +234,8 @@
   .card { box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; padding: 8px 12px 4px; }
   header { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
   h3 { margin: 0; font-size: var(--pkv-text-md, 0.95rem); white-space: nowrap; }
-  .scale { color: var(--atlas-ink-3); font-size: var(--pkv-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* the axis words wrap, never cut: "(computed by the atlas)" is always read whole */
+  .scale { min-width: 0; color: var(--atlas-ink-3); font-size: var(--pkv-text-xs); line-height: 1.25; overflow-wrap: break-word; }
   .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
   .legend li { display: inline-flex; align-items: center; gap: 4px; }
   .note { margin: 2px 0 0; font-size: 0.7rem; line-height: 1.3; color: var(--atlas-ink-3); }

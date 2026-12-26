@@ -2,7 +2,9 @@
 // ▼, dimming), as attributes by element id. NetCascade.svelte and NetSbgn.svelte draw their SVG once for a layout and
 // its results; frameAttrs (pure) gives a frame and applyFrame writes it in place with setAttribute only, never adding,
 // moving or removing an element. Values are the simulated values at the output time nearest t (nothing between two
-// outputs is made up); a missing value stays missing. Per frame this is a loop over the nodes, under a millisecond
+// outputs is made up); a missing value stays missing. The levels, the sparklines and the node card's numbers are on the
+// page's scale (scale.ts; `scaled`, cards.ts scaledCurves); the halos and ▲ ▼ compare the engine's own amounts, as the
+// engine's tolerance is stated for them. Per frame this is a loop over the nodes, under a millisecond
 // (200 species: about 0.5 ms in Node), so it stays TypeScript (the atlas's rule for hot loops); its cost is the
 // attribute text, not arithmetic a kernel would shorten.
 import type { SimResult } from '../engine/types'
@@ -29,6 +31,20 @@ export interface Area {
 /** What the pointer is on: a node (its key), an edge of the graph, or nothing. */
 export type NetHover = { node: string } | { edge: Edge } | null
 
+/** As fitted and your change on the page's scale (scale.ts; cards.ts scaledCurves), on the results' own times: what
+ *  the sparklines, the levels and the node card's numbers draw. NaN where a value has none on that scale. */
+export interface ScaledCurves {
+  /** the page's scale in words ("fold change") */
+  name: string
+  fitted: SimResult
+  changed: SimResult | null
+  /** a species' curve's scale, in words ("fold change over t = 0") */
+  words: (sbml: string) => string
+  /** why a species has no value on the scale at index i of as fitted or your change, in a hover card's words; null:
+   *  it has one, or none at all */
+  why: (sbml: string, which: 'fitted' | 'changed', i: number) => string | null
+}
+
 /** The props of both renderers. */
 export interface NetProps {
   graph: Graph
@@ -46,7 +62,9 @@ export interface NetProps {
   dim?: ReadonlySet<string>
   /** change points by "<node key>:fitted" and "<node key>:changed"; `at` indexes that result's times */
   changepoints?: ReadonlyMap<string, readonly Change[]>
-  /** the measured value nearest t of a node, with its time; null where there is none */
+  /** the curves on the page's scale; without it, the engine's amounts are drawn */
+  scaled?: ScaledCurves | null
+  /** the measured value nearest t of a node, with its time (on the page's scale); null where there is none */
   measuredAt?: (nodeKey: string, t: number) => { t: number; value: number } | null
   onhover?: (h: NetHover) => void
   onpick?: (nodeKey: string) => void
@@ -60,6 +78,8 @@ export interface FrameOptions {
   /** changed where |changed − fitted| > factor · (atol + rtol · |fitted|), the engine's comparison rule */
   tolerance: Tolerance
   dim?: ReadonlySet<string>
+  /** the levels and the playhead on the page's scale (the halos and ▲ ▼ stay on the engine's amounts) */
+  scaled?: Pick<ScaledCurves, 'fitted' | 'changed'> | null
 }
 
 export type Part = 'halo' | 'up' | 'down' | 'head' | 'level' | 'track'
@@ -161,13 +181,15 @@ export function frameAttrs(layout: Layout, fitted: SimResult, changed: SimResult
   const frame: Frame = new Map()
   const fi = nearest(fitted.times, t), ci = changed ? nearest(changed.times, t) : -1
   const u = fraction(t, fitted.times[0], fitted.times[fitted.times.length - 1])
+  // on the page's scale (the same times): the levels and the playhead's curve
+  const sf = o.scaled?.fitted ?? fitted, sc = o.scaled ? o.scaled.changed : changed
   o.graph.nodes.forEach((n, i) => {
     const box = layout.nodes.get(n.key)
     if (!box) return
     const id = (part?: Part) => nodeId(o.prefix, i, part)
     const f = valueAt(fitted, n.sbml_id, fi), c = valueAt(changed, n.sbml_id, ci)
     const dir = direction(f, c, o.tolerance)
-    const range = curveRange(n, fitted, changed)
+    const range = curveRange(n, sf, sc)
     frame.set(id(), { opacity: o.dim?.has(n.key) ? DIM : '1' })
     frame.set(id('halo'), dir ? { visibility: 'visible', 'data-dir': dir > 0 ? 'up' : 'down', 'stroke-width': haloWidth(f!, c!) } : HIDDEN)
     frame.set(id('up'), { visibility: dir > 0 ? 'visible' : 'hidden' })
@@ -178,7 +200,7 @@ export function frameAttrs(layout: Layout, fitted: SimResult, changed: SimResult
     } else {
       // the level of your change where there is one, else of as fitted; a constant curve is half full (its card says
       // "constant"). No value now: neither the level nor its track, so it never looks like a level at its least.
-      const v = changed ? c : f
+      const v = changed ? valueAt(sc, n.sbml_id, ci) : valueAt(sf, n.sbml_id, fi)
       const level = v === null || !range ? null : range[1] === range[0] ? 0.5 : (v - range[0]) / (range[1] - range[0])
       frame.set(id('level'), level === null ? HIDDEN
         : n.kind === 'site' ? { visibility: 'visible', 'stroke-dasharray': `${r2(level * 100)} 100` }
@@ -278,28 +300,40 @@ export interface CardRow {
 export interface NodeCard {
   title: string
   kind: string
+  /** the numbers' scale in words, when the page gives its scale (ScaledCurves) */
+  scale?: string
   rows: CardRow[]
 }
 
 /** The hover card of a node at t: as fitted, your change (when there is one), "constant" when both curves hold one
  *  value throughout, and the measured value nearest in time (when the page gives them); "no value" where there is
- *  none. */
+ *  none. With `scaled`, the numbers are on the page's scale, named, and a value with none there says why; ▲ or ▼
+ *  always compare the engine's amounts. */
 export function nodeCard(n: Node, fitted: SimResult, changed: SimResult | null, t: number,
-  o: { tolerance: Tolerance; timeUnit: string | null; measuredAt?: NetProps['measuredAt'] }): NodeCard {
+  o: { tolerance: Tolerance; timeUnit: string | null; measuredAt?: NetProps['measuredAt']; scaled?: ScaledCurves | null }): NodeCard {
   const show = (v: number | null) => (v === null ? 'no value' : fmtNum(v))
-  const f = valueAt(fitted, n.sbml_id, nearest(fitted.times, t))
-  const rows: CardRow[] = [{ label: 'as fitted', value: show(f) }]
-  if (changed) {
-    const c = valueAt(changed, n.sbml_id, nearest(changed.times, t)), dir = direction(f, c, o.tolerance)
-    rows.push(dir ? { label: 'your change', value: show(c), dir } : { label: 'your change', value: show(c) })
+  const sc = o.scaled ?? null
+  /** the number on the page's scale at index i, or why there is none */
+  const said = (which: 'fitted' | 'changed', i: number, raw: number | null) => {
+    if (!sc || n.sbml_id === null) return show(raw)
+    const v = valueAt(which === 'fitted' ? sc.fitted : sc.changed, n.sbml_id, i)
+    return v !== null ? fmtNum(v) : (sc.why(n.sbml_id, which, i) ?? 'no value')
   }
-  const range = curveRange(n, fitted, changed)
+  const fi = nearest(fitted.times, t)
+  const f = valueAt(fitted, n.sbml_id, fi)
+  const rows: CardRow[] = [{ label: 'as fitted', value: said('fitted', fi, f) }]
+  if (changed) {
+    const ci = nearest(changed.times, t)
+    const c = valueAt(changed, n.sbml_id, ci), dir = direction(f, c, o.tolerance)
+    rows.push(dir ? { label: 'your change', value: said('changed', ci, c), dir } : { label: 'your change', value: said('changed', ci, c) })
+  }
+  const range = curveRange(n, sc?.fitted ?? fitted, sc ? sc.changed : changed)
   if (range && range[0] === range[1]) rows.push({ label: 'over time', value: 'constant' })
   if (o.measuredAt) {
     const m = o.measuredAt(n.key, t)
     rows.push(m ? { label: `measured, ${fmtNum(m.t)}${o.timeUnit ? ` ${o.timeUnit}` : ''}`, value: show(m.value) } : { label: 'measured', value: 'no value' })
   }
-  return { title: n.label ?? n.id, kind: KIND_WORD[n.kind], rows }
+  return { title: n.label ?? n.id, kind: KIND_WORD[n.kind], ...(sc && n.sbml_id !== null ? { scale: sc.words(n.sbml_id) } : {}), rows }
 }
 
 /** Each path of a layout with the graph's edge it draws (layout and frame share the index j). */

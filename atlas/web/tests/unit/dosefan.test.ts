@@ -2,7 +2,7 @@
 // lines that end together share a label, and a line that would stretch the y axis more than 3× runs off the chart
 // with its value in words. Invented numbers, modelled on the S5 card of the demo run (100 % plunging toward −20).
 import { describe, expect, it } from 'vitest'
-import { fanDomain, fitLabels, labelText, offWords, placeLabels, shareLabels } from '../../src/lib/explore/dosefan'
+import { deltaDomain, fanDomain, fitLabels, flatPad, labelText, offWords, placeLabels, shareLabels } from '../../src/lib/explore/dosefan'
 
 describe('the dose fan', () => {
   it('labels: spread apart by at least the gap, in their order, inside the plot; a moved label has a leader', () => {
@@ -79,5 +79,40 @@ describe('the dose fan', () => {
     expect(fanDomain([0, 1], [[0, -2]]).off).toEqual([false])
     // nothing else to go by: every dose line is taken
     expect(fanDomain([], [[0, -20]])).toEqual({ lo: -20, hi: 0, off: [false] })
+  })
+
+  it('the 3× rule on both scales: the S5 plunge runs off on log2 fold change, and is taken on fold change', () => {
+    // the S5 card as fold changes over t = 0: as fitted and measured between 0.38 and 3.7; the 100 % dose falls to 8e-7
+    // of its baseline. On fold change that is a line to near 0, inside 3× the span; on log2 fold change, to −20.3.
+    const base = [1, 2.1, 3.7, 2.8, 1.5, 1.15, 0.38, 0.44]
+    const doses = [[1, 0.87, 0.76, 0.7, 0.7], [1, 0.7, 0.54, 0.47, 0.44], [1, 0.54, 0.33, 0.23, 0.2], [1, 2.3e-4, 7.9e-7, null, null]]
+    const log2 = (ys: (number | null)[]) => ys.map((y) => (y === null ? null : Math.log2(y)))
+    const fc = fanDomain(base, doses)
+    expect(fc.off).toEqual([false, false, false, false])
+    expect(fc.lo).toBe(7.9e-7)
+    const lg = fanDomain(log2(base) as number[], doses.map(log2))
+    expect(lg.off).toEqual([false, false, false, true])
+    expect(offWords(100, [0, 5, 10, 120, 240], log2(doses[3]), lg, 'min').text).toBe('100 % ↓ to −20.3 by 10 min')
+  })
+
+  it('Δ: the axis is the dose lines’ own (from the 25 % line), each next line taken unless it makes that span more than 3× wider', () => {
+    // a response that grows with the dose: every line is taken, whatever the card's size (raw amounts, a large fold change)
+    const linear = [[0, -0.25, -0.5], [0, -0.5, -1], [0, -0.75, -1.5], [0, -1, -2]]
+    expect(deltaDomain(linear, false)).toEqual({ lo: -2, hi: 0, off: [false, false, false, false] })
+    for (const k of [1e-4, 1000]) {
+      const d = deltaDomain(linear.map((l) => l.map((v) => v * k)), false)
+      expect(d.off, String(k)).toEqual([false, false, false, false])
+      expect(d.lo).toBeCloseTo(-2 * k, 12)
+    }
+    // the S5 plunge on log2 fold change: the 100 % line runs off, the others are taken
+    const plunge = [[0, -0.2, -0.4], [0, -0.5, -0.9], [0, -0.9, -1.6], [0, -12.1, -20.3]]
+    expect(deltaDomain(plunge, false)).toEqual({ lo: -1.6, hi: 0, off: [false, false, false, true] })
+    // a 25 % line without a value: the first line that has one sets the span
+    expect(deltaDomain([[null, null], [0, -1], [0, -2]], false)).toEqual({ lo: -2, hi: 0, off: [false, false, false] })
+    // no dose moves the curve beyond the engine's tolerance: the zero line's own axis while every line fits in it …
+    expect(flatPad(0)).toBe(1)
+    expect(deltaDomain([[0, 2e-7], [0, -1e-7]], true)).toEqual({ lo: 0, hi: 0, off: [false, false] })
+    // … and never a line clipped without words: one that would leave it widens the axis
+    expect(deltaDomain([[0, 500], [0, -20]], true)).toEqual({ lo: -20, hi: 500, off: [false, false] })
   })
 })

@@ -2,14 +2,17 @@
 // draws, and the cards' CSV. Pure: the page gives the snapshot's rows and the engine's results.
 //
 // A card draws one species of knobs.json: measured (the export's rows of the run's study, each replicate apart), as
-// fitted and your change, and, behind its chip, the derived (ptmcurve) curve. Every curve of a card is on one scale:
-// - with measured values, the measured value type; the model's fold change is put on it as compute/residuals.ts does
-//   (comparisonScale: log2 of a fold change against a log2 fold change, computed by the atlas, said in the card);
-// - without, the model's scale as parity.json compared it: a fold change over the baseline time (a simulation divided
-//   by its own value at that time, as engine.py compared it), the stored unit, or the model's own amounts for a
-//   species parity did not compare (a kinase's activity).
-// - A model amount at or below the solver's absolute tolerance (solverAtol) is the solver's noise: on a log2 scale it
-//   has no point (the line breaks there, and the card names the interval(s)); on a linear scale it is drawn as it is.
+// fitted and your change, the dose response's lines and, behind its chip, the derived (ptmcurve) curve. Every curve of
+// a card is on the page's one scale (scale.ts: fold change by default, log2 fold change as an option):
+// - the model lines start on the model's scale as parity.json compared it: a fold change over the baseline time (a
+//   simulation divided by its own value at that time, as engine.py compared it), the stored unit, or the model's own
+//   amounts for a species parity did not compare (a kinase's activity). A fold change is then put on the page's scale
+//   (on log2 fold change: its log2, computed by the atlas, said in the card); any other unit is drawn as it is.
+// - measured values are drawn where compute/residuals.ts compares them with the model (comparisonScale), put on the
+//   page's scale the same way (a log2 fold change on fold change: 2^value, computed by the atlas, named so in the
+//   legend). The distance to the measured data stays on residuals.ts's comparison scale, whatever the page's scale.
+// - A model amount at or below the solver's absolute tolerance (solverAtol) is the solver's noise: on log2 fold change
+//   it has no point (the line breaks there, and the card names the interval(s)); on fold change it is drawn as it is.
 // - A fold change needs an amount at the baseline time above the solver's tolerance: where it is 0 or at or below
 //   atol, that line has no fold change at all, and the card and the CSV say so.
 // As fitted is the engine's simulation of the fitted model, which parity.json showed reproduces the stored fit; where
@@ -23,7 +26,8 @@ import type { Knobs, KnobSpecies, Parity, SimResult } from '../engine/types'
 import { toCsv } from '../../vendor/pkv/lib/transforms/table'
 import { entityIds } from './evidence'
 import type { Graph, Node } from './graph'
-import { direction, nearest, type Tolerance } from './netFrame'
+import { direction, nearest, type ScaledCurves, type Tolerance } from './netFrame'
+import { AT_FLOOR, converts, DEFAULT_SCALE, kindOf, lineNote, lineWords, measuredLabel, noneWords, SCALE_NAME, toView, type ValueKind, type ViewScale } from './scale'
 
 export type CurveView = 'chosen' | 'changed' | 'all'
 
@@ -173,6 +177,7 @@ export interface Low {
 
 /** A line of the dose response (the dose's fraction of the experiment, in %), on the card's scale. */
 export interface DoseLine {
+  /** "<its row>, dose N %" ("K10001 inhibited, dose 25 %"): the doses are that row alone on the model as fitted */
   label: string
   pct: number
   pts: Pt[]
@@ -200,17 +205,11 @@ export function deltaLines(fitted: Pt[] | null, doses: DoseLine[]): DoseLine[] {
   }))
 }
 
-/** The model lines' scale in a few words, as the Δ view's axis, legend and CSV say it (one place: the scale may switch). */
-export function scaleWords(scale: string): string {
-  const v = scale.trim().toLowerCase().replace(/[_\s]+/g, ' ')
-  if (v === 'log2 fc' || v === 'log2 fold change' || /^log2 of fold change over t = /.test(v)) return 'log2 fold change'
-  if (v === 'fc' || v === 'fold change' || /^fold change over t = /.test(v)) return 'fold change'
-  return scale
-}
-
-/** The Δ view's axis, in words, on a scale (scaleWords). */
-export const deltaAxisWords = (words: string) => `Δ ${words} from as fitted (computed by the atlas)`
+/** The Δ view's axis, in words, on a scale's noun ("fold change", "amount (the model's own units)"). */
+export const deltaAxisWords = (noun: string) => `Δ ${noun} from as fitted (computed by the atlas)`
 export const DELTA_NOTE = 'Δ view: only the dose response is drawn, as change from as fitted; your change, measured values and change points are not shown'
+/** with the derived (ptmcurve) chip on, the line names it too */
+const DELTA_NOTE_DERIVED = 'Δ view: only the dose response is drawn, as change from as fitted; your change, measured values, the derived (ptmcurve) curve and change points are not shown'
 
 export interface CardCurves {
   /** the node's key */
@@ -222,15 +221,20 @@ export interface CardCurves {
   entityId: string | null
   /** its kind (ptm_site, protein, transcript), as the measured rows and the distances name it */
   entityKind: string | null
-  /** the y axis in words (the measured value type where measured values are drawn) */
+  /** the page's scale (scale.ts) the card is drawn on */
+  view: ViewScale
+  /** the y axis in words: the measured value type where measured values are drawn as stored, else the model lines' */
   scale: string
-  /** the model lines' scale in words: the axis's, or "log2 of <the model's scale>, computed by the atlas" */
+  /** the model lines' scale in words: the model's own ("fold change over t = 0"), or "log2 of <it>, computed by the
+   *  atlas" where the atlas put them on the page's scale */
   lineScale: string
-  /** how the model lines were put on that scale, when the atlas computed it */
+  /** how the model lines were put on that scale, when the atlas computed it (and why measured values are not drawn) */
   note: string | null
+  /** what the atlas computed to draw this card, in a few words each (for the CSV's provenance) */
+  computed: string[]
   /** the solver's absolute tolerance (solverAtol); null where the run states none */
   atol: number | null
-  /** where each model line is at or below atol where it is drawn on a log2 scale (no point there) */
+  /** where each model line is at or below atol where it is drawn on log2 fold change (no point there) */
   below: { fitted: Low[]; changed: Low[] }
   /** those, in words, for the card */
   floorNotes: string[]
@@ -244,24 +248,28 @@ export interface CardCurves {
   fitted: Pt[] | null
   changed: Pt[] | null
   derived: Pt[] | null
-  /** the dose response's lines (0, 25, 50, 75, 100 %), when it is on */
+  /** the dose response's lines (25, 50, 75, 100 %), when it is on */
   doses: DoseLine[] | null
   /** why there is no derived curve, when it was asked for */
   derivedWhy: string | null
-  /** each curve named in words, as the legend and the CSV name it */
+  /** each curve named in words, as the legend and the CSV name it; doses: "dose response of <its row> alone on the
+   *  model as fitted" */
   labels: { measured: string; fitted: string; changed: string; derived: string; doses: string | null }
   /** with the dose response: why it has no 0 % line ("dose 0 % is the model as fitted"); null without */
   doseNote: string | null
   /** the Δ view (CardContext.delta, with the dose response): each dose line as its change from as fitted (deltaLines);
    *  null without */
   deltas: DoseLine[] | null
-  /** the Δ view's axis in words ("Δ log2 fold change from as fitted (computed by the atlas)"); null without */
+  /** the Δ view's axis in words ("Δ fold change from as fitted (computed by the atlas)"); null without */
   deltaAxis: string | null
   /** the Δ view's line on the card: what is not drawn in it; null without */
   deltaNote: string | null
   /** in the Δ view, when no dose moves this curve beyond the engine's tolerance (parity.json's, as the Changed view
-   *  judges): said in words, and the axis is not stretched to solver noise; null otherwise */
+   *  judges), judged on the values drawn: said in words, and the axis is not stretched to solver noise; null otherwise */
   deltaStill: string | null
+  /** the Δ view's lines under its legend: deltaNote, deltaStill, then the notes of the lines it draws (as fitted, the
+   *  dose lines; never your change's); null without */
+  deltaNotes: string[] | null
   /** why the card has no model curve */
   empty: string | null
 }
@@ -279,9 +287,13 @@ export interface CardContext {
   fitted: SimResult | null
   fittedFrom: 'simulated' | 'stored'
   changed: SimResult | null
+  /** the page's scale (scale.ts); fold change when not given */
+  scale?: ViewScale
   /** the dose response: a simulation per dose, when it is on */
   doses?: { fraction: number; result: SimResult }[] | null
   // (a dose of 0 % is the model as fitted: it is never drawn)
+  /** the dose response's row in words (knobrows.ts doseRowWords: "K10001 inhibited"), which names its lines */
+  doseRow?: string | null
   /** the Δ view of the dose response (the link's dd=1) */
   delta?: boolean
   /** the engine's comparison tolerance (parity.json), to tell a dose response from solver noise in the Δ view */
@@ -312,11 +324,105 @@ function ownerName(n: Node, c: CardContext): string {
   return (ex ? c.entities.find((e) => e.entity_id === ex)?.gene : null) ?? label ?? id
 }
 
-/** The values one card draws, on its one scale. */
+// ------------------------------------------------------------------ a model line on the page's scale
+/** A species' model line as parity.json compared it: a fold change over a baseline time, the stored unit, or the
+ *  model's own amounts (a species parity did not compare); the kind of value that is for the page's scale (scale.ts). */
+interface ModelLine {
+  /** the baseline time of a fold change (a simulation is divided by its own value there); null: none */
+  base: number | null
+  /** the unit it is compared with measured values in (compute/residuals.ts); null: the model's own amounts */
+  unit: string | null
+  /** in words: "fold change over t = 0", "invented unit, as stored", "the model's own amounts, as simulated" */
+  words: string
+  /** the model's own amounts (a simulation of a species parity did not compare) */
+  own: boolean
+  kind: ValueKind | null
+}
+
+function modelLine(sbml: string | null, c: Pick<CardContext, 'parity' | 'units' | 'fittedFrom'>): ModelLine {
+  const ps = sbml === null ? undefined : c.parity?.series.find((s) => s.sbml_id === sbml)
+  const fold = ps ? /^fold change over t = (.+)$/.exec(ps.scale) : null
+  // a species parity did not compare: its stored curve is in the stored unit; a simulation, in the model's own amounts
+  const storedUnit = sbml === null ? null : (c.units[sbml] ?? null)
+  const asStored = !ps && c.fittedFrom === 'stored'
+  const unit = ps ? (fold ? 'fold change' : storedUnit) : asStored ? storedUnit : null
+  const words = ps && fold ? ps.scale : ps || asStored ? `${unit ?? 'unit not stated'}, as stored` : "the model's own amounts, as simulated"
+  return { base: fold ? Number(fold[1]) : null, unit, words, own: !ps && !asStored, kind: fold ? 'fc' : kindOf(unit) }
+}
+
+/** The noun of a line's scale on the page's scale, for the Δ view's axis: "fold change", "log2 fold change", "amount
+ *  (the model's own units)", "value (<unit>)". */
+const nounOf = (ml: ModelLine, view: ViewScale) => (ml.kind !== null ? SCALE_NAME[view] : ml.own ? "amount (the model's own units)" : `value (${ml.unit ?? 'unit not stated'})`)
+
+/** A result's series of a species on the model's scale: a simulation over its own value at the baseline time (NaN: no
+ *  value), and why it has no fold change at all; `by` is what it was divided by (1: not divided). */
+interface OnModel {
+  times: Float64Array
+  v: Float64Array
+  noFold: string | null
+  /** the amount at the baseline time (a simulated fold change), else null */
+  base: number | null
+  by: number
+  simulated: boolean
+}
+
+function onModel(r: SimResult | null, sbml: string | null, ml: ModelLine, simulated: boolean, atol: number | null): OnModel | null {
+  const v = r && sbml !== null ? r.series.get(sbml) : undefined
+  if (!r || !v) return null
+  let by = 1
+  if (simulated && ml.base !== null && Number.isFinite(ml.base)) {
+    const i = nearest(r.times, ml.base)
+    const b = Math.abs(r.times[i] - ml.base) <= 1e-9 * Math.max(1, Math.abs(ml.base)) ? v[i] : NaN
+    const at = `the baseline time t = ${ml.base}`
+    const why = !finite(b) ? `it has no value at ${at}`
+      : b === 0 ? `its amount at ${at} is 0`
+        : atol !== null && b <= atol ? `its amount at ${at} is at or below the solver's tolerance (atol ${atol})`
+          : b < 0 ? `its amount at ${at} is ${b}, below 0` : null
+    if (why) return { times: r.times, v: new Float64Array(v.length).fill(NaN), noFold: why, base: b, by: 1, simulated }
+    by = b
+  }
+  return { times: r.times, v: Float64Array.from(v, (x) => (finite(x) ? x / by : NaN)), noFold: null, base: simulated && ml.base !== null ? by : null, by, simulated }
+}
+
+/** A line on the page's scale (toView; a fold change of a simulation is the solver's noise where its amount is at or
+ *  below atol, so at atol / by on the fold change); NaN where it has no value there, `floor` where that is the
+ *  solver's noise on log2. A line in its own unit, or without a fold change, stays as it is. */
+function onView(m: OnModel, kind: ValueKind | null, view: ViewScale, atol: number | null): { v: Float64Array; floor: boolean[] } {
+  if (kind === null || m.noFold !== null) return { v: m.v, floor: [] }
+  const tol = m.simulated && atol !== null ? atol / m.by : null
+  const floor: boolean[] = []
+  const v = Float64Array.from(m.v, (x, i) => {
+    const o = toView(Number.isNaN(x) ? null : x, kind, view, tol)
+    floor[i] = o.why === AT_FLOOR
+    return o.v ?? NaN
+  })
+  return { v, floor }
+}
+
+const toPts = (times: Float64Array, v: Float64Array): Pt[] => Array.from(times, (t, i) => ({ t, y: Number.isNaN(v[i]) ? null : v[i] }))
+
+/** Whether a dose line departs from as fitted anywhere beyond the engine's comparison tolerance, on the values drawn;
+ *  `compared`: how many times both have a value. */
+function departsOn(fitted: Pt[], dose: Pt[], tol: Tolerance): { departs: boolean; compared: number } {
+  const at = new Map<number, number>()
+  for (const p of fitted) if (finite(p.y)) at.set(p.t, p.y)
+  let compared = 0
+  for (const p of dose) {
+    const f = at.get(p.t)
+    if (!finite(p.y) || f === undefined) continue
+    compared++
+    if (direction(f, p.y, tol) !== 0) return { departs: true, compared }
+  }
+  return { departs: false, compared }
+}
+
+/** The values one card draws, on the page's scale. */
 export function cardCurves(n: Node, c: CardContext): CardCurves {
+  const view = c.scale ?? DEFAULT_SCALE
   const entityId = entityIds(c.graph, c.knobs).get(n.key) ?? null
   const site = n.kind === 'site' && entityId ? parseSiteId(entityId) : null
   const title = n.kind === 'site' ? (site ? `${site.residue}${site.position} ${site.ptm}` : `${n.keep ?? n.id} phospho`) : (TITLE[n.kind] ?? n.kind)
+  const row = c.doseRow ?? 'the dose row'
   const labels: CardCurves['labels'] = {
     measured: 'measured',
     fitted: c.fittedFrom === 'simulated' ? `as fitted, ${ENGINE_LABEL}` : 'as fitted, stored trajectories',
@@ -325,53 +431,40 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
     doses: null,
   }
   const sbml = n.sbml_id
-  // the model's scale, as parity compared this species
-  const ps = sbml === null ? undefined : c.parity?.series.find((s) => s.sbml_id === sbml)
-  const fold = ps ? /^fold change over t = (.+)$/.exec(ps.scale) : null
-  const base = fold ? Number(fold[1]) : null
-  // a species parity did not compare: its stored curve is in the stored unit; a simulation, in the model's own amounts
-  const storedUnit = sbml === null ? null : (c.units[sbml] ?? null)
-  const asStored = !ps && c.fittedFrom === 'stored'
-  const modelUnit = ps ? (fold ? 'fold change' : storedUnit) : asStored ? storedUnit : null
-  const modelWords = ps && fold ? ps.scale : ps || asStored ? `${modelUnit ?? 'unit not stated'}, as stored` : "the model's own amounts, as simulated"
-  let note: string | null = null
+  const ml = modelLine(sbml, c)
   const atol = solverAtol(c.parity, c.knobs)
+  const computed: string[] = []
 
-  /** a result's series on the model's scale (a simulation over its own value at the baseline time), where the
-   *  simulated amount itself is at or below the solver's tolerance, and why it has no fold change at all */
-  const onModel = (r: SimResult | null, simulated: boolean): { pts: Pt[]; low: boolean[]; noFold: string | null; base: number | null } | null => {
-    const v = r && sbml !== null ? r.series.get(sbml) : undefined
-    if (!r || !v) return null
-    const low = Array.from(v, (x) => simulated && atol !== null && finite(x) && x <= atol)
-    let by = 1
-    if (simulated && base !== null && Number.isFinite(base)) {
-      const i = nearest(r.times, base)
-      const b = Math.abs(r.times[i] - base) <= 1e-9 * Math.max(1, Math.abs(base)) ? v[i] : NaN
-      const at = `the baseline time t = ${base}`
-      const why = !finite(b) ? `it has no value at ${at}`
-        : b === 0 ? `its amount at ${at} is 0`
-          : atol !== null && b <= atol ? `its amount at ${at} is at or below the solver's tolerance (atol ${atol})`
-            : b < 0 ? `its amount at ${at} is ${b}, below 0` : null
-      if (why) return { pts: Array.from(r.times, (t) => ({ t, y: null })), low: low.fill(false), noFold: why, base: b }
-      by = b
-    }
-    return { pts: Array.from(r.times, (t, i) => ({ t, y: finite(v[i]) ? v[i] / by : null })), low, noFold: null, base: simulated && base !== null ? by : null }
+  /** a model line on the page's scale, with where it is the solver's noise on log2 */
+  const line = (m: OnModel | null): { pts: Pt[]; below: Low[] } | null => {
+    if (!m) return null
+    const o = onView(m, ml.kind, view, atol)
+    const pts = toPts(m.times, o.v)
+    return { pts, below: intervals(pts, o.floor) }
   }
-  const fittedLine = onModel(c.fitted, c.fittedFrom === 'simulated')
-  const changedLine = onModel(c.changed, true)
+  const fittedModel = onModel(c.fitted, sbml, ml, c.fittedFrom === 'simulated', atol)
+  const changedModel = onModel(c.changed, sbml, ml, true, atol)
+  const fittedLine = line(fittedModel)
+  const changedLine = line(changedModel)
   // dose 0 % is the model as fitted: not drawn (the legend says so)
   const dosed = (c.doses ?? []).filter((d) => d.fraction > 0)
-  const doseLines = c.doses?.length ? dosed.map((d) => ({ pct: Math.round(d.fraction * 100), line: onModel(d.result, true) })) : null
-  let fitted = fittedLine?.pts ?? null
-  let changed = changedLine?.pts ?? null
-  let doses: DoseLine[] | null = doseLines?.map((d) => ({ label: `your change, dose ${d.pct} %`, pct: d.pct, pts: d.line?.pts ?? [], below: [], noFold: d.line?.noFold ?? null })) ?? null
-  const below: CardCurves['below'] = { fitted: [], changed: [] }
+  const doseModels = c.doses?.length ? dosed.map((d) => ({ pct: Math.round(d.fraction * 100), model: onModel(d.result, sbml, ml, true, atol) })) : null
+  const fitted = fittedLine?.pts ?? null
+  const changed = changedLine?.pts ?? null
+  const doses: DoseLine[] | null = doseModels?.map((d) => {
+    const l = line(d.model)
+    return { label: `${row}, dose ${d.pct} %`, pct: d.pct, pts: l?.pts ?? [], below: l?.below ?? [], noFold: d.model?.noFold ?? null }
+  }) ?? null
+  const below: CardCurves['below'] = { fitted: fittedLine?.below ?? [], changed: changedLine?.below ?? [] }
+  const lineScale = lineWords(ml.words, ml.kind, view)
+  const modelNote = fitted || changed || doses?.length ? lineNote(ml.words, ml.kind, view) : null
+  if (modelNote) computed.push(view === 'log2' ? 'log2 of the model’s fold change' : 'fold change from the model’s log2 values')
 
   // the measured values of this species in the run's study
   const left = new Map<string, number>()
   const out = (reason: string) => left.set(reason, (left.get(reason) ?? 0) + 1)
   const kind = ENTITY_KIND[n.kind]
-  const measured: CardCurves['measured'] = []
+  let measured: CardCurves['measured'] = []
   let valueType: string | null = null
   if (entityId && kind) {
     for (const m of c.measured) {
@@ -386,35 +479,40 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
       }
     }
   }
-  let scale = modelWords
-  let lineScale = modelWords
-  /** the lines' scale in a few words (scaleWords) */
-  let lineWords = scaleWords(modelWords)
+  let scale = lineScale
+  /** the measured values are drawn (derived (ptmcurve) is drawn only then) */
+  let measuredDrawn = false
+  let notDrawn: string | null = null
   if (measured.length) {
-    const sc = modelUnit === null ? null : comparisonScale(valueType, modelUnit)
+    const sc = ml.unit === null ? null : comparisonScale(valueType, ml.unit)
     if (sc?.ok) {
-      scale = valueType ?? 'value type not stated'
-      // a conversion the atlas computes (log2): an amount at or below the solver's tolerance gets no point
-      const log = sc.assumption !== null
-      const put = (line: typeof fittedLine) => line?.pts.map((p, i) => ({ t: p.t, y: p.y === null || (log && line.low[i]) ? null : sc.convert(p.y) })) ?? null
-      const lows = (line: typeof fittedLine) => (log && line ? intervals(line.pts, line.low) : [])
-      below.fitted = lows(fittedLine)
-      below.changed = lows(changedLine)
-      fitted = put(fittedLine)
-      changed = put(changedLine)
-      if (doses) doses = doses.map((d, i) => ({ ...d, pts: put(doseLines![i].line) ?? [], below: lows(doseLines![i].line) }))
-      lineScale = log ? `log2 of ${modelWords}, computed by the atlas` : scale
-      lineWords = scaleWords(log ? `log2 of ${modelWords}` : scale)
-      if (log) note = `model lines: log2 of their ${modelWords} (computed by the atlas)`
+      // where residuals.ts compares them with the model: put on the page's scale as the model lines are
+      measuredDrawn = true
+      const mk = kindOf(valueType)
+      if (mk !== null && converts(mk, view)) {
+        measured = measured.flatMap((m) => {
+          const o = toView(m.y, mk, view, null)
+          if (o.v === null) {
+            out(`the measured value ${o.why ?? 'is null (missing)'}`)
+            return []
+          }
+          return [{ ...m, y: o.v }]
+        })
+        computed.push(view === 'fc' ? 'fold change from the measured log2 values' : 'log2 of the measured fold change')
+      }
+      labels.measured = measuredLabel(mk, view)
+      // drawn as stored: the axis is their value type; put on the page's scale: the model lines' words
+      scale = converts(mk, view) ? lineScale : (valueType ?? 'value type not stated')
     } else {
       const why = sc?.reason ?? "the model's own amounts are on no measured scale"
       for (let i = 0; i < measured.length; i++) out(why)
-      measured.length = 0
-      note = `measured not drawn: ${why}`
+      measured = []
+      notDrawn = `measured not drawn: ${why}`
     }
   }
+  const note = [modelNote, notDrawn].filter(Boolean).join(' · ') || null
 
-  // derived (ptmcurve), on the measured scale only
+  // derived (ptmcurve): where it is the measured values' quantity, on the page's scale as they are
   let derived: Pt[] | null = null
   let derivedWhy: string | null = null
   if (c.derived) {
@@ -424,46 +522,108 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
     const rows = all.filter((r) => r.source_key === source)
     const condition = [...new Set(rows.map((r) => r.condition ?? ''))].sort()[0]
     const dType = c.derived.sources.find((x) => x.key === source)?.value_type ?? null
-    const same = valueType !== null && scale === valueType && comparisonScale(valueType, dType)
+    const same = measuredDrawn && valueType !== null && comparisonScale(valueType, dType)
     if (!rows.length) derivedWhy = 'ptmcurve wrote no curve for this entity in this study'
     else if (!same || !same.ok || same.assumption) derivedWhy = `derived (ptmcurve) is in ${dType ?? 'a value type it does not state'}, not on this card's scale`
-    else derived = rows.filter((r) => (r.condition ?? '') === condition).sort((a, b) => a.time_min - b.time_min).map((r) => ({ t: r.time_min, y: finite(r.mean) ? r.mean : null }))
+    else {
+      const dk = kindOf(dType)
+      const put = (y: number | null) => (dk === null ? y : toView(y, dk, view, null).v)
+      derived = rows.filter((r) => (r.condition ?? '') === condition).sort((a, b) => a.time_min - b.time_min).map((r) => ({ t: r.time_min, y: put(finite(r.mean) ? r.mean : null) }))
+      if (converts(dk, view)) {
+        labels.derived = measuredLabel(dk, view, 'derived (ptmcurve)')
+        computed.push(view === 'fc' ? 'fold change from the derived (ptmcurve) log2 values' : 'log2 of the derived (ptmcurve) fold change')
+      }
+    }
   }
 
   const stores = c.fittedFrom === 'stored'
   const empty = fitted || changed ? null : stores ? 'The run stores no curve for this node, and the model does not run here.' : 'The model has no value for this node.'
   const unit = c.knobs.time_unit ? ` ${c.knobs.time_unit}` : ''
   const who = { fitted: 'as fitted', changed: 'your change' }
-  const floorNotes = [
-    ...(['fitted', 'changed'] as const).filter((k) => below[k].length).map((k) => ({ who: who[k], lows: below[k] })),
-    ...(doses ?? []).filter((d) => d.below.length).map((d) => ({ who: d.label, lows: d.below })),
-  ].map((l) => `${l.who} is at or below the solver's tolerance (atol ${atol}) ${lowWords(l.lows, unit)}: no log2 drawn there`)
-  const noFold = { fitted: fittedLine?.noFold ?? null, changed: changedLine?.noFold ?? null }
+  /** each note with the line it is of ("changed": your change, which the Δ view does not draw) */
+  const floorParts = [
+    ...(['fitted', 'changed'] as const).filter((k) => below[k].length).map((k) => ({ of: k as string, who: who[k], lows: below[k] })),
+    ...(doses ?? []).filter((d) => d.below.length).map((d) => ({ of: 'dose', who: d.label, lows: d.below })),
+  ].map((l) => ({ of: l.of, text: `${l.who} is at or below the solver's tolerance (atol ${atol}) ${lowWords(l.lows, unit)}: no log2 drawn there` }))
+  const noFold = { fitted: fittedModel?.noFold ?? null, changed: changedModel?.noFold ?? null }
   // one baseline: a dose line whose amount at the baseline time is as fitted's shares its note, said once; one whose
   // own amount there differs keeps its own
   const same = (a: number | null | undefined, b: number | null | undefined) => (finite(a) && finite(b) ? a === b : !finite(a) && !finite(b))
-  const shares = (doses ?? []).map((d, i) => noFold.fitted !== null && d.noFold === noFold.fitted && same(doseLines![i].line?.base, fittedLine?.base))
+  const shares = (doses ?? []).map((d, i) => noFold.fitted !== null && d.noFold === noFold.fitted && same(doseModels![i].model?.base, fittedModel?.base))
   const shared = (doses ?? []).filter((_, i) => shares[i])
   const their = (why: string) => why.replace(/^its /, 'their ').replace(/^it has /, 'they have ')
-  const fittedNote = noFold.fitted === null ? [] : !shared.length ? [`as fitted has no fold change: ${noFold.fitted}`]
-    : [`as fitted and ${shared.length === doses!.length ? 'every dose line' : `the dose line${shared.length === 1 ? '' : 's'} at ${shared.map((d) => d.pct).join(', ')} %`} have no fold change: ${their(noFold.fitted)}`]
-  const foldNotes = [
-    ...fittedNote,
-    ...(noFold.changed !== null ? [`your change has no fold change: ${noFold.changed}`] : []),
-    ...(doses ?? []).filter((d, i) => d.noFold !== null && !shares[i]).map((d) => `${d.label} has no fold change: ${d.noFold}`),
+  const foldParts = [
+    ...(noFold.fitted === null ? [] : !shared.length ? [{ of: 'fitted', text: `as fitted has no fold change: ${noFold.fitted}` }]
+      : [{ of: 'fitted', text: `as fitted and ${shared.length === doses!.length ? 'every dose line' : `the dose line${shared.length === 1 ? '' : 's'} at ${shared.map((d) => d.pct).join(', ')} %`} have no fold change: ${their(noFold.fitted)}` }]),
+    ...(noFold.changed !== null ? [{ of: 'changed', text: `your change has no fold change: ${noFold.changed}` }] : []),
+    ...(doses ?? []).filter((d, i) => d.noFold !== null && !shares[i]).map((d) => ({ of: 'dose', text: `${d.label} has no fold change: ${d.noFold}` })),
   ]
-  if (doses) labels.doses = `your change, dose ${doses.map((d) => `${d.pct} %`).join(', ')}`
-  const still = !!c.tol && !!c.fitted && dosed.every((d) => !departs(n, c.fitted!, d.result, c.tol!))
-  const delta = c.delta && doses
-    ? {
-        deltas: deltaLines(fitted, doses), deltaAxis: deltaAxisWords(lineWords), deltaNote: DELTA_NOTE,
-        deltaStill: still ? `no dose moves this curve beyond the engine’s tolerance (atol ${c.tol!.atol}, rtol ${c.tol!.rtol}, factor ${c.tol!.factor})` : null,
-      }
-    : { deltas: null, deltaAxis: null, deltaNote: null, deltaStill: null }
+  if (doses) labels.doses = `dose response of ${row} alone on the model as fitted`
+
+  // the Δ view: "no dose moves this curve" judged on the values drawn (the page's scale), as parity.json compares
+  let delta: Pick<CardCurves, 'deltas' | 'deltaAxis' | 'deltaNote' | 'deltaStill' | 'deltaNotes'> = { deltas: null, deltaAxis: null, deltaNote: null, deltaStill: null, deltaNotes: null }
+  if (c.delta && doses) {
+    const judged = c.tol && fitted ? doses.map((d) => departsOn(fitted, d.pts, c.tol!)) : []
+    const still = judged.length > 0 && judged.every((j) => !j.departs) && judged.some((j) => j.compared > 0)
+    const deltaNote = c.derived ? DELTA_NOTE_DERIVED : DELTA_NOTE
+    const deltaStill = still ? `no dose moves this curve beyond the engine’s tolerance (atol ${c.tol!.atol}, rtol ${c.tol!.rtol}, factor ${c.tol!.factor})` : null
+    // the notes of the lines Δ draws: as fitted (its zero line) and the dose lines, never your change's
+    const drawn = (p: { of: string }) => p.of !== 'changed'
+    delta = {
+      deltas: deltaLines(fitted, doses), deltaAxis: deltaAxisWords(nounOf(ml, view)), deltaNote, deltaStill,
+      deltaNotes: [deltaNote, deltaStill, modelNote, ...foldParts.filter(drawn).map((p) => p.text), ...floorParts.filter(drawn).map((p) => p.text)].filter((x): x is string => !!x),
+    }
+    computed.push('Δ of each dose line from as fitted')
+  }
   return {
-    key: n.key, title, long: `${ownerName(n, c)} ${title}`, entityId, entityKind: kind ?? null, scale, lineScale, note, atol, below, floorNotes, noFold, foldNotes, measured,
+    key: n.key, title, long: `${ownerName(n, c)} ${title}`, entityId, entityKind: kind ?? null, view, scale, lineScale, note, computed, atol, below,
+    floorNotes: floorParts.map((p) => p.text), noFold, foldNotes: foldParts.map((p) => p.text), measured,
     measuredLeftOut: [...left].map(([reason, count]) => ({ reason, count })),
     fitted, changed, derived, doses, doseNote: doses ? 'dose 0 % is the model as fitted' : null, ...delta, derivedWhy, labels, empty,
+  }
+}
+
+/**
+ * As fitted and your change on the page's scale for the network band (netFrame.ts ScaledCurves), species by species as
+ * the cards put their model lines on it (cardCurves): over the baseline where parity compared a fold change, then on
+ * the page's scale; any other unit as it is. NaN where a value has none there, and `why` says why in a hover card's
+ * words. Once per result (never per frame): one division and, on log2 fold change, one log2 per value.
+ */
+export function scaledCurves(fitted: SimResult, changed: SimResult | null, c: Pick<CardContext, 'knobs' | 'parity' | 'units' | 'fittedFrom'> & { scale: ViewScale }): ScaledCurves {
+  const atol = solverAtol(c.parity, c.knobs)
+  const lines = new Map<string, ModelLine>()
+  const models = { fitted: new Map<string, OnModel>(), changed: new Map<string, OnModel>() }
+  const lineOf = (sbml: string) => {
+    let l = lines.get(sbml)
+    if (!l) lines.set(sbml, (l = modelLine(sbml, c)))
+    return l
+  }
+  const scaleOf = (r: SimResult, simulated: boolean, which: 'fitted' | 'changed'): SimResult => {
+    const series = new Map<string, Float64Array>()
+    for (const sp of c.knobs.species) {
+      const ml = lineOf(sp.sbml_id)
+      const m = onModel(r, sp.sbml_id, ml, simulated, atol)
+      if (!m) continue
+      models[which].set(sp.sbml_id, m)
+      series.set(sp.sbml_id, onView(m, ml.kind, c.scale, atol).v)
+    }
+    return { times: r.times, series, label: r.label }
+  }
+  return {
+    name: SCALE_NAME[c.scale],
+    fitted: scaleOf(fitted, c.fittedFrom === 'simulated', 'fitted'),
+    changed: changed ? scaleOf(changed, true, 'changed') : null,
+    words: (sbml) => lineWords(lineOf(sbml).words, lineOf(sbml).kind, c.scale),
+    why: (sbml, which, i) => {
+      const m = models[which].get(sbml)
+      if (!m) return null
+      if (m.noFold !== null) return `no fold change: ${m.noFold}`
+      const x = m.v[i]
+      const ml = lineOf(sbml)
+      if (x === undefined || Number.isNaN(x) || ml.kind === null) return null
+      const o = toView(x, ml.kind, c.scale, m.simulated && atol !== null ? atol / m.by : null)
+      return o.v === null ? noneWords(o.why, atol) : null
+    },
   }
 }
 
@@ -489,10 +649,10 @@ export function lowWords(lows: Low[], unit: string): string {
 
 // ------------------------------------------------------------------ the CSV
 /**
- * The cards' curves as one CSV: a column of times in the run's unit, then one column per curve, named "<card> ·
- * <curve as its legend names it> · <its scale>" (each measured replicate its own column; a model line the atlas put on
- * the measured scale says "computed by the atlas", and one that has no log2 from some time on says from when and
- * why). A row per time any curve has; an empty cell is a value that is missing or that the curve has not at that time,
+ * The cards' curves as one CSV, on the page's scale as the cards draw them: a column of times in the run's unit, then
+ * one column per curve, named "<card> · <curve as its legend names it> · <its scale>" (each measured replicate its own
+ * column; a value the atlas put on the page's scale says "computed by the atlas", and a line that has no log2 from
+ * some time on says from when and why). A row per time any curve has; an empty cell is a value that is missing or that the curve has not at that time,
  * never a zero. `header` lines go first as "# " comments.
  */
 export function curvesCsv(cards: CardCurves[], o: { timeUnit: string; header: string[] }): string {
@@ -516,9 +676,9 @@ export function curvesCsv(cards: CardCurves[], o: { timeUnit: string; header: st
       add(`${card.long} · ${card.labels.measured}${r === null ? '' : `, replicate ${r}`} · ${card.scale}`, card.measured.filter((p) => p.replicate === r))
     if (card.fitted) add(`${card.long} · ${card.labels.fitted} · ${card.lineScale}${floor(card, card.below.fitted, card.noFold.fitted)}`, card.fitted)
     if (card.changed) add(`${card.long} · ${card.labels.changed} · ${card.lineScale}${floor(card, card.below.changed, card.noFold.changed)}`, card.changed)
-    // the Δ view: each dose line as its change from as fitted, named so
-    if (card.deltas) for (const d of card.deltas) add(`${card.long} · ${d.label}, ${card.deltaAxis}${floor(card, d.below, d.noFold)}`, d.pts)
-    else for (const d of card.doses ?? []) add(`${card.long} · ${d.label}, ${ENGINE_LABEL} · ${card.lineScale}${floor(card, d.below, d.noFold)}`, d.pts)
+    // the dose lines, named by their row (that row alone on the model as fitted); in the Δ view as change from as fitted
+    if (card.deltas) for (const d of card.deltas) add(`${card.long} · ${d.label}, alone on the model as fitted, ${card.deltaAxis}${floor(card, d.below, d.noFold)}`, d.pts)
+    else for (const d of card.doses ?? []) add(`${card.long} · ${d.label}, alone on the model as fitted, ${ENGINE_LABEL} · ${card.lineScale}${floor(card, d.below, d.noFold)}`, d.pts)
     if (card.derived) add(`${card.long} · ${card.labels.derived} · ${card.scale}`, card.derived)
   }
   const rows = [...times].sort((a, b) => a - b).map((t) => Object.fromEntries(cols.map((col) => [col, col === timeCol ? t : (values.get(col)!.get(t) ?? null)])))

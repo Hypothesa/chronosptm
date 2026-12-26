@@ -117,15 +117,16 @@
   .grp-h .chev { width: 12px; color: var(--atlas-ink-3); font-size: 10px; text-align: center; }
   .grp-h .n { font-size: 10.5px; color: var(--atlas-ink-3); background: var(--atlas-surface-2); border-radius: 999px; padding: 0 7px; font-weight: 700; }
   .grp-h .chgn { font-size: 11px; color: var(--atlas-change); font-weight: 700; margin-left: auto; }
-  /* the words give way before the slider (at least 64 px, so it stays usable at the panel's 280 px); a long status
-     wraps to a second line, never cut */
+  /* the words give way before the slider (at least 64 px, so it stays usable at the panel's 280 px); a long name or
+     status wraps to a second line, never cut */
   .krow { display: grid; grid-template-columns: minmax(0, var(--namew, 56px)) minmax(64px, 1fr) 74px 20px; align-items: center; gap: 8px; min-height: 29px; font-size: 12.5px; }
   /* a group of toggles: the words keep the room a slider would need */
   .grp.toggles .krow { grid-template-columns: minmax(0, var(--namew, 56px)) minmax(30px, 1fr) 74px 20px; }
   .krow.apply { grid-template-columns: minmax(0, 1fr) auto minmax(0, auto) 20px; padding: 3px 0; }
   .krow.apply .nm { white-space: normal; }
   .krow.apply .st { white-space: normal; }
-  .krow .nm { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--atlas-ink); }
+  /* a name is never cut: at the panel's 280 px a long one wraps (within a word only where it has to) */
+  .krow .nm { white-space: normal; overflow-wrap: break-word; line-height: 1.2; color: var(--atlas-ink); }
   .krow .nm.sub { color: var(--atlas-ink-3); font-size: 11.5px; padding-left: 10px; }
   .krow .st { text-align: right; font-size: 11.5px; line-height: 1.15; color: var(--atlas-ink-3); overflow-wrap: anywhere; }
   .krow .st.on { color: var(--atlas-change); font-weight: 700; }

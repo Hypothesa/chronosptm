@@ -8,6 +8,7 @@
 
 <div class="net-card" role="tooltip" {id} style={place} data-testid="net-node-card">
   <h5>{card.title} <span class="kind">{card.kind}</span></h5>
+  {#if card.scale}<p class="scale" data-testid="net-card-scale">{card.scale}</p>{/if}
   <table>
     <tbody>
       {#each card.rows as r (r.label)}

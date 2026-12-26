@@ -3,10 +3,10 @@
 import { describe, expect, it } from 'vitest'
 import type { Knobs, KnobParameter } from '../../src/lib/engine/types'
 import {
-  changeItems, doseOf, doseRuns, editExperiment, editParameter, experimentGroups, filterGroups, FOLD_AT, parameterGroups, startsFolded, windowRefusal, withDose, withWindow,
+  changeItems, doseOf, doseRowWords, doseRunKey, doseRuns, editExperiment, editParameter, experimentGroups, filterGroups, FOLD_AT, parameterGroups, startsFolded, windowRefusal, withDose, withWindow,
   type KnobGroup, type KnobRow,
 } from '../../src/lib/explore/knobrows'
-import { d5Misses, decode, encode, toValues, type Scenario } from '../../src/lib/explore/scenario'
+import { d5Misses, decode, encode, NEVER, toValues, type Experiment, type Scenario } from '../../src/lib/explore/scenario'
 
 const param = (id: string, sbml_id: string | null, value: number | null, o: Partial<KnobParameter> = {}): KnobParameter => ({
   id, sbml_id, layer: 'mrna', used: true, label: null, group: null, unit: null, value, lower: 0.001, upper: 10,
@@ -146,6 +146,25 @@ describe('the knob rows (Experiments and Parameters share them)', () => {
     expect(editExperiment(none, KNOBS, 'inhibit:K3', 50)).toEqual(none)
     // every edit is a link the page can read back
     for (const sc of [s, both, t]) expect(decode(encode(sc), KNOBS)).toEqual({ scenario: sc, dropped: [] })
+  })
+
+  it('a dose response is named by its row, and its runs are keyed on the row and its window, never on its fraction', () => {
+    const dose = (of: Experiment): Experiment => ({ kind: 'dose', of })
+    const inh = dose({ kind: 'inhibit', kinase: 'K1', fraction: 0.8 })
+    // the row's words, as the cards name each dose line ("K1 inhibited, dose 25 %")
+    expect(doseRowWords(inh, KNOBS, name)).toBe('K1 inhibited')
+    expect(doseRowWords(dose({ kind: 'inhibit', kinase: 'K1', fraction: 0.8, ton: 30, toff: 60 }), KNOBS, name)).toBe('K1 inhibited from t = 30 to 60 min')
+    expect(doseRowWords(dose({ kind: 'inhibit', kinase: 'K1', fraction: 0.8, ton: 30 }), KNOBS, name)).toBe('K1 inhibited from t = 30 min on')
+    expect(doseRowWords(dose({ kind: 'inhibit', kinase: 'K1', fraction: 0.8, ton: 30, toff: NEVER }), KNOBS, name)).toBe('K1 inhibited from t = 30 min on')
+    expect(doseRowWords(dose({ kind: 'knockdown', gene: 'P1', fraction: 0.5 }), KNOBS, name)).toBe('GENEA knocked down')
+    // the runs (that row alone on the model as fitted at 25 … 100 %) do not depend on the row's own fraction, nor on any
+    // other change: one key for them, which only the row and its window change
+    expect(doseRunKey(inh)).toBe(doseRunKey(dose({ kind: 'inhibit', kinase: 'K1', fraction: 0.3 })))
+    expect(doseRunKey(inh)).not.toBe(doseRunKey(dose({ kind: 'inhibit', kinase: 'K1', fraction: 0.8, ton: 30, toff: 60 })))
+    expect(doseRunKey(inh)).not.toBe(doseRunKey(dose({ kind: 'inhibit', kinase: 'K2', fraction: 0.8 })))
+    expect(doseRunKey(dose({ kind: 'knockdown', gene: 'P1', fraction: 0.5 }))).not.toBe(doseRunKey(dose({ kind: 'knockdown', gene: 'P2', fraction: 0.5 })))
+    const runs = (e: Experiment) => doseRuns(e, KNOBS).map((r) => r.scenario)
+    expect(runs(dose({ kind: 'inhibit', kinase: 'K1', fraction: 0.3 }))).toEqual(runs(inh))
   })
 
   it('D5 applies to every kinase and gene, and a repeated parameter set keeps the last value with a notice', () => {

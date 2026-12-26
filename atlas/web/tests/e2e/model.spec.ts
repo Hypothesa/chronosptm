@@ -429,8 +429,10 @@ test.describe('the knobs', () => {
     await expect(card.locator('path.dose')).toHaveCount(4)
     expect(await card.locator('path.dose').evaluateAll((els) => els.map((e) => e.getAttribute('data-pct')))).toEqual(['25', '50', '75', '100'])
     for (const p of await card.locator('path.dose').all()) await expect(p).toHaveAttribute('d', /^M.+L/)
-    await expect(card.getByTestId('legend')).toContainText('your change, dose 25 %, 50 %, 75 %, 100 %')
+    // named by their row: that row alone on the model as fitted
+    await expect(card.getByTestId('legend')).toContainText('dose response of K10001 inhibited alone on the model as fitted')
     await expect(card.getByTestId('legend')).toContainText('dose 0 % is the model as fitted')
+    expect(await card.locator('path.dose title').allTextContents()).toEqual([25, 50, 75, 100].map((p) => `K10001 inhibited, dose ${p} %`))
     // the row's own fraction is still your change
     await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
     // on every card: each dose named by a label (shared where lines end together), no two labels overlapping, none on
@@ -477,8 +479,12 @@ test.describe('the knobs', () => {
     await expect(card.locator('path.dose')).toHaveCount(4)
     await dd.check()
     await expect.poll(() => link(page)).toContain('dd=1')
-    // only the dose lines, as change from as fitted, which is the zero line; the axis says so
-    await expect(card.getByTestId('delta-axis')).toHaveText('Δ log2 fold change from as fitted (computed by the atlas)')
+    // only the dose lines, as change from as fitted, which is the zero line; the axis says so, on the page's scale
+    // (fold change by default), its words whole
+    const axis = card.getByTestId('delta-axis')
+    await expect(axis).toHaveText('Δ fold change from as fitted (computed by the atlas)')
+    // (nothing clips it, and it fits its width: it wraps)
+    expect(await axis.evaluate((e) => getComputedStyle(e).overflowX === 'visible' && e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= e.closest('article')!.getBoundingClientRect().right)).toBe(true)
     await expect(card.locator('path.dose')).toHaveCount(4)
     for (const p of await card.locator('path.dose').all()) await expect(p).toHaveAttribute('d', /^M.+L/)
     const zero = await card.getByTestId('zero-line').getAttribute('d')
@@ -506,6 +512,64 @@ test.describe('the knobs', () => {
     await expect.poll(() => link(page)).not.toContain('dd=1')
     await expect(dd).toBeDisabled()
     await expect(card.getByTestId('delta-axis')).toHaveCount(0)
+  })
+
+  test('the dose lines are not simulated again for a change elsewhere', async ({ page, go }) => {
+    // every simulatePrepared job posted to a worker
+    await page.addInitScript(() => {
+      const w = window as unknown as { jobs: number[] }
+      w.jobs = []
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (this: Worker, m: unknown, t?: Transferable[] | StructuredSerializeOptions) {
+        if ((m as { type?: string } | null)?.type === 'simulatePrepared') w.jobs.push((m as { id: number }).id)
+        return post.call(this, m, t as StructuredSerializeOptions)
+      } as typeof post
+    })
+    const jobs = () => page.evaluate(() => (window as unknown as { jobs: number[] }).jobs.length)
+    await go(`${MODEL}?x=${x(['dose', ['inhibit', 'K10001', 0.8]])}`)
+    await answered(page)
+    const card = page.getByTestId('card').first()
+    await expect(card.locator('path.dose')).toHaveCount(4)
+    for (const p of await card.locator('path.dose').all()) await expect(p).toHaveAttribute('d', /^M.+L/)
+    const before = await card.locator('path.dose').evaluateAll((els) => els.map((e) => e.getAttribute('d')))
+    // as fitted, your change and the four doses
+    await expect.poll(jobs).toBe(6)
+    // a parameter elsewhere: your change is simulated again, the dose lines (that row alone on the model as fitted) not
+    const knobs = page.getByTestId('knobs')
+    await knobs.getByRole('tab', { name: 'Parameters' }).click()
+    const slider = knobs.getByRole('slider', { name: 'Dp_i[P10001_S_5]' })
+    await slider.focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect.poll(() => link(page)).toContain('"set","Dp_P10001_S_5"')
+    await expect.poll(jobs).toBe(7)
+    await page.waitForTimeout(500)
+    expect(await jobs()).toBe(7)
+    expect(await card.locator('path.dose').evaluateAll((els) => els.map((e) => e.getAttribute('d')))).toEqual(before)
+    // the row's window: they are
+    await knobs.getByRole('tab', { name: 'Experiments' }).click()
+    await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
+    const to = knobs.getByTestId('knob-options').getByRole('spinbutton', { name: 'Inhibit K10001: to t' })
+    await to.fill('120')
+    await to.blur()
+    await expect.poll(jobs).toBe(12)
+  })
+
+  test('no knob name is cut at the panel\'s 280 px: a long one wraps', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    const split = page.getByTestId('split-knobs')
+    await split.focus()
+    await page.keyboard.press('Home')
+    expect(Math.round((await box(page, 'knobs')).width)).toBe(280)
+    const knobs = page.getByTestId('knobs')
+    for (const tab of ['Experiments', 'Parameters']) {
+      await knobs.getByRole('tab', { name: tab }).click()
+      const names = knobs.locator('.krow .nm')
+      expect(await names.count(), tab).toBeGreaterThan(0)
+      // nothing clips a name, and it fits its column's width: a long one wraps
+      const cut = await names.evaluateAll((els) => els.filter((e) => getComputedStyle(e).overflowX !== 'visible' || e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
+      expect(cut, tab).toEqual([])
+    }
   })
 })
 
@@ -677,7 +741,8 @@ test.describe('the network band', () => {
 })
 
 test('export downloads the cards’ curves as CSV, each column named in words with its scale', async ({ page, go }) => {
-  await go(`${MODEL}?x=${KNOCKOUT}`)
+  // on log2 fold change (the option): the solver's noise has no log2
+  await go(`${MODEL}?scale=log2&x=${KNOCKOUT}`)
   const card = page.getByTestId('card').first()
   await expect(card.locator('path.changed')).toHaveAttribute('d', /^M/)
   // the knockout drives the site's amount to the solver's noise: no log2 is drawn from there, and the card says so
@@ -697,4 +762,67 @@ test('export downloads the cards’ curves as CSV, each column named in words wi
   const rows = lines.slice(lines.indexOf(header) + 1)
   expect(rows.length).toBeGreaterThan(200)
   for (const row of rows) expect(row).toMatch(/^[0-9.e+-]+(,[0-9.e+-]*)+$/)
+})
+
+test('the scale control at the foot of the knobs panel switches the cards, the band’s hover card and the CSV', async ({ page, go }) => {
+  await go(`${MODEL}?net=open&x=${KNOCKOUT}`)
+  await answered(page)
+  const link = () => decodeURIComponent(new URL(page.url()).hash)
+  const foot = page.getByTestId('scale')
+  const fc = foot.getByRole('button', { name: 'Fold change', exact: true }), lg = foot.getByRole('button', { name: 'log2 fold change', exact: true })
+  // fold change by default, left out of the link; at the foot of the knobs panel
+  await expect(fc).toHaveAttribute('aria-pressed', 'true')
+  await expect(lg).toHaveAttribute('aria-pressed', 'false')
+  expect(link()).not.toContain('scale=')
+  const f = await box(page, 'scale'), k = await box(page, 'knobs')
+  expect(Math.abs(f.y + f.height - (k.y + k.height))).toBeLessThan(2)
+  const card = page.getByTestId('card').first()
+  await expect(card.locator('path.changed')).toHaveAttribute('d', /^M/)
+  // the cards: measured log2 values drawn as 2^value, named so; the solver's noise drawn as it is (no gap, no note)
+  await expect(card.locator('header .scale')).toHaveText('fold change over t = 0')
+  await expect(card.getByTestId('legend')).toContainText('measured, as fold change from its log2 values (computed by the atlas)')
+  await expect(card.getByText(/no log2 drawn there/)).toHaveCount(0)
+  const fcPath = await card.locator('path.changed').getAttribute('d')
+  const chip = await card.getByTestId('distance').textContent()
+  // the band: its hover card's numbers on fold change, named so
+  await expect(page.getByTestId('net-scale')).toHaveText('on fold change')
+  const node = page.locator('[data-testid=net-cascade] g.net-node[aria-label="P10001 S_5, site"]')
+  const hover = page.getByTestId('net-node-card')
+  await node.hover()
+  await expect(hover.getByTestId('net-card-scale')).toHaveText('fold change over t = 0')
+  const fcRows = await hover.locator('td.num').allTextContents()
+  expect(fcRows.length).toBeGreaterThan(1)
+  await page.mouse.move(1, 1)
+  // the CSV: on fold change, named so
+  const header = async () => {
+    const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
+    const text = readFileSync(await csv.path(), 'utf8')
+    return { text, header: text.split('\n').find((l) => l.startsWith('time (min),'))! }
+  }
+  const one = await header()
+  for (const name of ['GENEP1 S5 phospho · measured, as fold change from its log2 values (computed by the atlas), replicate r1 · fold change over t = 0', `GENEP1 S5 phospho · as fitted, ${LABEL} · fold change over t = 0`, `GENEP1 S5 phospho · your change, ${LABEL} · fold change over t = 0`])
+    expect(one.header).toContain(`"${name}"`)
+  expect(one.text).toContain('fold change from the measured log2 values')
+  // log2 fold change: in the link, the cards, the band's hover card and the CSV
+  await lg.click()
+  await expect.poll(link).toContain('scale=log2')
+  await expect(lg).toHaveAttribute('aria-pressed', 'true')
+  await expect(card.locator('header .scale')).toHaveText('log2_fc')
+  await expect(card.getByTestId('legend')).not.toContainText('as fold change from its log2 values')
+  await expect(card.getByTestId('card-note')).toContainText(/your change is at or below the solver's tolerance \(atol 1e-8\) .*: no log2 drawn there/)
+  expect(await card.locator('path.changed').getAttribute('d')).not.toBe(fcPath)
+  // the distance stays on its own comparison scale
+  await expect(card.getByTestId('distance')).toHaveText(chip!)
+  await expect(page.getByTestId('net-scale')).toHaveText('on log2 fold change')
+  await node.hover()
+  await expect(hover.getByTestId('net-card-scale')).toHaveText('log2 of fold change over t = 0, computed by the atlas')
+  await expect.poll(() => hover.locator('td.num').allTextContents()).not.toEqual(fcRows)
+  await page.mouse.move(1, 1)
+  const two = await header()
+  for (const name of ['GENEP1 S5 phospho · measured, replicate r1 · log2_fc', `GENEP1 S5 phospho · as fitted, ${LABEL} · log2 of fold change over t = 0, computed by the atlas`])
+    expect(two.header).toContain(`"${name}"`)
+  // back to fold change: it leaves the link
+  await fc.click()
+  await expect.poll(link).not.toContain('scale=')
+  await expect(card.locator('header .scale')).toHaveText('fold change over t = 0')
 })

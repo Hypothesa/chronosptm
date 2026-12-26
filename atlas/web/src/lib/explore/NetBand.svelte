@@ -7,11 +7,11 @@
   import type { EvidenceLookup } from './evidence'
   import { cascadeLayout, sbgnLayout, type Graph } from './graph'
   import NetCascade from './NetCascade.svelte'
-  import { PAD, type NetStyle, type Tolerance } from './netFrame'
+  import { PAD, type NetStyle, type ScaledCurves, type Tolerance } from './netFrame'
   import NetSbgn from './NetSbgn.svelte'
   import { PANEL } from './panels'
 
-  let { open, height, fill, style, changes, graph, fitted, fittedFrom, changed, t, tolerance, evidence, timeUnit, measuredAt, waiting, ontoggle, onstyle }: {
+  let { open, height, fill, style, changes, graph, fitted, fittedFrom, changed, scaled = null, t, tolerance, evidence, timeUnit, measuredAt, waiting, ontoggle, onstyle }: {
     open: boolean
     /** the open band's height in px, its bar included (ignored when `fill`) */
     height: number
@@ -24,6 +24,9 @@
     fitted: SimResult | null
     fittedFrom: 'simulated' | 'stored'
     changed: SimResult | null
+    /** as fitted and your change on the page's scale (cards.ts scaledCurves): the sparklines, levels and the node
+     *  card's numbers; without it, the engine's amounts */
+    scaled?: ScaledCurves | null
     t: number
     tolerance: Tolerance
     evidence: EvidenceLookup
@@ -43,6 +46,8 @@
     const size = { width: Math.max(200, bodyW - 2 * PAD), height: Math.max(80, bodyH - 2 * PAD - (style === 'cascade' ? LANE_ROW : 0)) }
     return style === 'cascade' ? cascadeLayout(graph, size) : sbgnLayout(graph, size)
   })
+  /** the page's scale in the legend's words: where a curve is a fold change, it is on this */
+  const scaleName = $derived(scaled?.name ?? '')
   const count = $derived(changes === 0 ? 'no change' : `${changes} change${changes === 1 ? '' : 's'}`)
 </script>
 
@@ -64,15 +69,16 @@
       {/if}
       <span><svg width="8" height="12" aria-hidden="true"><line x1="4" x2="4" y1="0" y2="12" class="l-head" /></svg>playhead</span>
       {#if fittedFrom === 'simulated'}<span><span class="up">▲</span><span class="down">▼</span> higher / lower than as fitted</span>{/if}
+      {#if scaled}<span class="muted" data-testid="net-scale">on {scaleName}</span>{/if}
     </p>
   {/if}
   {#if open}
     <div class="body" data-testid="net-scroll" data-scroll-panel bind:clientWidth={bodyW} bind:clientHeight={bodyH}>
       {#if layout && graph && fitted}
         {#if style === 'cascade'}
-          <NetCascade {graph} {layout} {fitted} {changed} {t} {tolerance} {evidence} {timeUnit} {measuredAt} />
+          <NetCascade {graph} {layout} {fitted} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} />
         {:else}
-          <NetSbgn {graph} {layout} {fitted} {changed} {t} {tolerance} {evidence} {timeUnit} {measuredAt} />
+          <NetSbgn {graph} {layout} {fitted} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} />
         {/if}
       {:else}
         <p class="wait muted" role="status">{waiting}</p>

@@ -1,5 +1,5 @@
 // The dose response's fan on a card, pure: which dose lines the y axis takes (a line that would make the span more than
-// 3× wider runs off the chart, and its label says where it goes), which lines share a label (they end within a pixel of
+// 3× wider runs off the chart, and its label says where it goes; in the Δ view the span is the dose lines' own), which lines share a label (they end within a pixel of
 // each other), and where the labels go (at their line ends, spread apart by at least a line of text, in order, inside
 // the plot, joined to their line ends by leaders where moved). CurveCard.svelte draws what these give.
 
@@ -76,12 +76,17 @@ export function fitLabels(groups: { y: number; pcts: number[]; text: string }[],
 
 const finiteOf = (ys: (number | null)[]) => ys.filter((y): y is number => y !== null && Number.isFinite(y))
 
+/** The half-span a card's y axis gives a flat line at v (CurveCard.svelte pads lo = hi by it): a tenth of |v|, or 1. */
+export const flatPad = (v: number) => Math.abs(v) * 0.1 || 1
+
 /**
  * The y axis of a card with the dose response: measured, as fitted and your change (`base`), and each dose line (in
- * dose order) unless taking it would make the span more than `factor` times wider than theirs. Unpadded; `off[i]`: dose
- * line i runs off the chart.
+ * dose order) unless taking it would make the span more than `factor` times wider than theirs. With `grow`, the span a
+ * line is weighed against is the one so far (the base and the lines taken before it), and the first line that has a
+ * value is taken while that span is flat (the Δ view: its base is the zero line). Unpadded; `off[i]`: dose line i runs
+ * off the chart.
  */
-export function fanDomain(base: number[], doses: (number | null)[][], factor = 3): { lo: number; hi: number; off: boolean[] } {
+export function fanDomain(base: number[], doses: (number | null)[][], factor = 3, grow = false): { lo: number; hi: number; off: boolean[] } {
   const b = base.filter((y) => Number.isFinite(y))
   if (!b.length) {
     const all = doses.flatMap(finiteOf)
@@ -89,17 +94,32 @@ export function fanDomain(base: number[], doses: (number | null)[][], factor = 3
   }
   let lo = Math.min(...b), hi = Math.max(...b)
   // the span the card would have without the dose lines (a flat one: the card's own padding of a single value)
-  const ref = hi > lo ? hi - lo : 2 * (Math.abs(lo) * 0.1 || 1)
+  const ref = hi > lo ? hi - lo : 2 * flatPad(lo)
   const off = doses.map((ys) => {
     const v = finiteOf(ys)
     if (!v.length) return false
     const nlo = Math.min(lo, ...v), nhi = Math.max(hi, ...v)
-    if (nhi - nlo > factor * ref) return true
+    const span = grow ? hi - lo : ref
+    if ((!grow || span > 0) && nhi - nlo > factor * span) return true
     lo = nlo
     hi = nhi
     return false
   })
   return { lo, hi, off }
+}
+
+/**
+ * The y axis of the Δ view, whose base is as fitted's zero line: the dose lines' own span, from the first that has a
+ * value (the 25 % line), each next line taken unless it makes the span so far more than `factor` times wider, so a
+ * card in raw amounts or in a large fold change keeps its lines. `still` (no dose moves the curve beyond the engine's
+ * tolerance): the zero line's own axis (±flatPad(0)) while every line fits inside it, else wide enough for every line:
+ * a line is never cut off without words.
+ */
+export function deltaDomain(doses: (number | null)[][], still: boolean, factor = 3): { lo: number; hi: number; off: boolean[] } {
+  if (!still) return fanDomain([0], doses, factor, true)
+  const all = doses.flatMap(finiteOf)
+  const fits = all.every((v) => Math.abs(v) <= flatPad(0))
+  return { lo: fits ? 0 : Math.min(0, ...all), hi: fits ? 0 : Math.max(0, ...all), off: doses.map(() => false) }
 }
 
 const minus = (s: string) => s.replace(/^-/, '−')

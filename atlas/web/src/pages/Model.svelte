@@ -12,19 +12,20 @@
   import { ENGINE_LABEL } from '../lib/engine/engine'
   import type { ModelHandle, SimResult } from '../lib/engine/types'
   import { parseHash, router } from '../lib/route.svelte'
-  import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, solverAtol, storedResult, storedUnits, type CurveView } from '../lib/explore/cards'
+  import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, scaledCurves, solverAtol, storedResult, storedUnits, type CurveView } from '../lib/explore/cards'
   import Curves from '../lib/explore/Curves.svelte'
   import { distance, entityDistance, simulatedRows, type Distances } from '../lib/explore/distance'
   import { evidenceLookup } from '../lib/explore/evidence'
   import ExploreHeader from '../lib/explore/ExploreHeader.svelte'
   import { buildGraph } from '../lib/explore/graph'
   import { engineDown, isAbort, isHandle, isResult, loadModel, simulateHeld, type ModelData } from '../lib/explore/model'
-  import { doseOf, doseRuns, keyOf } from '../lib/explore/knobrows'
+  import { doseOf, doseRowWords, doseRunKey, doseRuns } from '../lib/explore/knobrows'
   import KnobsChanges from '../lib/explore/KnobsChanges.svelte'
   import KnobsExperiments from '../lib/explore/KnobsExperiments.svelte'
   import KnobsParameters from '../lib/explore/KnobsParameters.svelte'
   import NetBand from '../lib/explore/NetBand.svelte'
   import { bandLimits, clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } from '../lib/explore/panels'
+  import { SCALES } from '../lib/explore/scale'
   import { decode, encode, type Scenario } from '../lib/explore/scenario'
   import Splitter from '../lib/explore/Splitter.svelte'
   import Transport from '../lib/explore/Transport.svelte'
@@ -44,6 +45,8 @@
   const xText = $derived(s.x)
   const entityText = $derived(s.entity)
   const tUrl = $derived(s.t)
+  /** the scale of every curve drawn (scale.ts): fold change, or log2 fold change */
+  const scale = $derived(s.scale)
 
   /** A new view in the link: the history entry is replaced (a toggle is not a page to go back to). `dosed`: whether
    *  the change written has a dose response (Δ is dropped without one); unknown until the run's knobs are read. */
@@ -68,7 +71,8 @@
   let changedSim = $state.raw<SimResult | null>(null)
   /** the scenario (its share-link text) whose simulation changedSim is */
   let changedKey = $state('')
-  /** the dose response's simulations, one per dose, and the row they are of (knobrows.ts keyOf) */
+  /** the dose response's simulations, one per dose, and what they are of: the row and its window (knobrows.ts
+   *  doseRunKey), never the rest of your change */
   let doseSims = $state.raw<{ of: string; list: { fraction: number; result: SimResult }[] } | null>(null)
   let simFailure = $state<string | null>(null)
   let simMs = $state<number | null>(null)
@@ -156,7 +160,10 @@
         return
       }
       // that row alone on the model as fitted at 25, 50, 75 and 100 % (0 % is the model as fitted: not simulated, not
-      // drawn); one after another (a newer simulation of a run replaces the older)
+      // drawn); one after another (a newer simulation of a run replaces the older). They depend on the row and its
+      // window only: a change elsewhere, or of the row's own dose, keeps them
+      const of = doseRunKey(dose)
+      if (untrack(() => doseSims)?.of === of) return
       const out: { fraction: number; result: SimResult }[] = []
       for (const { fraction, scenario: d } of doseRuns(dose, kn)) {
         const x = await simulateHeld(h, d, ac.signal)
@@ -168,7 +175,7 @@
         }
         out.push({ fraction, result: x })
       }
-      doseSims = { of: keyOf(dose), list: out }
+      doseSims = { of, list: out }
     })().catch((e) => {
       if (isAbort(e) || ac.signal.aborted) return
       unavailable = engineDown(e, 'run').detail
@@ -185,7 +192,12 @@
   /** the dose lines of the row whose dose response is on (never another row's, while its own are simulated) */
   const doses = $derived.by(() => {
     const d = simulates ? doseOf(scenario) : null
-    return d && doseSims && doseSims.of === keyOf(d) ? doseSims.list : null
+    return d && doseSims && doseSims.of === doseRunKey(d) ? doseSims.list : null
+  })
+  /** the dose response's row in words, which names its lines ("K10001 inhibited, dose 25 %") */
+  const doseRow = $derived.by(() => {
+    const d = doseOf(scenario)
+    return d && knobs ? doseRowWords(d, knobs, nameOf) : null
   })
   /** the engine's comparison tolerance; without parity.json nothing is simulated, so nothing is compared */
   const tolerance = $derived(data?.parity ?? { atol: 0, rtol: 0, factor: 0 })
@@ -214,11 +226,13 @@
       ? nodes.map((n) =>
           cardCurves(n, {
             knobs, parity: data!.parity, graph, entities: data!.entities, studyKey: data!.run.study_key, measured: data!.measured,
-            fitted, fittedFrom, changed, doses, delta, tol: data!.parity, units, derived: derivedOn ? ptm : null,
+            fitted, fittedFrom, changed, scale, doses, doseRow, delta, tol: data!.parity, units, derived: derivedOn ? ptm : null,
           }),
         )
       : [],
   )
+  /** the band's curves on the page's scale: once per result, never per frame */
+  const scaled = $derived(fitted && knobs && data ? scaledCurves(fitted, changed, { knobs, parity: data.parity, units, fittedFrom, scale }) : null)
   const emptyCards = $derived(
     view === 'changed' ? (changes === 0 ? 'No change yet: every node is as fitted.' : changed ? 'Your change moves no node beyond the engine’s tolerance.' : 'Your change is being simulated…') : 'The model has no node to show.',
   )
@@ -319,7 +333,8 @@
     if (!data || !knobs) return
     const engine = data.run.engine
     const files = [P.runs, P.trajectories, P.measurements, P.entities, ...(engine ? [`${engine}/knobs.json`, `${engine}/parity.json`, ...(simulates ? [`${engine}/model.wasm`, `${engine}/model.json`] : [])] : []), ...(derivedOn ? [P.curves, P.derivedSources] : [])]
-    const kinds = ['measured', fittedFrom === 'simulated' ? `model, ${ENGINE_LABEL}` : 'model (stored trajectories)', ...(changed ? [`your change, ${ENGINE_LABEL}`] : []), ...(cards.some((c) => c.note) ? ['computed by the atlas (log2 of the model’s fold change)'] : []), ...(cards.some((c) => c.derived) ? ['derived (ptmcurve)'] : [])]
+    const computed = [...new Set(cards.flatMap((c) => c.computed))]
+    const kinds = ['measured', fittedFrom === 'simulated' ? `model, ${ENGINE_LABEL}` : 'model (stored trajectories)', ...(changed ? [`your change, ${ENGINE_LABEL}`] : []), ...(computed.length ? [`computed by the atlas (${computed.join('; ')})`] : []), ...(cards.some((c) => c.derived) ? ['derived (ptmcurve)'] : [])]
     const prov = await atlas.provenance(kinds, [data.run.study_key], files.filter((f) => atlas.snap.has(f)), [atlas.licenceLine('run', id)])
     const who = chosen.entity ? chosen.entity.name : id
     const text = curvesCsv(cards, { timeUnit: timeUnit ?? 'time unit not stated', header: [`chronosptm atlas export: curves of ${view === 'chosen' ? who : `${view} nodes`}, model ${id}`, ...atlasProvenanceLines(prov)] })
@@ -355,7 +370,7 @@
     <div class="col" bind:clientHeight={colH}>
       <NetBand
         open={s.net === 'open'} height={Math.min(Math.max(band, limits.min), limits.max)} fill={s.plots === 'closed'} style={s.style} {changes}
-        {graph} {fitted} {fittedFrom} {changed} {t} {tolerance} {evidence} {timeUnit} {waiting}
+        {graph} {fitted} {fittedFrom} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {waiting}
         ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })}
       />
       {#if s.net === 'open' && s.plots === 'open'}
@@ -406,6 +421,15 @@
             <p class="muted">No knobs: the model does not run in this browser, so nothing can be changed. {unavailable} The curves are the run’s stored trajectories.</p>
           {/if}
         </div>
+        <!-- the page's scale: every curve, the band's numbers and the CSV (never the distance, on its own scale) -->
+        <div class="knobs-foot" data-testid="scale">
+          <span class="foot-label" id="scale-label">Scale</span>
+          <div class="seg" role="group" aria-labelledby="scale-label">
+            {#each SCALES as [v, label] (v)}
+              <button type="button" aria-pressed={scale === v} data-scale={v} onclick={() => setState({ scale: v })}>{label}</button>
+            {/each}
+          </div>
+        </div>
       {/if}
     </aside>
     <div class="tr">
@@ -430,6 +454,9 @@
   .fold { margin-left: auto; padding: 2px 8px; font-size: 1rem; }
   .vertical { writing-mode: vertical-rl; color: var(--atlas-ink-2); font-weight: 700; font-size: var(--pkv-text-sm); }
   .knobs-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; font-size: var(--pkv-text-sm); }
+  .knobs-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 8px 10px; border-top: 1px solid var(--atlas-border); font-size: var(--pkv-text-sm); }
+  .foot-label { color: var(--atlas-ink-2); font-weight: 700; }
+  .knobs-foot .seg > button { padding: 4px 9px; white-space: nowrap; }
   .tr { grid-area: tr; }
   .split { grid-area: split; display: flex; }
 </style>
