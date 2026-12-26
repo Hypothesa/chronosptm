@@ -31,19 +31,21 @@
   } = $props()
 
   /** the plot's box (what the card's title, legend and note leave): read at once when it is laid out (as
-   *  bind:clientWidth does), then at each of the browser's rendering updates that change it (a ResizeObserver). The
-   *  drawing takes its whole pixels, so it is never larger than the box it was measured in */
+   *  bind:clientWidth does), then from the ResizeObserver's own entry at each of the browser's rendering updates that
+   *  change it (no layout read there: a splitter drag or a window resize lays out once, not once per card). The plot has
+   *  no padding or border, so its content box is its box. The drawing takes its whole pixels, so it is never larger than
+   *  the box it was measured in */
   let plotEl = $state<HTMLElement | undefined>()
   let box = $state({ w: 0, h: 0 })
   $effect(() => {
     const el = plotEl
     if (!el) return
-    const read = () => {
-      const r = el.getBoundingClientRect()
-      box = { w: r.width, h: r.height }
-    }
-    read()
-    const ro = new ResizeObserver(read)
+    const r = el.getBoundingClientRect()
+    box = { w: r.width, h: r.height }
+    const ro = new ResizeObserver((entries) => {
+      const c = entries[entries.length - 1]?.contentRect
+      if (c) box = { w: c.width, h: c.height }
+    })
     ro.observe(el)
     return () => ro.disconnect()
   })
@@ -305,8 +307,9 @@
       <p class="empty-card">{card.empty ?? 'No value to draw.'}</p>
     {:else if width > 0}
       <!-- drawn in the plot's box as last measured; from a change of the box to the browser's next rendering update the
-           drawing can be larger than the box is now, and is then fitted into it (its CSS), never hung out of the card -->
-      <svg {width} height={plotH} viewBox="0 0 {width} {plotH}" preserveAspectRatio="none" role="img" aria-label={plotLabel}>
+           drawing can be larger than the box is now, and is then fitted into it (its CSS) at one scale for both axes, so
+           no word or point is distorted, and never hung out of the card. At rest its scale is 1 -->
+      <svg {width} height={plotH} viewBox="0 0 {width} {plotH}" preserveAspectRatio="xMidYMid meet" role="img" aria-label={plotLabel}>
         {#each yTicks as v (v)}
           <line class="grid" x1={ML} x2={ML + iw} y1={y(v)} y2={y(v)} />
           <text class="tick" x={ML - 6} y={y(v) + 3} text-anchor="end">{tick(v)}</text>
@@ -380,7 +383,7 @@
      follows the plot, and would keep a stretched row from shrinking back) */
   .plot { position: relative; flex: 1 1 0px; min-height: var(--plot-min); overflow: hidden; }
   /* the drawing at its own size (width and height above, never larger than its box once measured), and never larger than
-     the box as it is now: only then does the viewBox scale it, to fit */
+     the box as it is now: only then does the viewBox scale it, uniformly, to fit */
   .plot > svg { position: absolute; left: 0; top: 0; max-width: 100%; max-height: 100%; }
   .empty-card { margin: 12px 0; color: var(--atlas-ink-3); font-size: var(--pkv-text-sm); }
   svg { display: block; overflow: visible; }
