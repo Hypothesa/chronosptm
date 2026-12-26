@@ -213,7 +213,15 @@ export function render(packages: BundledPackage[], web: string, version: string)
   part5 += `\nThe Rust crates compiled into it:\n\n${read(join(web, 'licenses/ptmcurve-wasm-crates.txt'))}\n\n`
   const duck = shipped('duckdb')
   part5 += `${sub}\nDuckDB-WASM (${duck.join(', ') || 'not shipped in this build'})\n${sub}\n`
-  part5 += 'The files of the npm package @duckdb/duckdb-wasm, copied unchanged (the package and its licence are in part 4). The\n'
+  if (!duck.length || packages.some((p) => p.name === '@duckdb/duckdb-wasm')) {
+    part5 += 'The files of the npm package @duckdb/duckdb-wasm, copied unchanged (the package and its licence are in part 4). The\n'
+  } else {
+    // its files are served, though no page bundles the package: its licence is given here
+    const pj = JSON.parse(readFileSync(join(web, 'node_modules/@duckdb/duckdb-wasm/package.json'), 'utf8'))
+    const nf = NO_FILE['@duckdb/duckdb-wasm']
+    part5 += `The files of the npm package @duckdb/duckdb-wasm@${pj.version} (licence: ${pj.license}), copied unchanged. No page bundles\n`
+    part5 += `the package, so its licence is here and not in part 4. ${nf.note}\n\n[${nf.file}]\n${read(join(web, nf.file))}\n\nThe\n`
+  }
   part5 += 'workers keep their own banner, which names js-sha256 (MIT, Chen, Yi-Cyuan 2014-2025). The modules are DuckDB compiled\n'
   part5 += 'to WebAssembly; the LICENSE of the DuckDB repository (https://github.com/duckdb/duckdb, branch main, read 2026-12-25):\n\n'
   part5 += `${read(join(web, 'licenses/duckdb.LICENSE'))}\n`

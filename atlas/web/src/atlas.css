@@ -119,7 +119,7 @@ pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border)
 @media print {
   :root, [data-theme='dark'] { --pkv-bg: #fff; --pkv-surface: #fff; --pkv-surface-2: #f1f3f6; --pkv-ink: #1b1f27; --pkv-ink-2: #48505e; --pkv-ink-3: #5f6776; --pkv-border: #dde1e7; color-scheme: light; }
   .shell { display: block !important; height: auto !important; }
-  .top, nav.side, .banners .dismiss, [data-testid='panel-menu'], .no-print { display: none !important; }
+  .top, .banners .dismiss, [data-testid='panel-menu'], .no-print { display: none !important; }
   main { overflow: visible !important; padding: 0 !important; }
   .card, .box { break-inside: avoid; box-shadow: none; }
   a { color: inherit; }

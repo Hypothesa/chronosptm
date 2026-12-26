@@ -1203,8 +1203,8 @@ test.describe('the transport with the time unit not stated', () => {
   })
 })
 
-// The cards at the desktop's narrowest widths, with the site's sidebar open and folded: no card loses its plot, and no
-// word is cut (the axis words wrap between words only, under the title when the header is tight).
+// The cards at the desktop's narrowest widths (the site has no sidebar: the Explorer has the window's width): no card
+// loses its plot, and no word is cut (the axis words wrap between words only, under the title when the header is tight).
 test.describe('the cards at 1024 and 1280 px', () => {
   const DOSE = x(['dose', ['inhibit', 'K10001', 0.8]])
   const VIEWS = [
@@ -1212,7 +1212,6 @@ test.describe('the cards at 1024 and 1280 px', () => {
     ['log2 fold change with the dose response and the band open', `scale=log2&net=open&x=${DOSE}`],
     ['Δ', `x=${DOSE}&dd=1`],
   ] as const
-  const nav = (page: Page) => page.locator('nav#side-nav')
 
   /** Every card's plot is at least 120 px tall; no word of a card's title, axis, chip, legend or note is broken across
    *  lines or wider than its box. */
@@ -1264,44 +1263,18 @@ test.describe('the cards at 1024 and 1280 px', () => {
     }
   }
 
-  test('at 1024 × 768 the sidebar starts folded; folded and open, every card keeps its plot and every word whole', async ({ page, go }) => {
+  test('at 1024 × 768 every card keeps its plot and every word whole', async ({ page, go }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await go(MODEL)
     await answered(page)
-    await expect(nav(page)).toHaveCount(0)
-    await everyView(page, '1024, sidebar folded')
-    await page.getByRole('button', { name: 'Show the navigation' }).click()
-    await expect(nav(page)).toBeVisible()
-    await everyView(page, '1024, sidebar open')
+    await everyView(page, '1024')
   })
 
-  test('at 1280 × 800 the sidebar starts open; open and folded, every card keeps its plot and every word whole', async ({ page, go }) => {
+  test('at 1280 × 800 every card keeps its plot and every word whole', async ({ page, go }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await go(MODEL)
     await answered(page)
-    await expect(nav(page)).toBeVisible()
-    await everyView(page, '1280, sidebar open')
-    await page.getByRole('button', { name: 'Hide the navigation' }).click()
-    await expect(nav(page)).toHaveCount(0)
-    await everyView(page, '1280, sidebar folded')
-  })
-
-  test('the visitor’s choice of the sidebar is kept for the session; other pages keep it open', async ({ page, go }) => {
-    await page.setViewportSize({ width: 1024, height: 768 })
-    await go('/about')
-    await expect(nav(page)).toBeVisible()
-    await go(MODEL)
-    await answered(page)
-    await expect(nav(page)).toHaveCount(0)
-    await page.getByRole('button', { name: 'Show the navigation' }).click()
-    await expect(nav(page)).toBeVisible()
-    await page.reload()
-    await answered(page)
-    await expect(nav(page)).toBeVisible()
-    await page.getByRole('button', { name: 'Hide the navigation' }).click()
-    await page.reload()
-    await answered(page)
-    await expect(nav(page)).toHaveCount(0)
+    await everyView(page, '1280')
   })
 })
 
@@ -1392,12 +1365,10 @@ test.describe('change points', () => {
     await expect(page.getByTestId('tick-words')).toHaveText('ticks: 9 measured times')
   })
 
-  test('at 1024 px, the sidebar open, the band’s tickbox and the legends keep every word whole', async ({ page, go }) => {
+  test('at 1024 px the band’s tickbox and the legends keep every word whole', async ({ page, go }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await go(`${MODEL}?net=open&cp=1`)
     await answered(page)
-    await page.getByRole('button', { name: 'Show the navigation' }).click()
-    await expect(page.locator('nav#side-nav')).toBeVisible()
     // no change ("no change" is the bar's widest count), then a change
     for (const query of ['net=open&cp=1', `net=open&cp=1&x=${KNOCKOUT}`]) {
       await page.evaluate((h) => (location.hash = h), `#${MODEL}?${query}`)

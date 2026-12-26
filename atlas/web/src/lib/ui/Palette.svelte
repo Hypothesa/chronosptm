@@ -4,7 +4,7 @@
   import { app } from '../../vendor/pkv/lib/ui/state.svelte'
   import { site } from '../state.svelte'
   import { search } from '../search'
-  import { hrefOf, href } from '../route.svelte'
+  import { hrefOf } from '../route.svelte'
   import type { SearchEntry } from '../data/types'
 
   let dlg: HTMLDialogElement | undefined = $state()
@@ -25,9 +25,6 @@
   const go = (h: string) => () => (location.hash = h)
   const fixed = $derived<Cmd[]>([
     { id: 'p-home', label: 'Home', kind: 'Page', run: go('#/') },
-    { id: 'p-about', label: 'About this snapshot', kind: 'Page', run: go(href('about')) },
-    { id: 'p-files', label: 'Files', kind: 'Page', run: go(href('files')) },
-    { id: 'p-sql', label: 'SQL', kind: 'Page', run: go(href('sql')) },
     { id: 'a-theme', label: `Switch to ${app.theme === 'dark' ? 'light' : 'dark'} theme`, kind: 'Action', run: () => app.setTheme(app.theme === 'dark' ? 'light' : 'dark') },
     { id: 'a-density', label: `Switch to ${app.density === 'compact' ? 'comfortable' : 'compact'} density`, kind: 'Action', run: () => app.setDensity(app.density === 'compact' ? 'comfortable' : 'compact') },
     { id: 'a-print', label: 'Print this page', kind: 'Action', run: () => window.print() },

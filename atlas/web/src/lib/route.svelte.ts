@@ -1,21 +1,39 @@
-// Hash routing: every page has a permanent link that needs no server rewrite (GitHub Pages).
-//   #/                     home          #/files      every file of atlas.json
-//   #/site/<entity_id>     a site        #/sql        DuckDB over the Parquet tables
-//   #/protein/<accession>  a protein     #/about      this snapshot
-//   #/kinase/<node id>     a kinase      #/source/<derived source key>   ptmcurve curves
-//   #/tf/<node id>         a TF          #/similar/<curve id>            similar curves
-//   #/study/<study key>    a study       #/network/<node id>             a network neighbourhood
-//   #/run/<run id>         a run         #/model/<run id>                the Explorer of a run's fitted model
-// The id is URI-encoded (curve ids hold "|"); `?k=v` after the id carries page options (hops=2, panel=…).
+// Hash routing: three pages, each with a permanent link that needs no server rewrite (GitHub Pages).
+//   #/                     Home
+//   #/study/<study key>    a study
+//   #/model/<run id>       the Explorer of a run's fitted model
+// The id is URI-encoded; `?k=v` after the id carries page options (the Explorer's view, lib/explore/url.ts).
+//
+// Old links keep working (the Zenodo release and the docs carry them): #/run/<id> lands on #/model/<id>; #/protein/<acc>,
+// #/site/<id> and #/tf/<id> on the Explorer of the entity's best model, at that entity (bestModelFor in search.ts); every
+// other link (about, files, sql, network, source, similar, kinase, or one the site never had) on Home, with one line
+// that says where the page went. The old link is replaced, not kept as a page to go back to.
 
-export const PAGES = ['home', 'site', 'protein', 'kinase', 'tf', 'study', 'run', 'model', 'network', 'files', 'sql', 'source', 'similar', 'about'] as const
+export const PAGES = ['home', 'study', 'model'] as const
 export type Page = (typeof PAGES)[number]
+/** The pages the site had before its three: links to them still land (`moved`). */
+export const OLD_PAGES = ['site', 'protein', 'kinase', 'tf', 'run', 'network', 'files', 'sql', 'source', 'similar', 'about'] as const
+export type OldPage = (typeof OLD_PAGES)[number]
+
+export const MOVED_TO_EXPLORER = 'That page moved into the Explorer.'
+export const MOVED_TO_DATA_SOURCES = "That page moved into Home's Data sources."
+
+/** Where an old link goes: a run's model, the best model of an entity (once it is known), or Home with a notice. */
+export type Moved = { to: 'model'; id: string } | { to: 'entity'; entity: string } | { to: 'home'; notice: string }
 
 export interface Route {
-  page: Page | 'notfound'
+  page: Page | 'moved'
   id: string
   params: Record<string, string>
   raw: string
+  /** for an old link (page 'moved'): where it goes */
+  moved?: Moved
+}
+
+function movedOf(page: string, id: string): Moved {
+  if (page === 'run' && id) return { to: 'model', id }
+  if ((page === 'protein' || page === 'site' || page === 'tf') && id) return { to: 'entity', entity: id }
+  return { to: 'home', notice: page === 'about' ? MOVED_TO_DATA_SOURCES : MOVED_TO_EXPLORER }
 }
 
 export function parseHash(hash: string): Route {
@@ -24,18 +42,21 @@ export function parseHash(hash: string): Route {
   const [pathPart, query = ''] = raw.split('?', 2)
   const m = /^\/([a-z]+)(?:\/(.*))?$/.exec(pathPart)
   const params = Object.fromEntries(new URLSearchParams(query))
-  if (!m || !(PAGES as readonly string[]).includes(m[1])) return { page: 'notfound', id: '', params, raw }
+  const old = (page = '', id = ''): Route => ({ page: 'moved', id, params, raw, moved: movedOf(page, id) })
+  if (!m) return old()
   let id = m[2] ?? ''
   try {
     id = decodeURIComponent(id)
   } catch {
-    return { page: 'notfound', id: '', params, raw }
+    return old()
   }
-  return { page: m[1] as Page, id, params, raw }
+  if ((PAGES as readonly string[]).includes(m[1])) return { page: m[1] as Page, id, params, raw }
+  return old(m[1], id)
 }
 
-/** The link of a page: href(`site`, 'P04637-S-15-phospho') -> '#/site/P04637-S-15-phospho'. */
-export function href(page: Page, id = '', params: Record<string, string | number> = {}): string {
+/** The link of a page: href('model', 'run-1', { entity: 'P04637' }) -> '#/model/run-1?entity=P04637'. An old page's
+ *  link (still made by the pages that are not routed any more) lands through `moved`. */
+export function href(page: Page | OldPage, id = '', params: Record<string, string | number> = {}): string {
   if (page === 'home') return '#/'
   const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)])).toString()
   return `#/${page}${id ? '/' + encodeURIComponent(id) : ''}${q ? '?' + q : ''}`
@@ -44,16 +65,34 @@ export function href(page: Page, id = '', params: Record<string, string | number
 /** A search.json id ("site/<entity_id>", "study/<key>", …) as a link. */
 export function hrefOf(pageKey: string): string {
   const i = pageKey.indexOf('/')
-  return href(pageKey.slice(0, i) as Page, pageKey.slice(i + 1))
+  return href(pageKey.slice(0, i) as Page | OldPage, pageKey.slice(i + 1))
+}
+
+/** Where an old link lands, and the line Home shows for it (null: none). `best` is the entity's best model
+ *  (bestModelFor), null when no model fits it. */
+export function landing(m: Moved, best: string | null = null): { hash: string; notice: string | null } {
+  if (m.to === 'model') return { hash: href('model', m.id), notice: null }
+  if (m.to === 'entity' && best !== null) return { hash: href('model', best, { entity: m.entity }), notice: null }
+  return { hash: '#/', notice: m.to === 'home' ? m.notice : MOVED_TO_EXPLORER }
 }
 
 class Router {
   route = $state<Route>(parseHash(typeof location === 'undefined' ? '' : location.hash))
+  /** the line Home shows after an old link landed there: until it is dismissed or the visitor goes on */
+  notice = $state<string | null>(null)
   constructor() {
     if (typeof window === 'undefined') return
     window.addEventListener('hashchange', () => {
+      this.notice = null
       this.route = parseHash(location.hash)
     })
+  }
+
+  /** Lands an old link: its entry in the history becomes where it went (a page to go back to is the one before). */
+  land(to: { hash: string; notice: string | null }) {
+    history.replaceState(history.state, '', to.hash)
+    this.notice = to.notice
+    this.route = parseHash(location.hash)
   }
 }
 

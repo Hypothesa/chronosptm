@@ -1,12 +1,20 @@
 <script lang="ts">
   // What the visitor must know before reading anything: a file that was refused (its sha256 differs from atlas.json),
   // a file that could not be read, limited mode (what this browser lacks and what is slower because of it), and, on
-  // every page, that the snapshot's data are invented when atlas.json says so.
+  // every page, that the snapshot's data are invented when atlas.json says so. And on Home after an old link landed
+  // there, once, until dismissed: where its page went.
+  import { router } from '../route.svelte'
   import { site } from '../state.svelte'
   let limitedOpen = $state(false)
 </script>
 
 <div class="banners">
+  {#if router.notice && router.route.page === 'home'}
+    <div class="moved" role="status" data-testid="moved">
+      <span data-testid="moved-text">{router.notice}</span>
+      <button class="dismiss" onclick={() => (router.notice = null)}>Dismiss</button>
+    </div>
+  {/if}
   {#if site.atlas?.json.invented}
     <div class="warn" data-testid="invented" role="note">
       <b>Invented data.</b> Every study, value, accession, citation and licence record in snapshot {site.atlas.json.snapshot} is invented, to show the atlas working. None is a measurement, a study or a model run.
@@ -32,4 +40,6 @@
 <style>
   ul { margin: 6px 0 0; padding-left: 1.2em; }
   .dismiss { padding: 0 6px; font-size: var(--pkv-text-xs); }
+  .moved { display: flex; align-items: baseline; gap: var(--pkv-space-3); background: var(--atlas-accent-soft); color: var(--atlas-accent); border-radius: 8px; padding: 8px 12px; margin: 0 0 12px; font-size: var(--pkv-text-sm); font-weight: 600; }
+  .moved .dismiss { background: transparent; color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 </style>
