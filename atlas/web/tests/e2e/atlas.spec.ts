@@ -24,7 +24,9 @@ const OLD = {
   protein: '/protein/P10002',
   site: '/site/P10001-T-9-phospho',
   tf: '/tf/Z9ZZT1',
-  kinase: '/kinase/Z9ZZK6',
+  kinase: '/kinase/K10001',
+  // a kinase of the network that no model has
+  networkKinase: '/kinase/Z9ZZK6',
   about: '/about',
   files: '/files',
   sql: '/sql',
@@ -61,9 +63,9 @@ test.describe('every page type', () => {
   })
 })
 
-// Old links keep working (Review focus 2): a run's opens its model; a protein's, a site's or a TF's opens the Explorer of
-// the entity's best model (the study's best by distance to measured), at that entity; every other lands on Home with one
-// line that says where the page went. The old link is replaced: it is not a page to go back to.
+// Old links keep working (Review focus 2): a run's opens its model; a protein's, a site's, a TF's or a kinase's opens the
+// Explorer of the entity's best model (the study's best by distance to measured), at that entity; every other lands on
+// Home with one line that says where the page went. The old link is replaced: it is not a page to go back to.
 test.describe('old links', () => {
   test('an archived #/protein link opens the Explorer at that entity', async ({ page, go }) => {
     await go(OLD.protein)
@@ -88,12 +90,23 @@ test.describe('old links', () => {
     expect(hash(page)).toBe('#/model/run-open-1?entity=P10001-T-9-phospho')
   })
 
+  test('an archived #/kinase link opens the Explorer at that kinase', async ({ page, go }) => {
+    await go(OLD.kinase)
+    await expect.poll(() => hash(page)).toBe('#/model/run-open-1?entity=K10001')
+    await expect(page.getByTestId('entity-name')).toHaveText('K10001')
+    await expect(page.getByTestId('card').locator('h3')).toHaveText(['Kinase activity'])
+    await expect(page.getByTestId('notice')).toHaveCount(0)
+    await expect(page.getByTestId('moved')).toHaveCount(0)
+    await clean(page)
+  })
+
   test('every other old link lands on Home and says where the page went, once', async ({ page, go }) => {
     const cases: [string, string][] = [
       [OLD.about, "That page moved into Home's Data sources."],
-      ...[OLD.files, OLD.sql, OLD.network, OLD.source, OLD.similar, OLD.kinase, OLD.unknown].map((r): [string, string] => [r, MOVED]),
-      // a TF no model fits
+      ...[OLD.files, OLD.sql, OLD.network, OLD.source, OLD.similar, OLD.unknown].map((r): [string, string] => [r, MOVED]),
+      // a TF and a kinase no model fits
       [OLD.tf, MOVED],
+      [OLD.networkKinase, MOVED],
     ]
     for (const [route, words] of cases) {
       await go(route)

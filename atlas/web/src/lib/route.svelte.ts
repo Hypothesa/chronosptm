@@ -5,9 +5,9 @@
 // The id is URI-encoded; `?k=v` after the id carries page options (the Explorer's view, lib/explore/url.ts).
 //
 // Old links keep working (the Zenodo release and the docs carry them): #/run/<id> lands on #/model/<id>; #/protein/<acc>,
-// #/site/<id> and #/tf/<id> on the Explorer of the entity's best model, at that entity (bestModelFor in search.ts); every
-// other link (about, files, sql, network, source, similar, kinase, or one the site never had) on Home, with one line
-// that says where the page went. The old link is replaced, not kept as a page to go back to.
+// #/site/<id>, #/tf/<id> and #/kinase/<id> on the Explorer of the entity's best model, at that entity (bestModelFor in
+// search.ts); every other link (about, files, sql, network, source, similar, or one the site never had) on Home, with
+// one line that says where the page went. The old link is replaced, not kept as a page to go back to.
 
 export const PAGES = ['home', 'study', 'model'] as const
 export type Page = (typeof PAGES)[number]
@@ -32,7 +32,7 @@ export interface Route {
 
 function movedOf(page: string, id: string): Moved {
   if (page === 'run' && id) return { to: 'model', id }
-  if ((page === 'protein' || page === 'site' || page === 'tf') && id) return { to: 'entity', entity: id }
+  if ((page === 'protein' || page === 'site' || page === 'tf' || page === 'kinase') && id) return { to: 'entity', entity: id }
   return { to: 'home', notice: page === 'about' ? MOVED_TO_DATA_SOURCES : MOVED_TO_EXPLORER }
 }
 

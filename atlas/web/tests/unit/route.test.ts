@@ -25,11 +25,13 @@ describe('the routes', () => {
       ['#/run/inv-run-a', '#/model/inv-run-a', null],
       ['#/run/inv-run-a?panel=fit', '#/model/inv-run-a', null],
       ['#/run/inv%7Crun', '#/model/inv%7Crun', null],
-      // a protein, a site, a TF: the Explorer of the entity's best model, at that entity
+      // a protein, a site, a TF, a kinase: the Explorer of the entity's best model, at that entity
       ['#/protein/X00001', '#/model/inv-best?entity=X00001', null],
       ['#/site/X00001-S-5-phospho', '#/model/inv-best?entity=X00001-S-5-phospho', null],
       ['#/site/X00001-S-5-phospho?hops=2', '#/model/inv-best?entity=X00001-S-5-phospho', null],
       ['#/tf/X00009', '#/model/inv-best?entity=X00009', null],
+      ['#/kinase/X00007', '#/model/inv-best?entity=X00007', null],
+      ['#/kinase/X00007?hops=2', '#/model/inv-best?entity=X00007', null],
       // About: Home, into its Data sources
       ['#/about', '#/', DS],
       // every other old route: Home, into the Explorer
@@ -38,13 +40,13 @@ describe('the routes', () => {
       ['#/network/X00007?hops=2', '#/', EX],
       ['#/source/INV-ptmcurve', '#/', EX],
       ['#/similar/measured%7CINV%7CX00001-S-5-phospho%7Cptm_site%7C%7Cr1', '#/', EX],
-      ['#/kinase/X00007', '#/', EX],
       // and every link the site never had, or one it cannot read
       ['#/no-such-page', '#/', EX],
       ['#/Study/INV-S1', '#/', EX],
       ['#nope', '#/', EX],
       ['#/run', '#/', EX],
       ['#/protein/', '#/', EX],
+      ['#/kinase', '#/', EX],
       ['#/site/%E0%A4%A', '#/', EX],
       ['#/model/%E0%A4%A', '#/', EX],
     ]
@@ -56,7 +58,7 @@ describe('the routes', () => {
   })
 
   it('an old link to an entity no model fits lands on Home with the notice', () => {
-    for (const old of ['#/protein/X00001', '#/site/X00001-S-5-phospho', '#/tf/X00009']) expect(landing(parseHash(old).moved!, null), old).toEqual({ hash: '#/', notice: MOVED_TO_EXPLORER })
+    for (const old of ['#/protein/X00001', '#/site/X00001-S-5-phospho', '#/tf/X00009', '#/kinase/X00007']) expect(landing(parseHash(old).moved!, null), old).toEqual({ hash: '#/', notice: MOVED_TO_EXPLORER })
   })
 })
 
@@ -115,17 +117,28 @@ describe('the model an entity opens (bestModelFor)', () => {
 describe.skipIf(!haveSnapshot)('the demo snapshot: the model an entity opens', () => {
   const open = (tamper = {}) => Snapshot.load({ base: './data/', fetcher: folderFetcher(SNAPSHOT, tamper), cache: null }).then((s) => new Atlas(s))
 
-  it('reads the studies, the runs and runs/distances.json through the snapshot', async () => {
+  it('reads the studies, the runs, their models’ kinases and runs/distances.json through the snapshot', async () => {
     const idx = await modelIndex(await open())
     expect(idx.runs.map((r) => r.run_id)).toEqual(['run-open-1', 'run-open-2'])
+    // runs.json's entities, and the kinase of each model (engine/knobs.json)
+    for (const r of idx.runs) expect(r.entities).toEqual(['P10001', 'P10001-S-5-phospho', 'P10001-T-9-phospho', 'P10002', 'P10002-Y-3-phospho', 'K10001'])
     expect(idx.studies[0]).toBe('Synthetic2026_atlas_open')
     // the two runs are as far from the measured values as each other: the first in run order
     expect(idx.rss.get('run-open-1')).toBe(idx.rss.get('run-open-2'))
     expect(idx.rss.get('run-open-1')).toBeGreaterThan(0)
     expect(bestModelFor('P10002', idx)).toBe('run-open-1')
     expect(bestModelFor('P10001-T-9-phospho', idx)).toBe('run-open-1')
-    // a TF of the network no run fits
+    expect(bestModelFor('K10001', idx)).toBe('run-open-1')
+    // a TF and a kinase of the network no run fits
     expect(bestModelFor('Z9ZZT1', idx)).toBeNull()
+    expect(bestModelFor('Z9ZZK6', idx)).toBeNull()
+  })
+
+  it('a refused knobs.json adds no kinase to its run', async () => {
+    const idx = await modelIndex(await open({ 'runs/run-open-1/engine/knobs.json': (b: Uint8Array) => b.map((x, i) => (i === 10 ? x ^ 1 : x)) }))
+    expect(idx.runs[0].entities).not.toContain('K10001')
+    expect(bestModelFor('K10001', idx)).toBe('run-open-2')
+    expect(bestModelFor('P10002', idx)).toBe('run-open-1')
   })
 
   it('a snapshot without runs/distances.json, or one that refuses it, has no distances', async () => {
