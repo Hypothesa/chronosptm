@@ -55,7 +55,7 @@
     position: fixed; inset: 0 0 0 auto; margin: 0; width: min(520px, 100vw); max-width: 100vw; height: 100%; max-height: 100%; box-sizing: border-box; padding: 0;
     border: 0; border-left: 1px solid var(--atlas-border); background: var(--atlas-surface); color: var(--atlas-ink); box-shadow: -8px 0 28px color-mix(in srgb, var(--atlas-ink) 16%, transparent);
   }
-  .drawer::backdrop { background: color-mix(in srgb, #0b0f1a 38%, transparent); }
+  .drawer::backdrop { background: var(--atlas-scrim); }
   .inner { display: flex; flex-direction: column; height: 100%; }
   .head { display: flex; align-items: baseline; gap: 10px; padding: 14px 20px 10px; border-bottom: 1px solid var(--atlas-border); }
   h2 { margin: 0; font-size: 1.1rem; }

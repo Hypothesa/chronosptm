@@ -7,6 +7,7 @@
   import type { Atlas } from '../data/atlas'
   import type { FileEntry, RunEntry } from '../data/types'
   import { readWords } from '../data/reads'
+  import { licenceWords, SEP } from '../data/sources'
   import type { Knobs, Parity } from '../engine/types'
   import { href } from '../route.svelte'
   import { site } from '../state.svelte'
@@ -45,6 +46,7 @@
   const dataRef = $derived((run.data_ref ?? card.data_ref ?? {}) as Record<string, unknown>)
   const model = $derived((card.bundle?.model ?? {}) as Record<string, unknown>)
   const vis = $derived(atlas.json.viewers?.phoskintime_vis ?? null)
+  const licence = $derived(atlas.licence('run', run.run_id) ?? null)
   const description = $derived(
     [
       str(model.description) ?? 'The run card describes no model',
@@ -141,7 +143,7 @@
         {fittedBy}
         {#if str(producer.git_commit)}<br />commit <span class="sha">{producer.git_commit}</span>{producer.git_dirty === true ? ' (with uncommitted changes)' : ''}{/if}
         {#if links.length}<br />{/if}
-        {#each links as l, i (l.href)}{#if i}<span class="sep" aria-hidden="true">·</span>{/if}<a href={l.href} rel="noopener noreferrer" target="_blank">{l.text}</a>{/each}
+        {#each links as l, i (l.href)}{#if i}{SEP}{/if}<a href={l.href} rel="noopener noreferrer" target="_blank">{l.text}</a>{/each}
       </dd>
       <dt>registered</dt>
       <dd>{registered ?? 'not stated'}{scalar(card.card_version) ? ` · run card version ${card.card_version}` : ''}</dd>
@@ -151,7 +153,7 @@
         {#if str(dataRef.records_sha256)}<br />records sha256 <span class="sha">{dataRef.records_sha256}</span>{/if}
       </dd>
       <dt>licence</dt>
-      <dd>{atlas.licenceLine('run', run.run_id)}</dd>
+      <dd>run {run.run_id}: {licenceWords(licence) ?? 'atlas.json holds no licence record of it'}{#if licence?.doi}{SEP}<a href="https://doi.org/{licence.doi}" rel="noopener noreferrer" target="_blank">doi:{licence.doi}</a>{/if}</dd>
       <dt>mechanism</dt>
       <dd>{run.mechanism?.file ?? 'not stated'}{#if run.mechanism?.sha256}<br />sha256 <span class="sha">{run.mechanism.sha256}</span>{/if}</dd>
     </dl>
@@ -264,7 +266,6 @@
   .sha { color: var(--atlas-ink-2); margin-top: 2px; }
   .sha .label { color: var(--atlas-ink-3); font-family: var(--pkv-font); }
   .read { color: var(--atlas-ink-3); font-size: var(--pkv-text-xs); }
-  .sep { margin: 0 0.35em; color: var(--atlas-ink-3); }
   details summary { cursor: pointer; }
   details pre { margin: 6px 0 0; }
 </style>

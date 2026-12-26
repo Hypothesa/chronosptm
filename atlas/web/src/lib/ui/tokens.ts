@@ -1,8 +1,9 @@
 // The atlas's colour tokens: Slate (light) and Midnight (dark), from the spec's Look section
-// (docs/superpowers/specs/2026-12-25-explore-the-model-design.md). atlas.css declares each as --atlas-<name>;
-// tests/unit/theme.test.ts checks the two against each other.
+// (docs/superpowers/specs/2026-12-25-explore-the-model-design.md); the scrim behind a dialog or drawer is the v3
+// mockup's --scrim (docs/superpowers/mockups/2026-12-25-explore-the-model-v3.html). atlas.css declares each as
+// --atlas-<name>; tests/unit/theme.test.ts checks the two against each other.
 export type TokenName =
-  | 'bg' | 'surface' | 'surface-2' | 'border' | 'border-strong' | 'ink' | 'ink-2' | 'ink-3' | 'accent' | 'accent-ink' | 'accent-soft' | 'change' | 'change-soft' | 'up' | 'down' | 'net-bg' | 'glyph' | 'level-1' | 'level-2' | 'ring' | 'halo-up' | 'halo-down' | 'grid'
+  | 'bg' | 'surface' | 'surface-2' | 'border' | 'border-strong' | 'ink' | 'ink-2' | 'ink-3' | 'accent' | 'accent-ink' | 'accent-soft' | 'change' | 'change-soft' | 'up' | 'down' | 'net-bg' | 'glyph' | 'level-1' | 'level-2' | 'ring' | 'halo-up' | 'halo-down' | 'grid' | 'scrim'
 
 export const SLATE: Record<TokenName, string> = {
   bg: '#eef1f5',
@@ -28,6 +29,7 @@ export const SLATE: Record<TokenName, string> = {
   'halo-up': '#f2a541',
   'halo-down': '#6ea8fe',
   grid: '#edf1f5',
+  scrim: 'rgba(15, 23, 42, 0.3)',
 }
 
 export const MIDNIGHT: Record<TokenName, string> = {
@@ -54,4 +56,5 @@ export const MIDNIGHT: Record<TokenName, string> = {
   'halo-up': '#ff9a3c',
   'halo-down': '#3cb4ff',
   grid: '#1a2236',
+  scrim: 'rgba(0, 0, 0, 0.5)',
 }

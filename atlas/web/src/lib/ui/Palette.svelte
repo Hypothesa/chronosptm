@@ -87,7 +87,7 @@
 
 <style>
   dialog { border: 1px solid var(--pkv-border-strong); border-radius: 12px; padding: 0; width: min(620px, 92vw); background: var(--pkv-surface); color: var(--pkv-ink); box-shadow: var(--pkv-shadow-pop); margin-top: 12vh; }
-  dialog::backdrop { background: rgba(10, 14, 22, 0.4); }
+  dialog::backdrop { background: var(--atlas-scrim); }
   input { width: 100%; border: none; border-bottom: 1px solid var(--pkv-border); padding: 14px 16px; font-size: 1rem; border-radius: 12px 12px 0 0; background: var(--pkv-surface); }
   input:focus-visible { outline: none; }
   ul { list-style: none; margin: 0; padding: 6px; max-height: 50vh; overflow: auto; }

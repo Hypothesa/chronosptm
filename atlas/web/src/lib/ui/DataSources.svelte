@@ -5,9 +5,10 @@
   // footer carries, and the Explorer has none); and the files this visit read, each with its sha256 and how it was read.
   // A page's own records (Home's "left out, and why", a study's provenance) come after, as `children`.
   import type { Snippet } from 'svelte'
-  import type { Atlas } from '../data/atlas'
+  import { P, type Atlas } from '../data/atlas'
   import type { Study } from '../data/types'
   import { readsOf } from '../data/reads'
+  import { citationWords, licenceWords, SEP, sourceHead, sourceLine } from '../data/sources'
   import { site } from '../state.svelte'
   import Drawer from './Drawer.svelte'
 
@@ -29,22 +30,19 @@
     ...studies.map((key) => ({ scope: 'study', key })),
     ...runs.map((key) => ({ scope: 'run', key })),
     ...(networks ? a.licences.filter((l) => l.scope === 'network').map((l) => ({ scope: 'network', key: l.key })) : []),
-  ].map(({ scope, key }) => ({ scope, key, record: atlas.licence(scope, key) ?? null })))
-  /** the studies' citations as the export gives them (read when the drawer opens) */
-  let cited = $state.raw<Study[] | null>(null)
+  ].map(({ scope, key }) => {
+    const record = atlas.licence(scope, key) ?? null
+    return { scope, key, words: licenceWords(record), doi: record?.doi ?? null }
+  }))
+  /** the studies' citations as the export gives them (read when the drawer opens): an Error where the file could not
+   *  be read, 'absent' where the snapshot has none */
+  let cited = $state.raw<Study[] | Error | 'absent' | null>(null)
   $effect(() => {
     if (!open || cited !== null || !studies.length) return
-    atlas.studies().then((s) => (cited = s), () => (cited = []))
+    if (!atlas.snap.has(P.studies)) cited = 'absent'
+    else atlas.studies().then((s) => (cited = s), (e) => (cited = e instanceof Error ? e : new Error(String(e))))
   })
-  const citationOf = (key: string) => cited?.find((s) => s.study_key === key)?.citation ?? null
-  const sources = $derived(
-    Object.entries(a.sources).map(([name, s]) => {
-      const t = (k: string) => (typeof s[k] === 'string' || typeof s[k] === 'number' ? String(s[k]) : null)
-      // installed: the versions of the packages the gather ran with, by name
-      const installed = name === 'installed' ? Object.entries(s).map(([k, v]) => `${k} ${String(v)}`).join(', ') : null
-      return { name, version: t('version') ?? t('api_version'), tag: t('tag'), commit: t('commit'), sha256: t('sha256'), repository: t('repository'), what: t('what') ?? (installed ? `the packages the gather ran with: ${installed}` : null) }
-    }),
-  )
+  const sources = $derived(Object.entries(a.sources).map(([name, s]) => ({ name, ...sourceLine(name, s) })))
   const reads = $derived(readsOf(site.events))
   const cff = $derived(atlas.snap.has('CITATION.cff'))
 </script>
@@ -55,13 +53,8 @@
     <ul class="records">
       {#each records as r (`${r.scope} ${r.key}`)}
         <li data-testid="licence-record">
-          <b>{r.scope} {r.key}</b>:
-          {#if r.record}
-            licence {r.record.license ?? 'not stated'}{r.record.attribution ? `; attribution: ${r.record.attribution}` : ''}{#if r.record.doi}; <a href="https://doi.org/{r.record.doi}" rel="noopener noreferrer" target="_blank">doi:{r.record.doi}</a>{/if}
-          {:else}
-            atlas.json holds no licence record of it
-          {/if}
-          {#if r.scope === 'study' && cited}<br /><span class="cite">citation: {citationOf(r.key) ?? 'no citation was given'}</span>{/if}
+          <b>{r.scope} {r.key}</b>: {r.words ?? 'atlas.json holds no licence record of it'}{#if r.doi}{SEP}<a href="https://doi.org/{r.doi}" rel="noopener noreferrer" target="_blank">doi:{r.doi}</a>{/if}
+          {#if r.scope === 'study' && citationWords(cited, r.key)}<br /><span class="cite">{citationWords(cited, r.key)}</span>{/if}
         </li>
       {/each}
     </ul>
@@ -73,7 +66,7 @@
     <ul class="records">
       {#each sources as s (s.name)}
         <li data-testid="source">
-          <b>{s.name}</b>{s.version ? ` ${s.version}` : ''}{s.tag ? ` (tag ${s.tag})` : ''}{#if s.commit} · commit <span class="sha">{s.commit}</span>{/if}{#if s.sha256} · sha256 <span class="sha">{s.sha256}</span>{/if}{#if s.repository} · <a href={s.repository} rel="noopener noreferrer" target="_blank">source</a>{/if}
+          <b>{s.name}</b>{sourceHead(s)}{#each s.parts as p, i (i)}{SEP}{p.text}{#if p.mono}<span class="sha">{p.mono}</span>{/if}{/each}{#if s.repository}{SEP}<a href={s.repository} rel="noopener noreferrer" target="_blank">source</a>{/if}
           {#if s.what}<br /><span class="what">{s.what}</span>{/if}
         </li>
       {/each}

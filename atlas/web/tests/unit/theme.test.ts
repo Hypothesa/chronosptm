@@ -3,10 +3,11 @@ import { readFileSync } from 'node:fs'
 import { MIDNIGHT, SLATE, type TokenName } from '../../src/lib/ui/tokens'
 
 // the spec's Look section, written out again: the test does not take its expectations from tokens.ts
-const NAMES: TokenName[] = ['bg', 'surface', 'surface-2', 'border', 'border-strong', 'ink', 'ink-2', 'ink-3', 'accent', 'accent-ink', 'accent-soft', 'change', 'change-soft', 'up', 'down', 'net-bg', 'glyph', 'level-1', 'level-2', 'ring', 'halo-up', 'halo-down', 'grid']
+const NAMES: TokenName[] = ['bg', 'surface', 'surface-2', 'border', 'border-strong', 'ink', 'ink-2', 'ink-3', 'accent', 'accent-ink', 'accent-soft', 'change', 'change-soft', 'up', 'down', 'net-bg', 'glyph', 'level-1', 'level-2', 'ring', 'halo-up', 'halo-down', 'grid', 'scrim']
 const spec = (values: string) => Object.fromEntries(values.split(' ').map((v, i) => [NAMES[i], v]))
-const SPEC_SLATE = spec('#eef1f5 #ffffff #f3f5f8 #dfe4ea #c3cbd5 #0f172a #3d4a5c #606f86 #0f766e #ffffff #dcf2ef #be185d #fbe2ee #b45309 #1d4ed8 #ffffff #1e293b #14b8a6 #99e6dc #0d9488 #f2a541 #6ea8fe #edf1f5')
-const SPEC_MIDNIGHT = spec('#0b0f1a #121829 #182036 #232c45 #33405f #e7eaf6 #b4bcd3 #8e97b2 #9d99ff #12113a #25264d #ff9e57 #3d2a1c #ffb45c #6cc4ff #080b14 #c9d1e8 #7f7bff #5ad1ff #5ad1ff #ff9a3c #3cb4ff #1a2236')
+// the scrim, behind a dialog or a drawer: the v3 mockup's --scrim
+const SPEC_SLATE = { ...spec('#eef1f5 #ffffff #f3f5f8 #dfe4ea #c3cbd5 #0f172a #3d4a5c #606f86 #0f766e #ffffff #dcf2ef #be185d #fbe2ee #b45309 #1d4ed8 #ffffff #1e293b #14b8a6 #99e6dc #0d9488 #f2a541 #6ea8fe #edf1f5'), scrim: 'rgba(15, 23, 42, 0.3)' }
+const SPEC_MIDNIGHT = { ...spec('#0b0f1a #121829 #182036 #232c45 #33405f #e7eaf6 #b4bcd3 #8e97b2 #9d99ff #12113a #25264d #ff9e57 #3d2a1c #ffb45c #6cc4ff #080b14 #c9d1e8 #7f7bff #5ad1ff #5ad1ff #ff9a3c #3cb4ff #1a2236'), scrim: 'rgba(0, 0, 0, 0.5)' }
 
 const css = readFileSync(new URL('../../src/atlas.css', import.meta.url), 'utf8')
 /** The declarations of the rule whose whole selector is `selector` (the print rule's selector list does not match). */

@@ -24,7 +24,7 @@
 
 <style>
   dialog { border: 1px solid var(--pkv-border-strong); border-radius: 12px; background: var(--pkv-surface); color: var(--pkv-ink); max-width: 560px; box-shadow: var(--pkv-shadow-pop); }
-  dialog::backdrop { background: rgba(10, 14, 22, 0.4); }
+  dialog::backdrop { background: var(--atlas-scrim); }
   h2 { font-size: 1rem; margin: 0 0 8px; }
   p { font-size: var(--pkv-text-sm); }
   kbd { font-size: var(--pkv-text-xs); border: 1px solid var(--pkv-border); border-radius: 4px; padding: 0 4px; }

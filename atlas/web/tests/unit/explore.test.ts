@@ -10,6 +10,7 @@ import { clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } f
 import { cardCurves, cardNodes, curvesCsv, DELTA_NOTE, deltaLines, modelEntities, resolveEntity, scaledCurves, solverAtol, storedResult, type CardContext } from '../../src/lib/explore/cards'
 import { deltaDomain } from '../../src/lib/explore/dosefan'
 import { nodeCard } from '../../src/lib/explore/netFrame'
+import { opensWords } from '../../src/lib/explore/opens'
 import { openSafely, simulateHeld } from '../../src/lib/explore/model'
 import { IntegrityError } from '../../src/lib/data/snapshot'
 import { WasmRefused } from '../../src/lib/wasm/load'
@@ -736,5 +737,20 @@ describe('a held model the engine closed', () => {
     const openModel = vi.fn()
     await expect(simulateHeld({ handle: handle('old') }, s, undefined, { simulate: async () => { throw abort }, openModel })).rejects.toBe(abort)
     expect(openModel).not.toHaveBeenCalled()
+  })
+})
+
+describe('where another model of the study opens', () => {
+  // the words the model switcher says of another model: what resolveEntity will make of the link's entity there
+  it('at the entity, at a site of it, or at its first entity when it lacks the one asked for; nothing when it has none', () => {
+    expect(opensWords(KNOBS, ENTITIES, 'P1', 'GENEA')).toBe('opens at GENEA')
+    expect(opensWords(KNOBS, ENTITIES, 'K1', 'K1')).toBe('opens at K1')
+    // a site's id opens its gene at the site: said with the site, not the gene alone
+    expect(opensWords(KNOBS, ENTITIES, 'P1-T-9-phospho', 'GENEA')).toBe('opens at GENEA, site T_9')
+    // a model without it opens at its first entity, as its page then says
+    const without = { ...KNOBS, kinases: [] }
+    expect(opensWords(without, ENTITIES, 'K1', 'K1')).toBe('opens at GENEA (K1 is not in this model)')
+    expect(opensWords(KNOBS, ENTITIES, null, null)).toBe('opens at GENEA')
+    expect(opensWords({ ...KNOBS, kinases: [], genes: [], sites: [], edges: [] }, ENTITIES, 'P1', 'GENEA')).toBeNull()
   })
 })

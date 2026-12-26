@@ -8,7 +8,7 @@
   import { viewerButtons } from '../run/viewers'
   import ModelSwitcher from './ModelSwitcher.svelte'
 
-  let { atlas, run, siblings, absolute, onshare, onexport, canExport, at, linkOf, onchoose, oncard, cardOpen }: {
+  let { atlas, run, siblings, absolute, onshare, onexport, canExport, opensAt, linkOf, onchoose, oncard, cardOpen }: {
     atlas: Atlas
     run: RunEntry
     /** the runs of the run's study */
@@ -18,8 +18,8 @@
     onshare: () => void
     onexport: () => void
     canExport: boolean
-    /** the entity another model opens at, in words */
-    at: string | null
+    /** where another model opens, in words (null: it cannot be said) */
+    opensAt: (r: RunEntry) => Promise<string | null>
     /** another model's link, the view kept */
     linkOf: (runId: string) => string
     onchoose: (runId: string) => void
@@ -45,7 +45,7 @@
   <nav aria-label="Breadcrumb" class="crumbs"><a href={href('home')}>Home</a> › <a href={href('study', run.study_key)}>{run.study_key}</a> › <span aria-current="page">model</span></nav>
   <div class="title">
     <h1>{run.run_id}</h1>
-    <ModelSwitcher {atlas} {run} {siblings} {at} {linkOf} {onchoose} />
+    <ModelSwitcher {atlas} {run} {siblings} {opensAt} {linkOf} {onchoose} />
     <span class="actions">
       <button type="button" class="tonal" class:primary={cardOpen} aria-haspopup="dialog" data-testid="model-card" onclick={oncard}>Model card</button>
       {#each buttons as b (b.id)}

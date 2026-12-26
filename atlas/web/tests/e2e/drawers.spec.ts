@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { test, expect, settledWithoutExpect, clean } from './fixtures'
+import { MIDNIGHT, SLATE } from '../../src/lib/ui/tokens'
 
 const MODEL = '/model/run-open-1'
 const STUDY = 'Synthetic2026_atlas_open'
@@ -23,6 +24,13 @@ const hash = (page: Page) => decodeURIComponent(new URL(page.url()).hash)
 const answered = (page: Page) => expect(page.getByTestId('engine-status')).toHaveText(/simulated by the atlas|stored trajectories/)
 /** No words that say a file read from this browser's store was checked now: it was checked when it was downloaded. */
 const READ = /^(downloaded and checked against its sha256|from this browser’s store \((OPFS|Cache Storage)\), verified when downloaded|not read in this visit)$/
+/** A drawer's or menu's words read as words: one space each side of every "·", and no ".;" */
+async function spaced(page: Page, testid: string) {
+  const text = (await page.getByTestId(testid).textContent()) ?? ''
+  expect(text).toContain('·')
+  expect(text.match(/.{0,24}(\S·|·\S| {2}·|· {2}).{0,24}/g), `${testid}: a "·" without one space each side`).toBeNull()
+  expect(text.match(/.{0,24}\.;.{0,24}/g), `${testid}: ".;"`).toBeNull()
+}
 
 /** One of the snapshot's JSON files changed (atlas.json then lists its new sha256, as a snapshot sealed that way would);
  *  the service worker is blocked where this is used, so every file comes from the routes. */
@@ -68,7 +76,11 @@ test.describe('the model switcher', () => {
     await expect(items.first()).toContainText('this one')
     await expect(items.nth(1)).not.toHaveAttribute('aria-current', 'page')
     await expect(items.nth(1)).toHaveAttribute('href', '#/model/run-open-2?entity=P10001')
-    await expect(menu).toContainText('opens at GENEP1')
+    // where each other model opens, said of that model; nothing of the page itself
+    await expect(items.nth(1).getByTestId('model-opens')).toHaveText('opens at GENEP1')
+    await expect(items.first().getByTestId('model-opens')).toHaveCount(0)
+    await expect(menu.locator('.mh')).toHaveText(`Models of ${STUDY}`)
+    await spaced(page, 'model-menu')
     // Escape closes it and gives the focus back; so does a click outside
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
@@ -125,6 +137,26 @@ test.describe('the model switcher', () => {
 
 test.describe('the model switcher, a run without a distance', () => {
   test.use({ serviceWorkers: 'block' })
+  test('each model says where it opens: at the entity, at its site, or at its first entity when it lacks the one shown', async ({ page, go }) => {
+    // run-open-2 without GENEP2 (P10002) and its site: its page opens at its first entity and says so
+    await patchJson(page, 'runs/run-open-2/engine/knobs.json', (k) => {
+      k.genes = k.genes.filter((g: { id: string }) => g.id !== 'P10002')
+      k.sites = k.sites.filter((x: { gene: string }) => x.gene !== 'P10002')
+      k.edges = k.edges.filter((e: { to: string; from: string }) => !e.to.startsWith('P10002') && e.from !== 'P10002')
+    })
+    await go(`${MODEL}?entity=P10002`)
+    await answered(page)
+    await page.getByTestId('model-switcher').click()
+    const other = page.getByTestId('model-menu').getByTestId('model-item').nth(1)
+    await expect(other.getByTestId('model-opens')).toHaveText('opens at GENEP1 (GENEP2 is not in this model)')
+    // the site of a gene it has: said with the site
+    await page.keyboard.press('Escape')
+    await page.evaluate(() => (location.hash = '#/model/run-open-1?entity=P10001-S-5-phospho'))
+    await expect(page).toHaveURL(/entity=P10001-S-5-phospho/)
+    await page.getByTestId('model-switcher').click()
+    await expect(other.getByTestId('model-opens')).toHaveText('opens at GENEP1, site S_5')
+  })
+
   test('null is no distance, never 0', async ({ page, go }) => {
     await patchJson(page, 'runs/distances.json', (d) => {
       const r = d.runs.find((x: { run_id: string }) => x.run_id === 'run-open-2')
@@ -258,6 +290,97 @@ test.describe('data sources', () => {
     await expect(page.getByRole('dialog')).toHaveCount(1)
     await expect(page.getByTestId('data-sources')).toHaveCount(1)
     await clean(page)
+  })
+})
+
+test.describe('the words of the drawers', () => {
+  test('a source’s API version is “API <v>”, never its version; one space each side of every “·”', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    await page.getByTestId('data-sources-open').click()
+    const sources = page.getByTestId('data-sources').getByTestId('source')
+    const api = String(atlas.sources.chronosptm.api_version)
+    const chronosptm = sources.filter({ has: page.locator('b', { hasText: /^chronosptm$/ }) })
+    await expect(chronosptm).toContainText(`chronosptm · API ${api} · sha256 ${String(atlas.sources.chronosptm.sha256)}`)
+    await expect(chronosptm).not.toContainText(`chronosptm ${api}`)
+    // a source with a version keeps it, by its name
+    const alignwave = sources.filter({ has: page.locator('b', { hasText: /^alignwave$/ }) })
+    await expect(alignwave).toContainText(`alignwave ${String(atlas.sources.alignwave.version)} (tag ${String(atlas.sources.alignwave.tag)}) · commit ${String(atlas.sources.alignwave.commit)} · source`)
+    const run = page.getByTestId('data-sources').getByTestId('licence-record').filter({ hasText: 'run run-open-1' })
+    await expect(run).toContainText('licence CC-BY-4.0 · attribution: Invented data for the atlas tests; no source article. · doi:10.0000/invented-atlas')
+    await spaced(page, 'data-sources')
+    await page.keyboard.press('Escape')
+    await page.getByTestId('model-card').click()
+    await expect(page.getByTestId('card-provenance')).toBeVisible()
+    await spaced(page, 'model-card-drawer')
+    await clean(page)
+  })
+})
+
+test.describe('the dialogs’ backdrop', () => {
+  for (const scheme of ['light', 'dark'] as const)
+    test(`the backdrop is the theme’s scrim token (${scheme})`, async ({ page, go }) => {
+      await page.emulateMedia({ colorScheme: scheme })
+      await go(MODEL)
+      await expect(page.locator(`html[data-theme=${scheme}]`)).toHaveCount(1)
+      await answered(page)
+      // a colour as the browser computes it: the token's value (tokens.ts) and the token itself (atlas.css)
+      const computed = (c: string) => page.evaluate((c) => {
+        const p = document.createElement('div')
+        p.style.backgroundColor = c
+        document.body.append(p)
+        const v = getComputedStyle(p).backgroundColor
+        p.remove()
+        return v
+      }, c)
+      const want = await computed((scheme === 'light' ? SLATE : MIDNIGHT).scrim)
+      expect(await computed('var(--atlas-scrim)')).toBe(want)
+      const backdrop = (sel: string) => page.locator(sel).evaluate((d) => getComputedStyle(d, '::backdrop').backgroundColor)
+      // the Model card's drawer, the keyboard help and the command palette
+      await page.getByTestId('model-card').click()
+      await expect(page.getByTestId('model-card-drawer')).toHaveAttribute('open', '')
+      expect(await backdrop('[data-testid=model-card-drawer]')).toBe(want)
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await page.locator('main h1').click()
+      await page.keyboard.press('?')
+      await expect(page.locator('dialog[aria-labelledby=help-title]')).toHaveAttribute('open', '')
+      expect(await backdrop('dialog[aria-labelledby=help-title]')).toBe(want)
+      await page.keyboard.press('Escape')
+      await page.keyboard.press('Control+k')
+      await expect(page.getByTestId('palette')).toHaveAttribute('open', '')
+      expect(await backdrop('[data-testid=palette]')).toBe(want)
+      await page.keyboard.press('Escape')
+      await clean(page)
+    })
+})
+
+test.describe('the simulation’s failure line', () => {
+  test.use({ serviceWorkers: 'block' })
+  test('a new simulation clears the line of the one that failed', async ({ page, go }) => {
+    // a hold on the workers: while it is on, a simulation posted is never answered (it stays "being simulated")
+    await page.addInitScript(() => {
+      const w = window as unknown as { hold: boolean }
+      w.hold = false
+      const post = Worker.prototype.postMessage
+      Worker.prototype.postMessage = function (this: Worker, m: unknown, t?: Transferable[] | StructuredSerializeOptions) {
+        if (w.hold && (m as { type?: string } | null)?.type === 'simulatePrepared') return
+        return post.call(this, m, t as StructuredSerializeOptions)
+      } as typeof post
+    })
+    // 40 steps between outputs: not enough for an inhibition that starts at t = 30 (model.spec.ts, a solver stop)
+    await patchJson(page, 'runs/run-open-1/engine/parity.json', (p) => (p.settings.maximum_num_steps = 40))
+    await go(`${MODEL}?x=${x(['inhibit', 'K10001', 1, 30, 60])}`)
+    await expect(page.getByTestId('sim-failure')).toHaveText(/^The solver stopped at t = 30\.6 min: /)
+    await page.getByRole('button', { name: 'Changed', exact: true }).click()
+    const empty = page.getByRole('region', { name: 'Curve cards' }).locator('p.empty')
+    await expect(empty).toHaveText('Your change could not be simulated: the note above says why.')
+    // the next change starts (and is held): the failure of the last one is no longer said
+    await page.evaluate(() => ((window as unknown as { hold: boolean }).hold = true))
+    await page.evaluate((h) => (location.hash = h), `#${MODEL}?x=${x(['d5'])}`)
+    await expect(page.getByTestId('net-changes')).toHaveText('1 change')
+    await expect(page.getByTestId('sim-failure')).toHaveCount(0)
+    await expect(empty).toHaveText('Your change is being simulated…')
   })
 })
 

@@ -2,19 +2,21 @@
   // The Explorer's model switcher: "Model <i> of <n> ▾" opens the list of the study's models (runs.json's runs of the
   // study, in its order), each with its distance to the measured data as atlas-build computed it (runs/distances.json,
   // read through the snapshot, so checked against its sha256; null is "no distance", never 0). Each model is a link
-  // to its Explorer; choosing one goes there through the page (`onchoose`), which keeps the entity and the view and
-  // leaves the change behind. A disclosure: Escape, a click outside or the focus leaving it closes the list.
+  // to its Explorer, and says where it opens (`opensAt`: what that model's page makes of the link's entity); choosing one
+  // goes there through the page (`onchoose`), which keeps the entity and the view and leaves the change behind. A
+  // disclosure: Escape, a click outside or the focus leaving it closes the list.
   import type { Atlas } from '../data/atlas'
   import type { RunDistances, RunEntry } from '../data/types'
+  import { SEP } from '../data/sources'
   import { fmtDistance } from './distance'
 
-  let { atlas, run, siblings, at, linkOf, onchoose }: {
+  let { atlas, run, siblings, opensAt, linkOf, onchoose }: {
     atlas: Atlas
     run: RunEntry
     /** the runs of the run's study, in runs.json's order (the run among them) */
     siblings: RunEntry[]
-    /** the entity a model opens at, in words; null: its first */
-    at: string | null
+    /** where another model opens, in words; null where that cannot be said */
+    opensAt: (r: RunEntry) => Promise<string | null>
     /** a model's link with the view kept (the page's) */
     linkOf: (runId: string) => string
     onchoose: (runId: string) => void
@@ -31,6 +33,20 @@
   $effect(() => {
     if (!open || file !== undefined) return
     atlas.distances().then((d) => (file = d), (e) => (file = e instanceof Error ? e : new Error(String(e))))
+  })
+  /** where each other model opens, worked out each time the list opens (the entity may have changed) */
+  let opens = $state.raw<Record<string, string | null>>({})
+  $effect(() => {
+    if (!open) return
+    let gone = false
+    opens = {}
+    for (const r of siblings)
+      if (r.run_id !== run.run_id)
+        opensAt(r).then(
+          (w) => !gone && (opens = { ...opens, [r.run_id]: w }),
+          () => !gone && (opens = { ...opens, [r.run_id]: null }),
+        )
+    return () => (gone = true)
   })
   function distanceWords(runId: string): string {
     if (file === undefined) return 'the distance is being read…'
@@ -76,7 +92,7 @@
   <button type="button" class="tonal" bind:this={button} aria-expanded={open} aria-controls="{id}-menu" title="The models of this study, with their distance to the measured data" data-testid="model-switcher" onclick={() => (open = !open)}>Model {nth} of {siblings.length} <span aria-hidden="true">▾</span></button>
   {#if open}
     <div class="menu" id="{id}-menu" data-testid="model-menu">
-      <p class="mh" id="{id}-head">Models of {run.study_key}{at ? ` · opens at ${at}` : ''}</p>
+      <p class="mh" id="{id}-head">Models of {run.study_key}</p>
       <p class="how">distance to measured: Σ (measured − model)² over the model’s points where neither is missing (their number in brackets), computed by the atlas (distance to measured), runs/distances.json</p>
       <ul aria-labelledby="{id}-head">
         {#each siblings as r (r.run_id)}
@@ -84,10 +100,11 @@
           <li>
             <a class="mi" class:cur href={linkOf(r.run_id)} aria-current={cur ? 'page' : undefined} data-testid="model-item" onclick={(e) => choose(e, r.run_id)}>
               <span class="dot" aria-hidden="true">{cur ? '●' : ''}</span>
-              <span class="name"><b>{r.run_id}</b>{#if cur}<span class="this">· this one</span>{/if}</span>
+              <span class="name"><b>{r.run_id}</b>{#if cur}<span class="this">{SEP}this one</span>{/if}</span>
               {#if !r.engine}<span class="badge">stored curves only</span>{/if}
               <small class="dist" data-testid="model-distance">{distanceWords(r.run_id)}</small>
               <small>{about(r)}</small>
+              {#if !cur && opens[r.run_id]}<small data-testid="model-opens">{opens[r.run_id]}</small>{/if}
             </a>
           </li>
         {/each}
@@ -108,7 +125,7 @@
   .mi.cur { background: var(--atlas-accent-soft); }
   .dot { color: var(--atlas-accent); }
   .name { min-width: 0; overflow-wrap: anywhere; }
-  .this { margin-left: 0.3em; color: var(--atlas-ink-2); font-weight: 400; }
+  .this { color: var(--atlas-ink-2); font-weight: 400; }
   .badge { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; background: var(--atlas-change-soft); color: var(--atlas-ink); }
   small { grid-column: 2 / 4; color: var(--atlas-ink-2); font-size: 11.5px; overflow-wrap: anywhere; }
   .dist { color: var(--atlas-ink); }

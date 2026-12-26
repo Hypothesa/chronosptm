@@ -8,9 +8,9 @@
   import { untrack } from 'svelte'
   import type { Atlas } from '../lib/data/atlas'
   import { P } from '../lib/data/atlas'
-  import type { CurveRow, DerivedSource } from '../lib/data/types'
+  import type { CurveRow, DerivedSource, RunEntry } from '../lib/data/types'
   import { ENGINE_LABEL } from '../lib/engine/engine'
-  import type { ModelHandle, SimResult } from '../lib/engine/types'
+  import type { Knobs, ModelHandle, SimResult } from '../lib/engine/types'
   import { parseHash, router } from '../lib/route.svelte'
   import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, scaledCurves, solverAtol, storedResult, storedUnits, type CurveView } from '../lib/explore/cards'
   import { changePoints, scrubberMarks, type Mark, type StoredChangepoints } from '../lib/explore/changes'
@@ -20,6 +20,7 @@
   import { evidenceLookup } from '../lib/explore/evidence'
   import ExploreHeader from '../lib/explore/ExploreHeader.svelte'
   import ModelCard from '../lib/explore/ModelCard.svelte'
+  import { opensWords } from '../lib/explore/opens'
   import DataSources from '../lib/ui/DataSources.svelte'
   import { buildGraph } from '../lib/explore/graph'
   import { engineDown, isAbort, isHandle, isResult, loadModel, simulateHeld, type ModelData } from '../lib/explore/model'
@@ -157,6 +158,8 @@
     const ac = new AbortController()
     const h = held
     const start = performance.now()
+    // the last change's failure is not this one's: its line goes while this one is simulated
+    simFailure = null
     ;(async () => {
       const r = await simulateHeld(h, sc, ac.signal)
       if (ac.signal.aborted) return
@@ -397,6 +400,19 @@
     const q = writeState({ ...s, entity: keepEntity, x: null, dd: false })
     return `#/model/${encodeURIComponent(runId)}${q ? `?${q}` : ''}`
   }
+  /** the entity the link keeps, in words as this page names it: a site's id is the site of its gene */
+  const keptWords = $derived.by(() => {
+    const e = chosen.entity
+    if (!e) return null
+    const site = chosen.focus && !chosen.notice ? graph?.nodes.find((n) => n.key === chosen.focus && n.kind === 'site') : undefined
+    return site ? `site ${site.keep ?? site.id} of ${e.name}` : e.name
+  })
+  /** where another model opens: what its page makes of the link's entity, from its knobs.json as its page reads it */
+  async function opensAt(r: RunEntry): Promise<string | null> {
+    const file = r.engine ? `${r.engine}/knobs.json` : null
+    if (!data || !file || !atlas.snap.has(file)) return null
+    return opensWords(await atlas.snap.json<Knobs>(file), data.entities, keepEntity, keptWords)
+  }
   /** to another model, as a new page (Back returns here, with your change); a change left behind is said there */
   function choose(runId: string) {
     const n = decoded.scenario.experiments.length + Object.keys(decoded.scenario.params).length
@@ -454,7 +470,7 @@
     <div class="hd">
       <ExploreHeader
         {atlas} run={data.run} siblings={data.siblings} {absolute} onshare={share} onexport={exportCsv} canExport={cards.length > 0}
-        at={chosen.entity?.name ?? null} {linkOf} onchoose={choose} oncard={() => (drawer = 'card')} cardOpen={drawer === 'card'}
+        {opensAt} {linkOf} onchoose={choose} oncard={() => (drawer = 'card')} cardOpen={drawer === 'card'}
       />
       {#if router.notice}<p class="note" role="status" data-testid="switched">{router.notice} <button type="button" class="ghost dismiss" onclick={() => (router.notice = null)}>Dismiss</button></p>{/if}
       {#if unavailable}<p class="note warn" role="status" data-testid="unavailable">{unavailable}</p>{/if}
