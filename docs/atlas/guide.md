@@ -208,7 +208,11 @@ view is **Orbit**: the groups drift, and sparks run along the links.
   the card and the hover say "at the solver's floor (≤ atol …)" in its place, and a layer with no value says
   "no value".
 - **Flow**, the viewer's other view, shows σ: dots around each node by its σ term, a heartbeat by total σ and σ(t)
-  with its readout in a corner. See [σ, the entropy production rate](#the-entropy-production-rate).
+  with its readout in a corner; the readout's **?** says in short what σ is and what it tells. See
+  [σ, the entropy production rate](#the-entropy-production-rate).
+- **The head** names the run once; how the nodes are drawn and from what is under its **ⓘ**. **Legend** hides the
+  legend (this browser remembers), and the knobs panel folds to a rail as in the Explorer. A knob row says nothing
+  while it is as fitted; it names its state once it is changed.
 - **The view.** The whole network is fitted, in any turn of the camera, inside the area the legend, the toolbar and
   the time bar leave free, and refitted when the knobs panel folds or the window is resized.
 - **Not in Zen.** Similar curves, change points and the curve cards are not part of Zen mode.

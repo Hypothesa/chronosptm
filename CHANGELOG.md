@@ -36,6 +36,9 @@ All notable changes to this project are documented here.
   ("σ = …", "σ ≥ …" for a lower bound, "missing") sits at the top right; a node's card gives its σ term.
 - One theme, Muted Pastels on dark grey (#2C2C2C, ink #E4E4E4): measured #A8DADC, as fitted #FFC1CC, network edges and
   highlights #B39CD0, your change peach #FFD6A5; greys for borders and axes. It replaces Slate and Midnight and the toggle.
+- Zen: one title (the head's), the drawing's note under ⓘ, shorter legend lines (one σ line naming its source), a
+  **?** on the σ readout with what σ is and tells, and a Legend switch this browser remembers. Knob rows show a state
+  only once changed (no more "no change" and "kept" a dozen times), and interaction names keep one line.
 - The Explorer's header is one row: crumbs, the run, its switcher, who fitted it under ⓘ, and Zen mode, Model card,
   Share, Export, with the external viewers in ⋯. The band's legend row becomes a short key on its bar (the full legend
   under ⓘ); the curves' toggles join the entity row. The invented-data banner is one line, dismissed for the session,

@@ -6,13 +6,15 @@
   // and its name; never the only sign, since the words are there too.
   import type { Snippet } from 'svelte'
 
-  let { label, mark = false, align = 'end', testid = 'info', children }: {
+  let { label, mark = false, align = 'end', testid = 'info', glyph = 'ⓘ', children }: {
     /** the button's name ("About this card") */
     label: string
     mark?: boolean
     /** the side the words open towards from the button */
     align?: 'start' | 'end'
     testid?: string
+    /** the button's sign: ⓘ, or ? where it explains a quantity */
+    glyph?: string
     children: Snippet
   } = $props()
 
@@ -24,12 +26,17 @@
   let root: HTMLElement | undefined = $state()
 
   $effect(() => {
-    if (!pinned) return
+    if (!open) return
     const away = (e: PointerEvent) => {
       if (root && !root.contains(e.target as Node)) pinned = false
     }
+    // Escape closes the words whichever way they opened, and does only that (Zen leaves on an Escape that reaches the
+    // window); hover or focus opens them again once left and come back to
     const esc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') pinned = false
+      if (e.key !== 'Escape') return
+      pinned = hover = focus = false
+      e.stopPropagation()
+      e.preventDefault()
     }
     document.addEventListener('pointerdown', away, true)
     document.addEventListener('keydown', esc)
@@ -43,7 +50,7 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <span class="info" bind:this={root} onpointerenter={() => (hover = true)} onpointerleave={() => (hover = false)}>
   <button type="button" class="ghost i" class:mark aria-label={mark ? `${label} (notes on what is drawn)` : label} aria-expanded={open} aria-controls={id} data-testid={testid}
-    onclick={() => (pinned = !pinned)} onfocus={() => (focus = true)} onblur={() => (focus = false)}>ⓘ</button>
+    onclick={() => (pinned = !pinned)} onfocus={() => (focus = true)} onblur={() => (focus = false)}>{glyph}</button>
   <span class="pop" class:open class:start={align === 'start'} id={id} role="note" data-testid="{testid}-words">{@render children()}</span>
 </span>
 

@@ -35,10 +35,14 @@
   const pos = (f: number) => `calc(7px + (100% - 14px) * ${f})`
   /** the words' column of a group: as wide as its longest label, less where a slider needs the room */
   const namew = (g: KnobGroup) => {
-    const cap = g.rows.some((r) => r.control.kind === 'slider') ? 124 : 180
-    return `${Math.round(Math.min(cap, Math.max(56, Math.max(...g.rows.map((r) => r.label.length), 0) * 7.2 + 4)))}px`
+    const cap = g.rows.some((r) => r.control.kind === 'slider') ? 124 : 200
+    // about 7.2 px a character; a toggle's row has the room, so its names get more (an interaction's arrow and spaces)
+    const per = cap === 124 ? 7.2 : 8.2
+    return `${Math.round(Math.min(cap, Math.max(56, Math.max(...g.rows.map((r) => r.label.length), 0) * per + 4)))}px`
   }
   const why = (r: KnobRow) => r.disabled ?? disabled
+  /** the words of a row left as fitted: read, not shown */
+  const QUIET = new Set(['no change', 'kept'])
 </script>
 
 <div class="krows">
@@ -88,7 +92,8 @@
                 <button type="button" class="tonal applyb" aria-pressed={c.on} aria-label="{c.on ? 'Applied' : 'Apply'}: {r.name}" disabled={off !== null} onclick={() => onedit(r.id, !c.on, true)}>{c.on ? 'Applied' : 'Apply'}</button>
               </span>
             {/if}
-            <span class="st" class:on={r.changed} data-testid="knob-status" title={r.status}>{r.status}</span>
+            <!-- a row left as fitted says nothing to the eye ("no change", "kept" a dozen times is noise); a reader hears it -->
+            <span class="st" class:on={r.changed} class:quiet={QUIET.has(r.status)} data-testid="knob-status" title={r.status}>{r.status}</span>
             {#if r.more && options}
               <button type="button" class="more" class:open={open === r.id} aria-expanded={open === r.id} aria-controls={open === r.id && off === null ? `${uid}-options` : undefined} aria-label="Options of {r.name}" title="Options" disabled={off !== null} onclick={() => (open = open === r.id ? null : r.id)}>⋯</button>
             {:else}
@@ -125,7 +130,9 @@
      status wraps to a second line, never cut */
   .krow { display: grid; grid-template-columns: minmax(0, var(--namew, 56px)) minmax(64px, 1fr) 74px 20px; align-items: center; gap: 8px; min-height: 29px; font-size: 12.5px; }
   /* a group of toggles: the words keep the room a slider would need */
-  .grp.toggles .krow { grid-template-columns: minmax(0, var(--namew, 56px)) minmax(30px, 1fr) 74px 20px; }
+  /* a group of toggles: the switch its own width, the status what is left (mostly nothing: "kept" is not shown), so a
+     name (an interaction, "K10001 → GENEP1 S_5") keeps one line */
+  .grp.toggles .krow { grid-template-columns: minmax(0, var(--namew, 56px)) 36px minmax(44px, 1fr) 20px; }
   .krow.apply { grid-template-columns: minmax(0, 1fr) auto minmax(0, auto) 20px; padding: 3px 0; }
   .krow.apply .nm { white-space: normal; }
   .krow.apply .st { white-space: normal; }
@@ -159,4 +166,5 @@
   .applyb { padding: 2px 10px; font-size: 12px; }
   .kopt { margin: 1px 0 6px 10px; background: var(--atlas-surface-2); border-radius: 9px; padding: 8px 10px; font-size: 12px; display: grid; gap: 7px; color: var(--atlas-ink-2); }
   .gnote { margin: 2px 0 6px; font-size: 11px; line-height: 1.35; color: var(--atlas-ink-3); }
+  .st.quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

@@ -511,8 +511,8 @@ test.describe('the knobs', () => {
     const knobs = page.getByTestId('knobs')
     await knobs.getByRole('tab', { name: 'Parameters' }).click()
     const slider = knobs.getByRole('slider', { name: 'Dp_i[P10001_S_5]' })
-    // no status is cut: a long one wraps
-    const cut = await knobs.getByTestId('knob-status').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
+    // no status shown is cut: a long one wraps (a row left as fitted shows none)
+    const cut = await knobs.getByTestId('knob-status').evaluateAll((els) => els.filter((e) => !e.classList.contains('quiet') && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
     expect(cut).toEqual([])
     await expect(knobs.locator('[data-row="param:E_i[T10001]"]').getByTestId('knob-status')).toHaveText('not used by the model')
     await slider.scrollIntoViewIfNeeded()

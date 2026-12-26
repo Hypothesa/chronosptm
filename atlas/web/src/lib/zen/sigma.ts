@@ -26,6 +26,14 @@ import { atlasCore, type AtlasCore } from '../wasm/atlas-core'
 export const SIGMA_LABEL = 'σ, opposite reactions paired (computed by the atlas)'
 /** what the legend says of the reactions σ leaves out */
 export const SIGMA_LEFT_OUT = 'phospho-decay left out'
+/** what σ is and what it tells, for the readout's ? (docs/atlas/guide.md, the entropy production rate) */
+export const SIGMA_NOTE = [
+  'σ is the network’s entropy production rate: how hard the model is driven away from equilibrium.',
+  'Each pair of opposite reactions adds (J⁺ − J⁻)·ln(J⁺/J⁻), which is never negative and is 0 only when the pair balances.',
+  'A large σ means reactions run strongly one way, as in energy-consuming phosphorylation cycles; σ near 0 means near balance.',
+  '‘≥’ means some fluxes are at the solver’s floor, so the value is a lower bound. Phospho-decay is one-way and left out.',
+  'Computed by the atlas from the model’s fluxes; not measured.',
+] as const
 /** the readout's words where σ's unit is not given */
 export const IN_MODEL_UNITS = "in the model's units"
 /** the format of engine/sigma.json */

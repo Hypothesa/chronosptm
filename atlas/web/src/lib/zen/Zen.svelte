@@ -20,7 +20,8 @@
   import type { SigmaView } from '../../vendor/livegraph/livegraph'
   import { sigmaView } from './flow'
   import { replicateMeans, zenGraph, type MeasuredByNode } from './graph'
-  import { sigma, sigmaStored, type FluxesFile, type SigmaFile } from './sigma'
+  import { sigma, sigmaStored, SIGMA_NOTE, type FluxesFile, type SigmaFile } from './sigma'
+  import Info from '../ui/Info.svelte'
   import { zenLayout } from './layout'
   import { loadLiveGraph } from './load'
   import './zen.css'
@@ -242,21 +243,36 @@
     if (view.state().playing) view.pause()
     else view.play()
   }
+
+  // ---------------------------------------------------------------- the legend, hideable (remembered in this browser)
+  const LEGEND_KEY = 'atlas.zen.legend'
+  let legend = $state(((): boolean => { try { return localStorage.getItem(LEGEND_KEY) !== 'hidden' } catch { return true } })())
+  function toggleLegend() {
+    legend = !legend
+    try { localStorage.setItem(LEGEND_KEY, legend ? 'shown' : 'hidden') } catch { /* storage refused: for this visit */ }
+  }
 </script>
 
 <svelte:window {onkeydown} />
-<div class="zen" data-testid="zen">
+<div class="zen" class:nolegend={!legend} data-testid="zen">
   {#if api || failed}
     <header class="zen-head lg-glass" data-testid="zen-head">
       <h1 class="zen-title" tabindex="-1" bind:this={heading}>{title}</h1>
       <span class="zen-mode">Zen mode</span>
+      <!-- how the nodes are drawn and from what: under ⓘ (the legend keeps the keys) -->
+      {#if doc?.meta.note}<Info label="About this drawing" align="start" testid="zen-note">{doc.meta.note}</Info>{/if}
       <span class="zen-gap"></span>
+      <button type="button" class="zen-toggle" aria-pressed={legend} title={legend ? 'Hide the legend' : 'Show the legend'} data-testid="zen-legend-toggle" onclick={toggleLegend}>Legend</button>
       <button type="button" class="zen-exit" data-testid="zen-exit" onclick={onexit}>Exit Zen</button>
     </header>
     <div class="zen-notes">{@render notes()}</div>
     <div class="zen-body" style:grid-template-columns="minmax(0, 1fr) auto {(open ? knobsW : PANEL.rail) + EDGE}px">
       <div class="zen-net" data-testid="zen-net" data-laid={laid ? 'true' : 'false'}>
         <div class="zen-host" bind:this={host}></div>
+        <!-- σ's ?, over the right of the viewer's readout (zen.css gives the readout the room): what σ is and tells -->
+        {#if flow && flowSig && 'view' in flowSig && !failed}
+          <span class="zen-sig-help"><Info label="What σ is" testid="sigma-help" glyph="?">{#each SIGMA_NOTE as line (line)}<p>{line}</p>{/each}</Info></span>
+        {/if}
         {#if flowWhy && !failed}<p class="zen-flow-why" role="status" data-testid="zen-flow-why">{flowWhy}</p>{/if}
         {#if failed}
           <p class="zen-wait" role="alert">{failed}</p>
@@ -284,6 +300,12 @@
   .zen-title { margin: 0; font-size: 15px; font-weight: 600; line-height: 1.3; }
   .zen-title:focus { outline: none; }
   .zen-mode { color: var(--t2); font-size: 12px; }
+  .zen-toggle { font: inherit; font-size: 12px; color: var(--t2); background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 3px 10px; cursor: pointer; }
+  .zen-toggle[aria-pressed='true'] { color: var(--t1); background: var(--card2); }
+  .zen.nolegend :global(.lg-left) { display: none; }
+  .zen-sig-help { position: absolute; right: 24px; top: 79px; z-index: 6; display: inline-flex; }
+  /* livegraph narrow: the readout moves to the left */
+  .zen-net:has(:global(.lg.narrow)) .zen-sig-help { right: auto; left: calc(10px + var(--pulse-w, 0px)); display: none; }
   .zen-gap { flex: 1; }
   .zen-body { display: grid; min-height: 0; }
   .zen-net { grid-column: 1; position: relative; min-width: 0; min-height: 0; }

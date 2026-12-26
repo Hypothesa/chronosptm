@@ -1,7 +1,7 @@
 // Zen's Flow (src/lib/zen/flow.ts): σ as the viewer draws it. Missing is null, never 0.
 import { describe, expect, it } from 'vitest'
 import { DOTS_WORDS, dotShare, FLOW_FROM, sigmaView, tempo } from '../../src/lib/zen/flow'
-import { SIGMA_LABEL, SIGMA_LEFT_OUT, type Sigma } from '../../src/lib/zen/sigma'
+import { type Sigma } from '../../src/lib/zen/sigma'
 
 const S = (): Sigma => ({
   t: Float64Array.from([0, 1, 2]),
@@ -59,6 +59,6 @@ describe('σ for the viewer', () => {
     expect(v.card('mrna:A', 1)).toBe('missing')
     expect(v.card('kinase:K', 0)).toBeNull()
     expect(v.dots).toBe(DOTS_WORDS)
-    expect(v.legend).toEqual([SIGMA_LABEL, SIGMA_LEFT_OUT, FLOW_FROM.stored])
+    expect(v.legend).toEqual([FLOW_FROM.stored])
   })
 })

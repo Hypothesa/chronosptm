@@ -100,3 +100,11 @@
 .zen .zen-side .knobs-head .tabs > button.on { background: var(--card2); color: var(--t1); box-shadow: 0 0 0 1px var(--line2); }
 /* at 1024 px the toolbar and the legend share the canvas's width: both narrower, so neither runs over the other */
 @media (max-width: 1200px) { .zen .lg-tools input[type='search'] { width: 84px; } .zen .lg-left { width: 204px; } }
+
+/* one title: the head's (the run's id); the legend keeps the knobs' words under it. The drawing's note is the head's ⓘ */
+.zen .lg-left .lg-title { display: none; }
+.zen .lg-left .lg-note { display: none; }
+/* σ's ?: over the readout's right, which keeps the room for it */
+.zen .lg-pulse { padding-right: 36px; }
+.zen .zen-sig-help .i { color: var(--t2); border: 1px solid var(--line2); border-radius: 999px; width: 18px; height: 18px; padding: 0; font-size: 11px; line-height: 16px; text-align: center; }
+.zen .zen-sig-help .pop { color: var(--t1); background: var(--card); border-color: var(--line2); width: 300px; }
