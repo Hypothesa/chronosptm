@@ -332,7 +332,8 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 - **SIMD wherever a loop is hot (the user's rule):** every real hot loop is an atlas-core kernel with scalar,
   simd128 and relaxed variants in the browser and AVX2 and NEON natively, every variant equal to the scalar reference
   bit for bit (fixed summation order, no FMA): change points, similarity, distance to measured (`rss_batch`; the
-  switcher's distances precomputed natively in `runs/distances.json`), Zen's force layout (`force_layout`), and σ
+  switcher's distances precomputed natively in `runs/distances.json`), Zen's force layout (`force_layout`, over a spatial grid of cells no smaller than the repulsion cut-off, so only near
+  pairs are visited; the grid order is the summation order), and σ
   (`sigma_terms` with a portable ln; as-fitted σ precomputed natively in `engine/sigma.json`). Loops under a
   millisecond in TypeScript (band layout, frame interpolation, resampling for drawing) stay TypeScript.
 

@@ -823,11 +823,14 @@ F1 and F2 are done (commits 39020f8..2e1c9b8, reviews clean). F3–F10 replace t
   `atlas/web/src/vendor/livegraph/viewer.js` after H1): pairwise repulsion with the `d2 > 90000` cut-off, mover/mover
   strength, link springs (cross-group and hub rules), the pull toward the group anchor, damping 0.6, alpha falling
   over the iterations. Positions and velocities are f64 structure-of-arrays.
-  - **Canonical order** (the scalar reference is the definition): for each node i, repulsion summed over j in index
-    order with four accumulators by j mod 4, combined `(a0 + a1) + (a2 + a3)`; the cut-off as a lane mask; springs
-    and anchor pulls after, in link and node order; positions updated at the end of each iteration; no FMA. It need
-    not equal livegraph's original JS loop bit for bit (that loop scatters in i < j order); it must equal itself on
-    every ISA.
+  - **Canonical order, with a spatial grid** (the user's request, 2026-12-26; the scalar reference is the definition):
+    each iteration puts every node in a cubic cell of side h ≥ the cut-off radius (300, from `d2 > 90000`), its cell
+    computed in shared scalar code; for each node i the candidates are the nodes of the 27 cells around its cell,
+    cells visited z, then y, then x, each −1, 0, +1, nodes within a cell in index order, i itself left out; repulsion
+    summed over the candidates with four accumulators by candidate position mod 4, combined `(a0 + a1) + (a2 + a3)`,
+    then the tail in order; the cut-off as a lane mask; springs and anchor pulls after, in link and node order;
+    positions updated at the end of each iteration; no FMA. It need not equal livegraph's original JS loop or the
+    earlier n² order bit for bit; it must equal itself on every ISA, and give the n² forces within rounding.
 - Modify: `lanes/{avx2,neon,wasm}.rs`, `lib.rs`, `wasm_abi.rs` (`atlas_force_layout`), `WASM_ABI.md`,
   `scripts/check-atlas-wasm.mjs`, `crates/atlas-build/src/bench.rs` (`bench force`).
 - Create: `atlas/web/src/lib/zen/force.ts`: `forceLayout(input): Promise<Positions>` through the atlas-core loader.
