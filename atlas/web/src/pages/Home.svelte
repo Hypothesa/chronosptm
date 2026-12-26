@@ -3,6 +3,7 @@
   // entity opens the Explorer of the model that fits it, at that entity); what the snapshot holds; its studies; how to
   // cite it (its CITATION.cff, lib/cite.ts); its Data sources drawer (where it comes from, every licence record it
   // holds, what was left out and why, and whether this browser is cross-origin isolated); and the footer.
+  import Info from '../lib/ui/Info.svelte'
   import type { Atlas } from '../lib/data/atlas'
   import type { Entity, LicenceRecord, RunEntry, Study } from '../lib/data/types'
   import { find, ranked, searchIndex, type Group, type SearchIndex } from '../lib/search'
@@ -131,6 +132,9 @@
     }
     return out
   })
+  /** each of `also` in a few words, for the one line (its whole under ⓘ): to the first comma, colon or bracket; the
+   *  similarity index by its name */
+  const alsoShort = $derived(also.map((x) => (x.includes('similarity index') ? 'a similarity index (computed by the atlas)' : x.split(/,|:| \(/)[0])))
 
   // ---------------------------------------------------------------- studies
   function line(s: Study): string {
@@ -248,7 +252,10 @@
       </div>
     </div>
     {#if section('export')?.note || section('runs')?.note}<p class="lede">{[section('export')?.note, section('runs')?.note].filter(Boolean).join(' ')}</p>{/if}
-    {#if also.length}<p class="lede also" data-testid="also">Also in this snapshot: {also.join(' · ')}.</p>{/if}
+    {#if also.length}
+      <p class="lede also">Also in this snapshot: {alsoShort.join(' · ')}
+        <Info label="Also in this snapshot, in full" align="start" testid="also-info"><span data-testid="also">Also in this snapshot: {also.join(' · ')}.</span></Info></p>
+    {/if}
   </section>
 
   <section class="block" aria-labelledby="h-studies">

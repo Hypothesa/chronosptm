@@ -36,6 +36,8 @@ All notable changes to this project are documented here.
   ("σ = …", "σ ≥ …" for a lower bound, "missing") sits at the top right; a node's card gives its σ term.
 - One theme, Muted Pastels on dark grey (#2C2C2C, ink #E4E4E4): measured #A8DADC, as fitted #FFC1CC, network edges and
   highlights #B39CD0, your change peach #FFD6A5; greys for borders and axes. It replaces Slate and Midnight and the toggle.
+- Study: the models' distance paragraph, the entities' note and the files' note go under ⓘ beside their headings, and
+  each file's sha256 opens from a "sha256" line. Home's "Also in this snapshot" is one short line, its whole under ⓘ.
 - The network band fits Cascade and SBGN to the band and centres them (on load and on a resize); the wheel, a pinch,
   a drag and + − ⤢ zoom, pan and fit. A node picked shows its curves, an edge its two ends; × gives back the cards.
   The hover cards are set in the page's body, out of the zoom's transform.

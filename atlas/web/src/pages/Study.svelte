@@ -6,6 +6,7 @@
   // reason, a link to the same Explorer; the entities it measured (measured values only;
   // lib/study.ts); its files, each with its sha256 and a download; and its Data sources drawer: the study's provenance,
   // the files the page's values come from, and the ChronosForge record the gather configuration linked to it.
+  import Info from '../lib/ui/Info.svelte'
   import type { Atlas } from '../lib/data/atlas'
   import { P } from '../lib/data/atlas'
   import type { FileEntry, ForgeRelease, Row, RunEntry, Study } from '../lib/data/types'
@@ -132,7 +133,7 @@
       <span class="kind">{f.kind}</span>
       <span class="size">{fmtSize(f.bytes)}</span>
     </div>
-    <div class="shaline"><span class="label">sha256</span> <span class="fsha">{f.sha256}</span></div>
+    <details class="shaline"><summary class="label">sha256</summary> <span class="fsha">{f.sha256}</span></details>
   </li>
 {/snippet}
 
@@ -225,12 +226,14 @@
       </div>
 
       <section class="block" aria-labelledby="h-models" data-testid="models">
-        <h2 id="h-models">Models <span class="count">· {d.models.length} fitted to this study</span></h2>
+        <div class="hrow"><h2 id="h-models">Models <span class="count">· {d.models.length} fitted to this study</span></h2>
         {#if d.models.length}
-          <p class="how">
+          <Info label="How the models' distance is computed, and what Explore the model opens" align="start" testid="models-info"><span class="how" data-testid="models-how">
             {DISTANCE_WORDS}, from the run’s stored trajectories (runs/distances.json{d.distances instanceof Error ? `, which could not be read: ${d.distances.message}` : ''}); the points compared in brackets; the smaller, the closer.
             “Explore the model” runs it in your browser where the snapshot holds its engine’s files and the atlas’s compiled model reproduced the run’s stored trajectories (engine/parity.json); otherwise its stored curves open in the Explorer.
-          </p>
+          </span></Info>
+        {/if}</div>
+        {#if d.models.length}
           <div class="mcards">
             {#each d.models as r, i (r.run_id)}
               <article class="mcard" data-testid="model" aria-labelledby="model-{i}">
@@ -256,8 +259,8 @@
 
       <div class="two">
         <section class="box" aria-labelledby="h-ent" data-testid="entities">
-          <h2 id="h-ent">Entities measured <span class="count">· {d.entities.length}</span></h2>
-          <p class="how">measured values only (export/measurements.parquet): no derived (ptmcurve) or model curve is counted. An entity opens the Explorer of this study’s best model that fits it.</p>
+          <div class="hrow"><h2 id="h-ent">Entities measured <span class="count">· {d.entities.length}</span></h2>
+            <Info label="What is counted" align="start" testid="entities-info"><span class="how">measured values only (export/measurements.parquet): no derived (ptmcurve) or model curve is counted. An entity opens the Explorer of this study’s best model that fits it.</span></Info></div>
           {#if d.entities.length}
             <table class="tbl">
               <thead><tr><th scope="col">entity</th><th scope="col">kind</th><th scope="col" class="n">values</th><th scope="col" class="n">missing (null)</th></tr></thead>
@@ -283,8 +286,8 @@
         </section>
 
         <section class="box" aria-labelledby="h-files" data-testid="files">
-          <h2 id="h-files">Files</h2>
-          <p class="how">Each as atlas.json lists it, with its sha256; a download is the file as stored (check it with <code>sha256sum</code>). The tables hold every public study’s values, not only this study’s.</p>
+          <div class="hrow"><h2 id="h-files">Files</h2>
+            <Info label="About these files" align="start" testid="files-info"><span class="how">Each as atlas.json lists it, with its sha256 (under each file); a download is the file as stored (check it with <code>sha256sum</code>). The tables hold every public study’s values, not only this study’s.</span></Info></div>
           <div role="region" aria-label="Files of this study">
             <ul class="files">
               {#each d.files.shared as f (f.path)}{@render file(f, '')}{/each}
@@ -411,4 +414,9 @@
   .cmd { font-size: 0.72rem; overflow-wrap: anywhere; }
   .more { color: var(--atlas-ink-2); }
   .bad { margin: 0; color: var(--pkv-bad-ink); }
+  .hrow { display: flex; align-items: baseline; gap: 6px; }
+  .hrow > h2 { margin-bottom: 0; }
+  details.shaline > summary { cursor: pointer; display: inline; list-style: none; }
+  details.shaline > summary::-webkit-details-marker { display: none; }
+  details.shaline:not([open]) > .fsha { display: none; }
 </style>
