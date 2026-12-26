@@ -335,8 +335,8 @@ mod force {
     }
 
     /// Puts some of `g`'s nodes on the grid's hard places: coordinates exactly on a cell boundary (a multiple of 320)
-    /// or a step of a float beside one, and small clusters far from everything (1e6 to 1e300, and around 2⁶⁰, where
-    /// floats are 256 apart), whose nodes are inside the cut-off of each other.
+    /// or a step of a float beside one, and small clusters far from everything (from −1e300 to 1e300, and around 2⁶⁰,
+    /// where floats are 256 apart), whose nodes are inside the cut-off of each other.
     fn hard_places(rng: &mut Rng, g: &mut Graph) {
         let n = g.n();
         for i in 0..n {
@@ -359,6 +359,7 @@ mod force {
             -(2f64.powi(62)),
             1e18,
             1e300,
+            -1e300,
         ];
         for _ in 0..rng.below(3) {
             let at = [rng.pick(&centres), rng.pick(&centres), rng.pick(&centres)];

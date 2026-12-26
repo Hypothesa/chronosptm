@@ -31,8 +31,9 @@
 //! scalar code ([`cell`]). The nodes are numbered in cell order: by cell z, then cell y, then cell x, then by index;
 //! call that number a node's place. The candidates of node i are the nodes of the 27 cells around its own (z, y and x
 //! each −1, 0, +1), i left out, in increasing place: which visits the cells z, then y, then x, each −1, 0, +1, and the
-//! nodes within a cell in index order. Cells are found in a sorted list of the cells that hold a node (binary search):
-//! no hash map, and no dense grid over the bounding box, so far outliers cost nothing.
+//! nodes within a cell in index order. Cells are found in a sorted list of the cells that hold a node, walked with
+//! nine pointers, one per row of cells (dz, dy), that only move forward (adding the same offset to cells keeps their
+//! order): no hash map, and no dense grid over the bounding box, so a far outlier costs one cell.
 //!
 //! - For each node i, the terms of its candidates go into four accumulators per axis by the candidate's place mod 4,
 //!   each from +0.0, in increasing place, and the four are combined as `(a0 + a1) + (a2 + a3)`; a candidate beyond the
@@ -50,11 +51,15 @@
 //! over the grid. A pair inside the cut-off is in neighbouring cells: the computed `d² ≤ 90000` implies
 //! `fl(dx²) ≤ 90000` (a rounded sum of terms that are not negative is at least each term), so the computed
 //! `|fl(x_i − x_j)| ≤ 300 (1 + 2⁻⁵³)`, and the true `|x_i − x_j| ≤ 300 (1 + 2⁻⁵³) / (1 − 2⁻⁵³) < 320`; two numbers
-//! less than 320 apart have exact cells `⌊v / 320⌋` at most one apart. The cells are exact for every finite v, because
-//! `v / 64` is a division by a power of two (see [`cell`] for the saturation beyond ±2⁶⁹, where two different values
-//! are more than 300 apart anyway). An infinite difference is beyond the cut-off. A NaN position (invalid input) is in
-//! cell 0 on that axis and repels, with NaN, only its candidates, where the plain sum over every pair would spread its
-//! NaN to every node.
+//! less than 320 apart have exact cells `⌊v / 320⌋` at most one apart. The cells are exact for every finite v but the
+//! 32 smallest negative subnormals, because `v / 64` is a division by a power of two: exact unless it is subnormal,
+//! and then still of the right floor unless it rounds to −0.0, which happens for |v| ≤ 2⁻¹⁰⁶⁹ and gives cell 0 for −1
+//! (harmless, see [`cell`]; and see it for the saturation beyond ±2⁶⁹, where two different values are more than 300
+//! apart anyway). An infinite difference is beyond the cut-off. Two nodes at the same infinity on one axis (invalid
+//! input) differ by NaN there, so their `d²` is NaN, which is not beyond the cut-off; they share that axis's
+//! (saturated) cell, and the grid counts the pair only when their cells on the other axes are neighbours, where the
+//! plain sum over every pair counted it always. A NaN position (invalid input) is in cell 0 on that axis and repels,
+//! with NaN, only its candidates, where the plain sum over every pair would spread its NaN to every node.
 //!
 //! **Each pair is computed once**, in the row of the node with the lower place: its term `t` for that node is added
 //! there, and `t` is subtracted at once from the other node's accumulator (lower place) mod 4 (the cells are
@@ -107,16 +112,19 @@ const MOVER_REPULSION: f64 = 30.0;
 const REPULSION: f64 = 90.0;
 /// The velocity a node keeps from one iteration to the next (viewer.js:227).
 const DAMPING: f64 = 0.6;
-/// The side of a cell of the grid, `64 · 5`: more than two nodes inside the cut-off can be apart on any axis
-/// (less than 300.0001; the module's documentation).
+/// The side of a cell of the grid, `64 · 5`: more than two nodes inside the cut-off can be apart on an axis (that is
+/// less than 300.0001; the module's documentation).
 pub const CELL: f64 = 320.0;
 
-/// A position's cell on one axis: `⌊v / 320⌋` exactly. `v / 64` is exact (a division by a power of two), so its floor
-/// is `⌊v / 64⌋`, and `⌊⌊v / 64⌋ / 5⌋ = ⌊v / 320⌋` for every real v (the floor of an integer's quotient). As an i64,
-/// the floor saturates beyond ±2⁶³ (|v| ≥ 2⁶⁹, where two different floats are at least 2¹⁶ apart, so only equal
-/// values are inside the cut-off, and equal values share a cell) and NaN is 0. The one inexact case, a negative v so
-/// small that `v / 64` rounds to -0.0 (|v| < 2⁻¹⁰¹⁶), gets cell 0 for −1: every node within 300 of it is in cell −1
-/// or 0, neighbours of 0 both. A cell is at most `i64::MAX / 5` in size, so a neighbour's (±1) never overflows.
+/// A position's cell on one axis: `⌊v / 320⌋` exactly, but for the 32 smallest negative subnormals (below). `v / 64`
+/// is exact (a division by a power of two) unless it is subnormal (|v| < 2⁻¹⁰¹⁶), and a rounded subnormal still has
+/// the floor `⌊v / 64⌋` (0 when v is positive, −1 when it is negative) unless it rounds to −0.0; and
+/// `⌊⌊v / 64⌋ / 5⌋ = ⌊v / 320⌋` for every real v (the floor of an integer's quotient). As an i64, the floor saturates
+/// beyond ±2⁶³ (|v| ≥ 2⁶⁹, where two different floats are at least 2¹⁶ apart, so only equal values are inside the
+/// cut-off, and equal values share a cell; ±∞ saturate too) and NaN is 0. The one inexact case, a negative v so small
+/// that `v / 64` rounds to −0.0 (|v| ≤ 2⁻¹⁰⁶⁹: the 32 smallest negative subnormals, so `cell(−1.6e-322)` is 0 and
+/// `cell(−3.16e-322)` is −1), gets cell 0 for −1: every node within 300 of it is in cell −1 or 0, neighbours of 0
+/// both. A cell is at most `i64::MAX / 5` in size, so a neighbour's (±1) never overflows.
 pub fn cell(v: f64) -> i64 {
     // ⌊q⌋ as an i64 without a call to libm's floor (x86-64 has no floor instruction before SSE4.1): `q as i64`
     // truncates toward zero and saturates (NaN 0), and is exact where it does not saturate (|q| ≥ 2⁵² is an integer
