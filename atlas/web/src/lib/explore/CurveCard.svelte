@@ -244,9 +244,11 @@
 
 <style>
   .card { box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; padding: 8px 12px 4px; }
-  header { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-  .head-text { flex: 1 1 auto; min-width: 0; }
-  h3 { display: inline; margin: 0 4px 0 0; font-size: var(--pkv-text-md, 0.95rem); white-space: nowrap; }
+  /* where the card is narrow the chip goes under the title, never over it; a title too long for the card breaks
+     between its words */
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+  .head-text { flex: 1 1 9em; min-width: 0; }
+  h3 { display: inline; margin: 0 4px 0 0; font-size: var(--pkv-text-md, 0.95rem); overflow-wrap: normal; word-break: normal; }
   /* the axis words: on the title's line where they fit, else under it as a whole (an inline block goes to the next
      line), wrapping between words only, never inside one; never cut, so "(computed by the atlas)" is always read whole */
   .scale { display: inline-block; max-width: 100%; vertical-align: baseline; color: var(--atlas-ink-3); font-size: var(--pkv-text-xs); line-height: 1.25; overflow-wrap: normal; word-break: normal; }

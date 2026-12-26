@@ -1099,8 +1099,12 @@ test.describe('the cards at 1024 and 1280 px', () => {
         const plot = card.querySelector('.plot')!.getBoundingClientRect().height
         const svg = card.querySelector('.plot svg')?.getBoundingClientRect().height ?? 0
         if (plot < 120 || svg < 120) out.push(`${title}: the plot is ${plot} px (its drawing ${svg} px)`)
+        // the title and its axis words stay in the header's text, which the chip does not cover
+        const head = card.querySelector('.head-text')!.getBoundingClientRect()
+        const chip = card.querySelector('.chip')?.getBoundingClientRect()
+        if (chip && chip.left < head.right - 1 && chip.top < head.bottom - 1 && chip.bottom > head.top + 1) out.push(`${title}: the chip covers the title`)
         for (const el of card.querySelectorAll('h3, .scale, .chip, .legend li, .note')) {
-          const box = el.getBoundingClientRect()
+          const box = (el.closest('.head-text') ?? el).getBoundingClientRect()
           const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
           for (let n = walk.nextNode(); n; n = walk.nextNode()) {
             for (const m of (n.textContent ?? '').matchAll(/\S+/g)) {
