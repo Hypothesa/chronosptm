@@ -4,6 +4,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
+import { PANEL } from '../../src/lib/explore/panels'
 import { test, expect, settled, clean } from './fixtures'
 
 const MODEL = '/model/run-open-1'
@@ -71,6 +72,9 @@ test.describe('the Explorer', () => {
     await page.getByTestId('net-toggle').click()
     await expect(page.getByTestId('net-cascade')).toBeVisible()
     await expect(page).toHaveURL(/[?&]net=open/)
+    // the rows outside the band's column have fixed heights (the transport its token), so its limits, and the default
+    // 320 px within them, are the same in every browser
+    expect((await box(page, 'transport')).height).toBe(PANEL.transport)
     expect(Math.round((await box(page, 'net-band')).height)).toBe(320)
     await page.getByTestId('knobs-toggle').click()
     await expect(page).toHaveURL(/[?&]knobs=closed/)
@@ -1079,16 +1083,27 @@ test.describe('the transport without measured times', () => {
   })
 })
 
-test('at 1024 px the transport keeps the scrubber wide and every control inside it', async ({ page, go }) => {
+test('at 1024 px the transport keeps the scrubber wide and every control inside it, at its fixed height', async ({ page, go }) => {
   await page.setViewportSize({ width: 1024, height: 768 })
   await go(MODEL)
   await answered(page)
   expect((await box(page, 'scrubber')).width).toBeGreaterThanOrEqual(220)
   const bar = await box(page, 'transport')
-  expect(bar.height).toBeLessThanOrEqual(100)
+  expect(bar.height).toBe(PANEL.transportNarrow)
   const status = await box(page, 'engine-status')
   expect(status.height).toBeLessThanOrEqual(36)
   expect(status.x + status.width).toBeLessThanOrEqual(bar.x + bar.width)
+  // the sidebar open (the narrowest transport) and the longest words (change points of all three curves): one line,
+  // whole, inside the transport, which keeps its height
+  await page.getByRole('button', { name: 'Show the navigation' }).click()
+  await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&x=${KNOCKOUT}`)
+  await expect(page.getByTestId('tick-words')).toContainText('▽ measured')
+  expect((await box(page, 'transport')).height).toBe(PANEL.transportNarrow)
+  const fits = await page.getByTestId('tick-words').evaluate((w) => {
+    const r = w.getBoundingClientRect(), t = w.closest('[data-testid=transport]')!.getBoundingClientRect()
+    return { over: w.scrollWidth - w.clientWidth, inside: r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.bottom <= t.bottom + 0.5 }
+  })
+  expect(fits).toEqual({ over: 0, inside: true })
 })
 
 // The cards at the desktop's narrowest widths, with the site's sidebar open and folded: no card loses its plot, and no

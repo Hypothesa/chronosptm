@@ -25,6 +25,14 @@ export const PANEL = {
   bar: 36,
   /** a splitter's arrow-key step */
   step: 16,
+  /** the transport at the foot, a fixed height so the band's limits are the same in every browser (its words' line
+   *  heights and its controls' widths are not): a row of controls over a line of words */
+  transport: 68,
+  /** narrower than this, the transport puts its speed, time axis, state and sources on a row of their own: chosen by
+   *  its width, never by how wide its words come out */
+  transportWide: 1100,
+  /** the transport then */
+  transportNarrow: 104,
 } as const
 
 export const DEFAULT_SIZES: PanelSizes = { bandHeight: PANEL.bandDefault, knobsWidth: PANEL.knobsDefault }
