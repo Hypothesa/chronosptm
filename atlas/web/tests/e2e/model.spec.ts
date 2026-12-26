@@ -37,6 +37,16 @@ const shape = (d: string | null) => {
   const ys = pts.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys)
   return pts.map(([px, py]) => [px, (py - lo) / (hi - lo || 1)])
 }
+/** The width (px) the site's sidebar took until it went (G1). The transport spans the Explorer's full width, and the
+ *  page keeps a 1024 px layout in a narrower window, so no layout of the site makes the transport narrower than 1024 px
+ *  now; to keep checking it as narrow as it was beside the sidebar (794 px at 1024, 870 px at 1100), a test takes this
+ *  width off the main column with a style of its own. */
+const OLD_SIDEBAR = 230
+const narrowByOldSidebar = async (page: Page) => {
+  const before = (await box(page, 'transport')).width
+  await page.addStyleTag({ content: `main#main { margin-left: ${OLD_SIDEBAR}px; }` })
+  await expect.poll(async () => (await box(page, 'transport')).width).toBe(before - OLD_SIDEBAR)
+}
 /** The engine has answered: a simulation, or the stored curves when the model does not run here. */
 const answered = (page: Page) => expect(page.getByTestId('engine-status')).toHaveText(/simulated by the atlas|stored trajectories/)
 
@@ -1093,9 +1103,10 @@ test('at 1024 px the transport keeps the scrubber wide and every control inside 
   const status = await box(page, 'engine-status')
   expect(status.height).toBeLessThanOrEqual(36)
   expect(status.x + status.width).toBeLessThanOrEqual(bar.x + bar.width)
-  // the sidebar open (the narrowest transport) and the longest words (change points of all three curves): one line,
-  // whole, inside the transport, which keeps its height
-  await page.getByRole('button', { name: 'Show the navigation' }).click()
+  // the transport as narrow as it was beside the old sidebar (794 px) and the longest words (change points of all three
+  // curves): one line, whole, inside the transport, which keeps its height
+  await narrowByOldSidebar(page)
+  expect((await box(page, 'transport')).width).toBe(1024 - OLD_SIDEBAR)
   await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&x=${KNOCKOUT}`)
   await expect(page.getByTestId('tick-words')).toContainText('▽ measured')
   expect((await box(page, 'transport')).height).toBe(PANEL.transportNarrow)
@@ -1145,22 +1156,22 @@ test.describe('the transport with the time unit not stated', () => {
   }
 
   for (const [vw, vh] of [[1024, 768], [1100, 768]]) {
-    test(`at ${vw} × ${vh}, the sidebar folded and open, the time reads on one line inside its row`, async ({ page, go }) => {
+    test(`at ${vw} × ${vh}, at full width and as narrow as beside the old sidebar, the time reads on one line inside its row`, async ({ page, go }) => {
       await patchJson(page, 'runs/run-open-1/engine/knobs.json', (k) => (k.time_unit = null))
       await page.setViewportSize({ width: vw, height: vh })
       await go(`${MODEL}?cp=1&x=${KNOCKOUT}`)
       await answered(page)
       await expect(page.getByTestId('time')).toContainText('(time unit not stated)')
-      // the transport's own width picks its form (at 1100 px folded, exactly PANEL.transportWide: one row); its height is the token
+      // the transport's own width picks its form (at 1100 px, exactly PANEL.transportWide: one row); its height is the token
       const form = async () => {
         const b = await box(page, 'transport')
         return { height: b.height, token: b.width < PANEL.transportWide ? PANEL.transportNarrow : PANEL.transport }
       }
-      await sound(page, 'sidebar folded')
+      await sound(page, 'full width')
       let f = await form()
       expect(f.height).toBe(f.token)
-      await page.getByRole('button', { name: 'Show the navigation' }).click()
-      await sound(page, 'sidebar open')
+      await narrowByOldSidebar(page)
+      await sound(page, `narrowed by ${OLD_SIDEBAR} px`)
       f = await form()
       expect(f.height).toBe(f.token)
       expect(f.token).toBe(PANEL.transportNarrow)
@@ -1369,6 +1380,8 @@ test.describe('change points', () => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await go(`${MODEL}?net=open&cp=1`)
     await answered(page)
+    // the band as narrow as it was beside the old sidebar
+    await narrowByOldSidebar(page)
     // no change ("no change" is the bar's widest count), then a change
     for (const query of ['net=open&cp=1', `net=open&cp=1&x=${KNOCKOUT}`]) {
       await page.evaluate((h) => (location.hash = h), `#${MODEL}?${query}`)
