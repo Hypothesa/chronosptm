@@ -202,9 +202,18 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
     Preset D5 (one row with Apply: every kinase inhibited to 50 %, every gene's transcription halved);
   - a row's `⋯` opens its options: the time window t_on … t_off for an inhibition, and Dose response (that row at 0,
     25, 50, 75 and 100 %, drawn as a fan; the runs go one after another, because a newer simulation aborts an
-    older one). At 0 % the model is the model as fitted, with the same baseline: the 0 % line is the as-fitted curve,
-    taken from the as-fitted result, not simulated again, and every dose line's fold change is over that baseline,
-    so a note about it ("no fold change") is said once for as fitted and all the dose lines;
+    older one). At 0 % the model is the model as fitted, with the same baseline, so the 0 % curve is not drawn and
+    not simulated: the fan is 25, 50, 75 and 100 %, and the legend says "dose 0 % is the model as fitted". Every dose
+    line's fold change is over that baseline, so a note about it ("no fold change") is said once for as fitted and all
+    the dose lines. Every dose label and curve must be readable and clean:
+    - labels sit at the line ends and never overlap each other, the playhead or the axis; when they would, they are
+      spread apart with at least one line of text between centres, joined to their line ends by thin leaders;
+    - lines that end within a pixel of each other share one label ("25–100 %", or "25, 50 %");
+    - the dose lines are graded from light (25 %) to full (100 %) in the change colour and dotted, so their order reads
+      without colour; the words in the labels name them;
+    - the y-axis covers measured, as fitted and your change, and each dose line unless that line would make the span
+      more than 3× wider; such a line runs to the chart's edge and its label says where it goes, in words
+      ("100 % ↓ to −20.3 by 240 min");
   - no "Add an experiment" menu.
 - **How an experiment becomes a model change:** each maps to values of the lifted parameters (built in F2).
 - **Parameters:** every row of the run's `tables/parameters.parquet`, grouped by layer. Each slider shows the bounds,
