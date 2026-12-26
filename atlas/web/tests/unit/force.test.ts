@@ -325,4 +325,23 @@ describe('the patched viewer lays out through opts.layoutKernel', () => {
     warn.mockRestore()
   })
 
+  it('takes a kernel’s answer with a position too few for a failure, and lays out by itself', async () => {
+    const api = (globalThis as any).LiveGraph
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    let calls = 0
+    const short = async (input: LayoutInput) => {
+      calls++
+      return { x: Float64Array.from(input.x), y: Float64Array.from(input.y), z: Float64Array.from(input.z).subarray(1) }
+    }
+    const view = api.mount(stub(), graph0, { layoutKernel: short })
+    await flush()
+    expect(calls).toBe(1)
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('layout kernel failed'), expect.objectContaining({ message: expect.stringMatching(/one for each node/) }))
+    view.update({ add: { nodes: nodes(12, 1) } })
+    await flush()
+    expect(calls).toBe(1)
+    view.destroy()
+    warn.mockRestore()
+  })
 })

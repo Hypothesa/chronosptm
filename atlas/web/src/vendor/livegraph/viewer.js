@@ -245,8 +245,8 @@ function mount(el, graph, opts = {}) {
       links: Uint32Array.from(L.flatMap((l) => [ni.get(l.a), ni.get(l.b)])), spread, alpha: warm ? 0.6 : 1, iters,
     };
     settle(warm);
-    const use = kernel;
-    Promise.resolve().then(() => use(input)).then((p) => {
+    const use = kernel, whole = (p) => { if (!["x", "y", "z"].every((k) => p && p[k] && p[k].length === nodes.length)) throw new Error("the layout kernel's positions are not one for each node"); return p; };
+    Promise.resolve().then(() => use(input)).then(whole).then((p) => {
       if (job !== layoutJob || dead) return;
       nodes.forEach((a, i) => { a.x = p.x[i]; a.y = p.y[i]; a.z = p.z[i]; if (!warm) a.rx = undefined; });
       settle(warm);
