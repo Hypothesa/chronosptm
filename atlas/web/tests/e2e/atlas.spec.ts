@@ -23,7 +23,9 @@ const OLD = {
   run: '/run/run-open-2',
   protein: '/protein/P10002',
   site: '/site/P10001-T-9-phospho',
-  tf: '/tf/Z9ZZT1',
+  tf: '/tf/T10001',
+  // a TF of the network that no model has
+  networkTf: '/tf/Z9ZZT1',
   kinase: '/kinase/K10001',
   // a kinase of the network that no model has
   networkKinase: '/kinase/Z9ZZK6',
@@ -90,6 +92,16 @@ test.describe('old links', () => {
     expect(hash(page)).toBe('#/model/run-open-1?entity=P10001-T-9-phospho')
   })
 
+  test('an archived #/tf link opens the Explorer at the model’s TF', async ({ page, go }) => {
+    await go(OLD.tf)
+    await expect.poll(() => hash(page)).toBe('#/model/run-open-1?entity=T10001')
+    // the model's TF gene, chosen (the first entity, shown when none is asked for, is GENEP1, which is not a TF)
+    await expect(page.getByTestId('entity-strip')).toContainText('gene (and a TF)')
+    await expect(page.getByTestId('notice')).toHaveCount(0)
+    await expect(page.getByTestId('moved')).toHaveCount(0)
+    await clean(page)
+  })
+
   test('an archived #/kinase link opens the Explorer at that kinase', async ({ page, go }) => {
     await go(OLD.kinase)
     await expect.poll(() => hash(page)).toBe('#/model/run-open-1?entity=K10001')
@@ -105,7 +117,7 @@ test.describe('old links', () => {
       [OLD.about, "That page moved into Home's Data sources."],
       ...[OLD.files, OLD.sql, OLD.network, OLD.source, OLD.similar, OLD.unknown].map((r): [string, string] => [r, MOVED]),
       // a TF and a kinase no model fits
-      [OLD.tf, MOVED],
+      [OLD.networkTf, MOVED],
       [OLD.networkKinase, MOVED],
     ]
     for (const [route, words] of cases) {

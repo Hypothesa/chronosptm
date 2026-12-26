@@ -117,11 +117,12 @@ describe('the model an entity opens (bestModelFor)', () => {
 describe.skipIf(!haveSnapshot)('the demo snapshot: the model an entity opens', () => {
   const open = (tamper = {}) => Snapshot.load({ base: './data/', fetcher: folderFetcher(SNAPSHOT, tamper), cache: null }).then((s) => new Atlas(s))
 
-  it('reads the studies, the runs, their models’ kinases and runs/distances.json through the snapshot', async () => {
+  it('reads the studies, the runs, their models’ genes and kinases and runs/distances.json through the snapshot', async () => {
     const idx = await modelIndex(await open())
     expect(idx.runs.map((r) => r.run_id)).toEqual(['run-open-1', 'run-open-2'])
-    // runs.json's entities, and the kinase of each model (engine/knobs.json)
-    for (const r of idx.runs) expect(r.entities).toEqual(['P10001', 'P10001-S-5-phospho', 'P10001-T-9-phospho', 'P10002', 'P10002-Y-3-phospho', 'K10001'])
+    // runs.json's entities, and the genes and kinases of each model (engine/knobs.json), the ids the Explorer's own
+    // entities have: the TF gene T10001 is not measured, so runs.json does not list it
+    for (const r of idx.runs) expect(r.entities).toEqual(['P10001', 'P10001-S-5-phospho', 'P10001-T-9-phospho', 'P10002', 'P10002-Y-3-phospho', 'T10001', 'K10001'])
     expect(idx.studies[0]).toBe('Synthetic2026_atlas_open')
     // the two runs are as far from the measured values as each other: the first in run order
     expect(idx.rss.get('run-open-1')).toBe(idx.rss.get('run-open-2'))
@@ -129,15 +130,19 @@ describe.skipIf(!haveSnapshot)('the demo snapshot: the model an entity opens', (
     expect(bestModelFor('P10002', idx)).toBe('run-open-1')
     expect(bestModelFor('P10001-T-9-phospho', idx)).toBe('run-open-1')
     expect(bestModelFor('K10001', idx)).toBe('run-open-1')
+    // the old links of the model's TF and kinase (search.json links #/tf/T10001) land in the Explorer, at them
+    expect(landing(parseHash('#/tf/T10001').moved!, bestModelFor('T10001', idx))).toEqual({ hash: '#/model/run-open-1?entity=T10001', notice: null })
+    expect(landing(parseHash('#/kinase/K10001').moved!, bestModelFor('K10001', idx))).toEqual({ hash: '#/model/run-open-1?entity=K10001', notice: null })
     // a TF and a kinase of the network no run fits
     expect(bestModelFor('Z9ZZT1', idx)).toBeNull()
     expect(bestModelFor('Z9ZZK6', idx)).toBeNull()
   })
 
-  it('a refused knobs.json adds no kinase to its run', async () => {
+  it('a refused knobs.json adds no gene or kinase to its run', async () => {
     const idx = await modelIndex(await open({ 'runs/run-open-1/engine/knobs.json': (b: Uint8Array) => b.map((x, i) => (i === 10 ? x ^ 1 : x)) }))
-    expect(idx.runs[0].entities).not.toContain('K10001')
+    expect(idx.runs[0].entities).toEqual(['P10001', 'P10001-S-5-phospho', 'P10001-T-9-phospho', 'P10002', 'P10002-Y-3-phospho'])
     expect(bestModelFor('K10001', idx)).toBe('run-open-2')
+    expect(bestModelFor('T10001', idx)).toBe('run-open-2')
     expect(bestModelFor('P10002', idx)).toBe('run-open-1')
   })
 
