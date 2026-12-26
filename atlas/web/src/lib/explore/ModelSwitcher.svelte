@@ -1,0 +1,115 @@
+<script lang="ts">
+  // The Explorer's model switcher: "Model <i> of <n> ▾" opens the list of the study's models (runs.json's runs of the
+  // study, in its order), each with its distance to the measured data as atlas-build computed it (runs/distances.json,
+  // read through the snapshot, so checked against its sha256; null is "no distance", never 0). Each model is a link
+  // to its Explorer; choosing one goes there through the page (`onchoose`), which keeps the entity and the view and
+  // leaves the change behind. A disclosure: Escape, a click outside or the focus leaving it closes the list.
+  import type { Atlas } from '../data/atlas'
+  import type { RunDistances, RunEntry } from '../data/types'
+  import { fmtDistance } from './distance'
+
+  let { atlas, run, siblings, at, linkOf, onchoose }: {
+    atlas: Atlas
+    run: RunEntry
+    /** the runs of the run's study, in runs.json's order (the run among them) */
+    siblings: RunEntry[]
+    /** the entity a model opens at, in words; null: its first */
+    at: string | null
+    /** a model's link with the view kept (the page's) */
+    linkOf: (runId: string) => string
+    onchoose: (runId: string) => void
+  } = $props()
+
+  let open = $state(false)
+  let root: HTMLElement | undefined = $state()
+  let button: HTMLButtonElement | undefined = $state()
+  const id = $props.id()
+  const nth = $derived(siblings.findIndex((r) => r.run_id === run.run_id) + 1)
+
+  /** runs/distances.json: undefined while it is read, null where the snapshot has none, an Error where it was refused */
+  let file = $state.raw<RunDistances | null | Error | undefined>(undefined)
+  $effect(() => {
+    if (!open || file !== undefined) return
+    atlas.distances().then((d) => (file = d), (e) => (file = e instanceof Error ? e : new Error(String(e))))
+  })
+  function distanceWords(runId: string): string {
+    if (file === undefined) return 'the distance is being read…'
+    if (file === null) return 'no distance (the snapshot has no runs/distances.json)'
+    if (file instanceof Error) return 'no distance (runs/distances.json could not be read)'
+    const d = file.runs.find((r) => r.run_id === runId)
+    if (!d) return 'no distance (runs/distances.json does not list it)'
+    const rss = d.total?.rss
+    if (typeof rss !== 'number' || !Number.isFinite(rss)) return 'no distance (nothing was compared)'
+    return `distance to measured ${fmtDistance(rss)} (${d.total.n} point${d.total.n === 1 ? '' : 's'})`
+  }
+  /** what tells the models apart, from runs.json */
+  function about(r: RunEntry): string {
+    const version = (r.producer?.phoskintime_version ?? r.card?.producer?.phoskintime_version ?? null) as string | null
+    const fs = r.card?.fit_status as { status?: unknown; converged?: unknown; unconverged?: unknown } | undefined
+    const fit = typeof fs?.status === 'string' ? fs.status : fs?.converged === true ? 'converged' : fs?.converged === false || fs?.unconverged === true ? 'not converged' : 'convergence not stated'
+    return [r.mechanism?.file ?? 'mechanism not stated', `PhosKinTime ${version ?? '(version not stated)'}`, fit].join(' · ')
+  }
+
+  function close(focus: boolean) {
+    open = false
+    if (focus) button?.focus()
+  }
+  function choose(e: MouseEvent, runId: string) {
+    // a click that opens a new tab or window is the browser's
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+    e.preventDefault()
+    close(false)
+    if (runId !== run.run_id) onchoose(runId)
+  }
+  const outside = (e: PointerEvent) => open && root && !root.contains(e.target as Node) && close(false)
+  function keys(e: KeyboardEvent) {
+    if (!open || e.key !== 'Escape') return
+    e.preventDefault()
+    close(true)
+  }
+  const leave = (e: FocusEvent) => open && root && e.relatedTarget instanceof Node && !root.contains(e.relatedTarget) && close(false)
+</script>
+
+<svelte:window onpointerdown={outside} onkeydown={keys} />
+
+<div class="switcher" bind:this={root} onfocusout={leave}>
+  <button type="button" class="tonal" bind:this={button} aria-expanded={open} aria-controls="{id}-menu" title="The models of this study, with their distance to the measured data" data-testid="model-switcher" onclick={() => (open = !open)}>Model {nth} of {siblings.length} <span aria-hidden="true">▾</span></button>
+  {#if open}
+    <div class="menu" id="{id}-menu" data-testid="model-menu">
+      <p class="mh" id="{id}-head">Models of {run.study_key}{at ? ` · opens at ${at}` : ''}</p>
+      <p class="how">distance to measured: Σ (measured − model)² over the model’s points where neither is missing (their number in brackets), computed by the atlas (distance to measured), runs/distances.json</p>
+      <ul aria-labelledby="{id}-head">
+        {#each siblings as r (r.run_id)}
+          {@const cur = r.run_id === run.run_id}
+          <li>
+            <a class="mi" class:cur href={linkOf(r.run_id)} aria-current={cur ? 'page' : undefined} data-testid="model-item" onclick={(e) => choose(e, r.run_id)}>
+              <span class="dot" aria-hidden="true">{cur ? '●' : ''}</span>
+              <span class="name"><b>{r.run_id}</b>{#if cur}<span class="this">· this one</span>{/if}</span>
+              {#if !r.engine}<span class="badge">stored curves only</span>{/if}
+              <small class="dist" data-testid="model-distance">{distanceWords(r.run_id)}</small>
+              <small>{about(r)}</small>
+            </a>
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+</div>
+
+<style>
+  .switcher { position: relative; display: inline-block; }
+  .tonal { padding: 4px 12px; white-space: nowrap; }
+  .menu { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; width: 470px; box-sizing: border-box; padding: 8px; background: var(--atlas-surface); color: var(--atlas-ink); border: 1px solid var(--atlas-border-strong); border-radius: 12px; box-shadow: 0 10px 30px color-mix(in srgb, var(--atlas-ink) 20%, transparent); }
+  .mh { margin: 0; padding: 4px 8px 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--atlas-ink-3); overflow-wrap: anywhere; }
+  .how { margin: 0; padding: 0 8px 6px; font-size: var(--pkv-text-xs); line-height: 1.35; color: var(--atlas-ink-3); }
+  ul { margin: 0; padding: 0; list-style: none; }
+  .mi { display: grid; grid-template-columns: 16px 1fr auto; gap: 2px 8px; align-items: center; padding: 7px 8px; border-radius: 8px; font-size: 12.5px; color: var(--atlas-ink); text-decoration: none; }
+  .mi:hover, .mi:focus-visible { background: var(--atlas-surface-2); }
+  .mi.cur { background: var(--atlas-accent-soft); }
+  .dot { color: var(--atlas-accent); }
+  .name { min-width: 0; overflow-wrap: anywhere; }
+  .this { margin-left: 0.3em; color: var(--atlas-ink-2); font-weight: 400; }
+  .badge { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 1px 8px; white-space: nowrap; background: var(--atlas-change-soft); color: var(--atlas-ink); }
+  small { grid-column: 2 / 4; color: var(--atlas-ink-2); font-size: 11.5px; overflow-wrap: anywhere; }
+  .dist { color: var(--atlas-ink); }
+</style>

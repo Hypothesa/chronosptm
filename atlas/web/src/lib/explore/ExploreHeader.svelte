@@ -1,12 +1,15 @@
 <script lang="ts">
-  // The Explorer's header: where the model is (Home › study › model), its name, the model switcher (F9), its
-  // provenance in one line, and its actions: the model card (F9), the two external viewers (run/viewers.ts), Share
-  // (copies the link of this view) and Export (the cards' curves as CSV).
+  // The Explorer's header: where the model is (Home › its study › model, the page itself), its name, the model
+  // switcher (ModelSwitcher.svelte), its provenance in one line, and its actions: the Model card (ModelCard.svelte), the
+  // two external viewers (run/viewers.ts), Share (copies the link of this view) and Export (the cards' curves as CSV).
+  import type { Atlas } from '../data/atlas'
   import type { RunEntry } from '../data/types'
   import { href } from '../route.svelte'
   import { viewerButtons } from '../run/viewers'
+  import ModelSwitcher from './ModelSwitcher.svelte'
 
-  let { run, siblings, absolute, onshare, onexport, canExport }: {
+  let { atlas, run, siblings, absolute, onshare, onexport, canExport, at, linkOf, onchoose, oncard, cardOpen }: {
+    atlas: Atlas
     run: RunEntry
     /** the runs of the run's study */
     siblings: RunEntry[]
@@ -15,11 +18,18 @@
     onshare: () => void
     onexport: () => void
     canExport: boolean
+    /** the entity another model opens at, in words */
+    at: string | null
+    /** another model's link, the view kept */
+    linkOf: (runId: string) => string
+    onchoose: (runId: string) => void
+    oncard: () => void
+    /** the Model card is open */
+    cardOpen: boolean
   } = $props()
 
   const buttons = $derived(viewerButtons(run, absolute))
   const why = 'Opens on the published site; sbml4humans and petab.de fetch the file from there'
-  const nth = $derived(siblings.findIndex((r) => r.run_id === run.run_id) + 1)
   const card = $derived(run.card ?? {})
   const version = $derived((run.producer?.phoskintime_version ?? card.producer?.phoskintime_version ?? null) as string | null)
   const converged = $derived(card.fit_status?.converged)
@@ -32,13 +42,12 @@
 </script>
 
 <header class="head">
-  <nav aria-label="Breadcrumb" class="crumbs"><a href={href('home')}>Home</a> › <a href={href('study', run.study_key)}>{run.study_key}</a> › <a href={href('run', run.run_id)}>model</a></nav>
+  <nav aria-label="Breadcrumb" class="crumbs"><a href={href('home')}>Home</a> › <a href={href('study', run.study_key)}>{run.study_key}</a> › <span aria-current="page">model</span></nav>
   <div class="title">
     <h1>{run.run_id}</h1>
-    <!-- F9: the model switcher -->
-    <button type="button" class="tonal" disabled title="Switching between the study's models is not available yet" data-testid="model-switcher">Model {nth} of {siblings.length} ▾</button>
+    <ModelSwitcher {atlas} {run} {siblings} {at} {linkOf} {onchoose} />
     <span class="actions">
-      <button type="button" class="tonal" disabled title="Not available yet" data-testid="model-card">Model card</button>
+      <button type="button" class="tonal" class:primary={cardOpen} aria-haspopup="dialog" data-testid="model-card" onclick={oncard}>Model card</button>
       {#each buttons as b (b.id)}
         {#if b.url}
           <a class="button tonal" href={b.url} target="_blank" rel="noopener noreferrer" data-testid="open-{b.id}">{b.id === 'sbml4humans' ? 'sbml4humans' : 'petab.de'}</a>

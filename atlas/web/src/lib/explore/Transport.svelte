@@ -1,8 +1,8 @@
 <script lang="ts">
   // The Explorer's transport: play or pause and loop, the time, the scrubber with a tick at each measured time (and,
   // with "Show where the dynamics change", a mark at each change point of the cards' curves, changes.ts: ▼ as fitted,
-  // ◆ your change, ▽ measured, each named in the words under the scrubber), the
-  // speed, linear or log time, the engine's state, and the data sources (F9). Its height is fixed (panels.ts PANEL):
+  // ◆ your change, ▽ measured, each named in the words under the scrubber), the speed, linear or log time, the
+  // engine's state, and the button of the page's Data sources (lib/ui/DataSources.svelte). Its height is fixed (PANEL):
   // one row of controls over a line of words; narrower than PANEL.transportWide, a second row for the speed, the time
   // axis, the state and the sources, the words then across its width. The time takes its words' width on one line
   // (an unstated unit is long), its number a box wide enough for any label from 0.1 to 9999, so the scrubber stays
@@ -14,7 +14,7 @@
   import { PANEL } from './panels'
   import { advance, frameClock, measuredStep, SPEEDS, timeMap } from './transport'
 
-  let { t = $bindable(), t0, t1, timeUnit, measured, logUnit, status, oncommit, changes = [] }: {
+  let { t = $bindable(), t0, t1, timeUnit, measured, logUnit, status, oncommit, changes = [], onsources }: {
     t: number
     t0: number
     t1: number
@@ -28,6 +28,8 @@
     oncommit: (t: number) => void
     /** the change points of the cards' curves to mark, one per time and curve; empty: none shown */
     changes?: readonly { t: number; curve: CurveName }[]
+    /** opens the page's Data sources drawer */
+    onsources: () => void
   } = $props()
   /** each curve's change-point mark: its own shape (never told apart by colour alone) and its name */
   const CP_MARK: Record<CurveName, { d: string; words: string }> = {
@@ -157,7 +159,7 @@
     </span>
     <div class="end">
       <span class="status" data-testid="engine-status">{status}</span>
-      <button type="button" class="ghost sources" disabled title="Not available yet">Data sources</button>
+      <button type="button" class="ghost sources" aria-haspopup="dialog" data-testid="data-sources-open" onclick={onsources}>Data sources</button>
     </div>
   </div>
 </div>

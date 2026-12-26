@@ -71,6 +71,9 @@ const live = new Map<ModelHandle, Run>()
 const sentence = (s: string) => (/[.!?]$/.test(s) ? s : `${s}.`)
 const unavailable = (reason: Unavailable['reason'], text: string): Unavailable => ({ reason, detail: sentence(text) })
 const abort = (why: string) => new DOMException(why, 'AbortError')
+/** The error of a run the engine closed (OPEN_RUNS others were opened since): not an abort, which a caller takes for its
+ *  own, so the Model page (explore/model.ts simulateHeld) opens the model again and simulates it there. */
+const closedRun = (runId: string) => new Error(`The model of run ${runId} was closed (${OPEN_RUNS} other runs were opened since): open it again.`)
 /** The beginnings of engine.py's reasons when the model was not lifted, or not compiled and simulated (Node.js or
  *  sbmlsim-core missing, or failing); every other reason is about the comparison with the stored trajectories. */
 const NOT_COMPILED = /^(the atlas could not lift|sbmlsim-core|Node\.js)/
@@ -210,7 +213,8 @@ function touch(h: ModelHandle, r: Run) {
     if (live.size <= OPEN_RUNS) break
     live.delete(old)
     o.closed = true
-    o.current?.abort(abort('the model was closed'))
+    // a simulation of it in flight rejects as closed, not as aborted
+    o.current?.abort(closedRun(old.runId))
     o.cache.clear()
     opened.get(o.atlas)?.delete(old.runId)
     void Promise.allSettled([...o.plans.values()].map((p) => p.then((plan) => plan.close()))).then(() => {
@@ -226,7 +230,8 @@ function touch(h: ModelHandle, r: Run) {
 /**
  * The scenario simulated from 0 to t_end on the run's grid: each species of knobs.json by its sbml_id, labelled
  * ENGINE_LABEL; or, when the solver does not finish, where it stopped and why. Rejects with an AbortError when
- * `signal` aborts or a newer simulation of the run replaces this one.
+ * `signal` aborts or a newer simulation of the run replaces this one, and with the closed run's error when the run was
+ * closed, before or while it simulates.
  */
 export function simulate(h: ModelHandle, s: Scenario, signal?: AbortSignal): Promise<SimResult | SimFailure> {
   return run(h, s, signal)
@@ -241,7 +246,7 @@ export function simulateWith(h: ModelHandle, s: Scenario, settings: Settings, si
 async function run(h: ModelHandle, s: Scenario, signal?: AbortSignal, settings?: Settings): Promise<SimResult | SimFailure> {
   const r = runs.get(h)
   if (!r) throw new Error('simulate: not a model of openModel')
-  if (r.closed) throw new Error(`The model of run ${h.runId} was closed (${OPEN_RUNS} other runs were opened since): open it again.`)
+  if (r.closed) throw closedRun(h.runId)
   signal?.throwIfAborted()
   touch(h, r)
   r.current?.abort(abort('a newer simulation of this run replaced it'))

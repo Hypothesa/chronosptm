@@ -229,4 +229,26 @@ describe.skipIf(!haveSnapshot)('the engine: a run’s fitted model simulated in 
     await expect(simulate(others[0], FIT)).rejects.toThrow(/was closed/)
     expect(isResult(await simulate(others[7], FIT))).toBe(true)
   })
+
+  // F5's deferred minor: a run closed while it simulates was rejected as an AbortError, which the Model page takes for
+  // its own abort and drops, so "Your change is being simulated…" stayed. It is the closed model's error now, which the
+  // page's simulateHeld answers by opening the model again.
+  it('a run closed while it simulates rejects as closed, not as an abort', async () => {
+    const mine = (await openModel(RUN, await load())) as ModelHandle
+    const pool = await enginePool()
+    // a simulation that runs until it is aborted
+    const run = vi.spyOn(pool, 'simulatePrepared').mockImplementation((_plan, _values, opts) => new Promise((_, reject) => opts?.signal?.addEventListener('abort', () => reject(opts.signal!.reason), { once: true })))
+    try {
+      const p = mine.knobs.parameters.find((x) => x.sbml_id === 'A_P10001')!
+      const pending = simulate(mine, { experiments: [], params: { [p.sbml_id!]: 0.17 } }).then(() => null, (e: unknown) => e)
+      await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1))
+      for (const a of await Promise.all(Array.from({ length: 8 }, () => load()))) await openModel(RUN, a)
+      const e = (await pending) as Error
+      expect(e).toBeInstanceOf(Error)
+      expect(e.name).not.toBe('AbortError')
+      expect(e.message).toMatch(/^The model of run run-open-1 was closed \(8 other runs were opened since\): open it again\.$/)
+    } finally {
+      run.mockRestore()
+    }
+  })
 })

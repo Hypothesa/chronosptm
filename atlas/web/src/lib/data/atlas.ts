@@ -5,7 +5,7 @@ import { readRows, type ReadStats } from './parquet'
 import type { Snapshot } from './snapshot'
 import type { AtlasProvenance } from '../../vendor/pkv/lib/export/settings'
 import type {
-  CurveRow, DerivedSource, Edge, Entity, ForgeRelease, LicenceRecord, Measurement, NetNode, NetworkSource, Row, RunEntry, SearchEntry,
+  CurveRow, DerivedSource, Edge, Entity, ForgeRelease, LicenceRecord, Measurement, NetNode, NetworkSource, Row, RunDistances, RunEntry, SearchEntry,
   SimilarityIndex, Study, Trajectory,
 } from './types'
 
@@ -23,6 +23,7 @@ export const P = {
   edges: 'network/edges.parquet',
   runs: 'runs/runs.json',
   trajectories: 'runs/trajectories.parquet',
+  distances: 'runs/distances.json',
   forge: 'forge/releases.json',
   search: 'search.json',
   simIndex: 'similarity/index.json',
@@ -87,6 +88,8 @@ export class Atlas {
   }
   trajectories = (entityId: string) => this.once(`t:${entityId}`, () => this.rows<Trajectory>(P.trajectories, { entity_id: entityId }))
   trajectoriesOfRun = (runId: string) => this.once(`tr:${runId}`, () => this.rows<Trajectory>(P.trajectories, { run_id: runId }))
+  /** runs/distances.json; null where the snapshot has none (precompute had no input: not an error, FORMAT.md) */
+  distances = () => this.once('dist', async () => (this.snap.has(P.distances) ? this.snap.json<RunDistances>(P.distances) : null))
 
   // ------------------------------------------------------------------ forge, search, similarity
   forge = () => this.once('forge', () => this.snap.json<{ releases: ForgeRelease[]; note: string | null }>(P.forge))

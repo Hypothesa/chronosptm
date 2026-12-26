@@ -265,6 +265,14 @@ export interface RunEntry {
   data_ref?: Record<string, unknown>
 }
 
+/** runs/distances.json (atlas-build precompute): each run's distance to its study's measured values, computed by the
+ *  atlas. `rss` is null when no point was compared (null is missing, never zero). */
+export interface RunDistances {
+  format: string
+  isa?: string
+  runs: { run_id: string; study_key: string; total: { rss: number | null; n: number; left_out?: { reason: string; count: number }[] } }[]
+}
+
 export interface NetworkSource {
   key: string
   ptmweave_version?: string

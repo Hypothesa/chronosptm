@@ -19,6 +19,8 @@
   import { distance, entityDistance, simulatedRows, type Distances } from '../lib/explore/distance'
   import { evidenceLookup } from '../lib/explore/evidence'
   import ExploreHeader from '../lib/explore/ExploreHeader.svelte'
+  import ModelCard from '../lib/explore/ModelCard.svelte'
+  import DataSources from '../lib/ui/DataSources.svelte'
   import { buildGraph } from '../lib/explore/graph'
   import { engineDown, isAbort, isHandle, isResult, loadModel, simulateHeld, type ModelData } from '../lib/explore/model'
   import { doseOf, doseRowWords, doseRunKey, doseRuns } from '../lib/explore/knobrows'
@@ -189,7 +191,14 @@
       }
       doseSims = { of, list: out }
     })().catch((e) => {
-      if (isAbort(e) || ac.signal.aborted) return
+      // this page's own abort (a newer change replaced it): nothing to say
+      if (ac.signal.aborted) return
+      // an abort the page did not ask for: the engine stopped it. Said, never left as "being simulated…" (a model the
+      // engine closed is opened again by simulateHeld, and is no abort)
+      if (isAbort(e)) {
+        simFailure = `The engine stopped the simulation of your change (${String((e as Error).message ?? '').trim() || 'no reason was given'}); a new change simulates again`
+        return
+      }
       unavailable = engineDown(e, 'run').detail
     })
     return () => ac.abort()
@@ -281,7 +290,15 @@
     return () => (gone = true)
   })
   const emptyCards = $derived(
-    view === 'changed' ? (changes === 0 ? 'No change yet: every node is as fitted.' : changed ? 'Your change moves no node beyond the engine’s tolerance.' : 'Your change is being simulated…') : 'The model has no node to show.',
+    view === 'changed'
+      ? changes === 0
+        ? 'No change yet: every node is as fitted.'
+        : changed
+          ? 'Your change moves no node beyond the engine’s tolerance.'
+          : simFailure
+            ? 'Your change could not be simulated: the note above says why.'
+            : 'Your change is being simulated…'
+      : 'The model has no node to show.',
   )
 
   // ---------------------------------------------------------------- the distance to the measured data
@@ -372,6 +389,23 @@
   const keepSizes = () => saveSizes({ bandHeight: band, knobsWidth: knobsW })
   const togglePanel = (which: 'net' | 'plots') => setState(shownPanels({ net: s.net, plots: s.plots }, which, s[which] === 'open' ? 'closed' : 'open'))
 
+  // ---------------------------------------------------------------- the study's other models, the Model card, Data sources
+  /** the entity another model opens at: the one asked for in the link (a site's id stays one), else the one shown */
+  const keepEntity = $derived(chosen.notice || entityText === null ? (chosen.entity?.key ?? null) : entityText)
+  /** another model's link: this view, at this entity, without your change (it is made on this model's knobs) */
+  function linkOf(runId: string): string {
+    const q = writeState({ ...s, entity: keepEntity, x: null, dd: false })
+    return `#/model/${encodeURIComponent(runId)}${q ? `?${q}` : ''}`
+  }
+  /** to another model, as a new page (Back returns here, with your change); a change left behind is said there */
+  function choose(runId: string) {
+    const n = decoded.scenario.experiments.length + Object.keys(decoded.scenario.params).length
+    router.go(linkOf(runId), xText && n ? `Your change to ${id} (${n} knob${n === 1 ? '' : 's'}) was left behind: a change is made on one model’s knobs. Back returns to it.` : null)
+  }
+  /** the page's one open drawer, if any: opening one closes the other */
+  let drawer = $state<'card' | 'sources' | null>(null)
+  const shut = (which: 'card' | 'sources') => drawer === which && (drawer = null)
+
   // ---------------------------------------------------------------- share and export
   const absolute = (path: string) => new URL(atlas.snap.url(path), document.baseURI).href
   function share() {
@@ -418,7 +452,11 @@
 {:else}
   <div class="explore" style:grid-template-columns="minmax(0, 1fr) auto {s.knobs === 'open' ? knobsW : PANEL.rail}px">
     <div class="hd">
-      <ExploreHeader run={data.run} siblings={data.siblings} {absolute} onshare={share} onexport={exportCsv} canExport={cards.length > 0} />
+      <ExploreHeader
+        {atlas} run={data.run} siblings={data.siblings} {absolute} onshare={share} onexport={exportCsv} canExport={cards.length > 0}
+        at={chosen.entity?.name ?? null} {linkOf} onchoose={choose} oncard={() => (drawer = 'card')} cardOpen={drawer === 'card'}
+      />
+      {#if router.notice}<p class="note" role="status" data-testid="switched">{router.notice} <button type="button" class="ghost dismiss" onclick={() => (router.notice = null)}>Dismiss</button></p>{/if}
       {#if unavailable}<p class="note warn" role="status" data-testid="unavailable">{unavailable}</p>{/if}
       {#if simFailure}<p class="note warn" role="status" data-testid="sim-failure">{sentence(simFailure)} {changed ? 'The dashed curve is your last change the solver finished.' : 'No curve of your change is drawn.'}</p>{/if}
       {#if notices.length}<p class="note" role="status" data-testid="notice">Left out of the link: {notices.join('; ')}.</p>{/if}
@@ -489,9 +527,11 @@
       {/if}
     </aside>
     <div class="tr">
-      <Transport bind:t {t0} {t1} {timeUnit} measured={measuredTimes} {logUnit} {status} oncommit={commitT} changes={scrubCps} />
+      <Transport bind:t {t0} {t1} {timeUnit} measured={measuredTimes} {logUnit} {status} oncommit={commitT} changes={scrubCps} onsources={() => (drawer = 'sources')} />
     </div>
   </div>
+  <ModelCard {atlas} run={data.run} parity={data.parity} {knobs} bind:open={() => drawer === 'card', (v) => (v ? (drawer = 'card') : shut('card'))} />
+  <DataSources {atlas} sub="model {id}" studies={[data.run.study_key]} runs={[id]} bind:open={() => drawer === 'sources', (v) => (v ? (drawer = 'sources') : shut('sources'))} />
 {/if}
 
 <style>
@@ -500,6 +540,7 @@
   .hd { grid-area: hd; }
   .note { margin: 0; padding: 6px 16px; font-size: var(--pkv-text-sm); background: var(--atlas-surface-2); border-bottom: 1px solid var(--atlas-border); color: var(--atlas-ink-2); }
   .note.warn { background: var(--atlas-change-soft); color: var(--atlas-ink); }
+  .dismiss { margin-left: 6px; padding: 0 8px; }
   .col { grid-area: col; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   .knobs { grid-area: knobs; display: flex; flex-direction: column; min-height: 0; background: var(--atlas-surface); border-left: 1px solid var(--atlas-border); }
   .knobs.rail { align-items: center; padding-top: 6px; gap: 10px; }

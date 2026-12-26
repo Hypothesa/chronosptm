@@ -78,7 +78,8 @@ export function landing(m: Moved, best: string | null = null): { hash: string; n
 
 class Router {
   route = $state<Route>(parseHash(typeof location === 'undefined' ? '' : location.hash))
-  /** the line Home shows after an old link landed there: until it is dismissed or the visitor goes on */
+  /** the line a page shows after the visitor was sent there (Home, after an old link landed on it; a model, after the
+   *  model switcher left a change behind): until it is dismissed or the visitor goes on */
   notice = $state<string | null>(null)
   constructor() {
     if (typeof window === 'undefined') return
@@ -92,6 +93,13 @@ class Router {
   land(to: { hash: string; notice: string | null }) {
     history.replaceState(history.state, '', to.hash)
     this.notice = to.notice
+    this.route = parseHash(location.hash)
+  }
+
+  /** Opens a page as a new entry in the history (Back returns to this one), with the line it shows (null: none). */
+  go(hash: string, notice: string | null = null) {
+    history.pushState(history.state, '', hash)
+    this.notice = notice
     this.route = parseHash(location.hash)
   }
 }
