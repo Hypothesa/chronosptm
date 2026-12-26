@@ -328,8 +328,12 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
     ln x ≥ 2(x − 1)/(x + 1); the term is marked "≥";
   - both sides at or below atol: 0.
 - **Total:** the sum of the terms; shown as "σ ≥ … k_B/min" when any term is a bound, "σ = … k_B/min" otherwise.
-- **Unit:** k_B per the model's time unit, because the model's amounts are dimensionless (`model.json` units). If a
-  model declares other amount units, the unit shown is derived from them; with none declared, "in the model's units".
+  A missing term is never counted as zero: every term is ≥ 0, so the sum of the terms present is a lower bound, shown
+  "σ ≥ … (n terms missing)"; when every term of a time is missing, σ at that time is missing (null), never 0. On the
+  side at or below atol, a negative flux counts as zero in the bound.
+- **Unit:** k_B times the reactions' rate unit (`fluxes.json`): `k_B/min` when every paired reaction's rate is in
+  1/min (the reference models: dimensionless amounts, time in min). When the rate units disagree or are not stated, the
+  unit is not given and the readout says "in the model's units".
 - **Label:** "σ, opposite reactions paired (computed by the atlas)". It is a model-based estimate, not the true heat
   output (that would need ATP hydrolysis free energies the models do not have; listed in `docs/atlas/GAPS.md`).
 - **Drawing:** the dots around each node follow that node's σ term; the heartbeat tempo follows total σ; a small σ(t)
