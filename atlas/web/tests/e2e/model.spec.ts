@@ -955,7 +955,7 @@ test.describe('the transport', () => {
     await go(MODEL)
     await answered(page)
     const status = page.getByTestId('engine-status')
-    const measured = new RegExp(`^${LABEL.replace(/[()]/g, '\\$&')} · (<1|[1-9]\\d*) ms$`)
+    const measured = new RegExp(`^${LABEL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · (<1|[1-9]\\d*) ms$`)
     await expect(status).toHaveText(measured)
     const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
     const card = page.getByTestId('card').first()
