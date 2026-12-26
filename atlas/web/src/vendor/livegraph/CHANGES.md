@@ -5,4 +5,4 @@
 `viewer.js` and `viewer.css` are the zip's `livegraph/viewer/` files. Every later patch to either is listed below, one
 line each, as `- viewer.js: what changed and why`, and the file is named in PATCHED of tests/unit/livegraph.test.ts.
 
-No patches yet.
+- viewer.js: the origin header line; `relayout` takes `opts.layoutKernel` (a function from the seeded layout to a promise of positions: chronosptm's atlas-core force_layout, `src/lib/zen/force.ts`), which runs the layout iterations in place of the viewer's own loop when given; the seeding stays in the viewer, the part after the loop is `settle()`, run at once on the seeded positions and again on the kernel's; a result that comes after the graph changed again is dropped; a kernel that fails is warned about once and the viewer's own loop runs from then on; without the option nothing changes (sha256 after: f601c50c51d3205dbf8786a06d3cfddc7a57e610f668a7fbcdad04a9dfb19bd2)

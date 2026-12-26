@@ -6,8 +6,9 @@
 //!
 //! `_mm256_min_ps(a, b)` is `a < b ? a : b` and `_mm256_max_ps(a, b)` is `a > b ? a : b` on every input (the
 //! second operand on NaN and on two zeros), which is the definition the kernels use; `_mm256_max_pd` likewise for
-//! the float64 lanes of the change-point and distance kernels ([`Lanes4d`], one `__m256d`), whose `ord` is
-//! `_mm256_cmp_pd` with `_CMP_ORD_Q` (true where neither operand is NaN).
+//! the float64 lanes of the change-point, distance and force-layout kernels ([`Lanes4d`], one `__m256d`), whose `ord`
+//! is `_mm256_cmp_pd` with `_CMP_ORD_Q` (true where neither operand is NaN). `_mm256_sqrt_pd` and `_mm256_div_pd` (the
+//! force layout's repulsion) are IEEE, correctly rounded as `f64::sqrt` and `/`.
 //!
 //! Adapted from alignwave (https://github.com/bibymaths/alignwave), commit 6efffdedec4e36e7e1b41f4ee7a652b83284ed32,
 //! crates/alignwave-core/src/dp/kernel/avx2.rs: the pattern of a zero-sized ISA token made only by detection,

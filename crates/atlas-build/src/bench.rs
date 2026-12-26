@@ -1,5 +1,6 @@
-//! `atlas-build bench`: time the distance kernel (and optionally Fréchet) per instruction set on a snapshot, and
-//! (`bench changepoints`) the change-point detector on invented series.
+//! `atlas-build bench`: time the distance kernel (and optionally Fréchet) per instruction set on a snapshot,
+//! (`bench changepoints`) the change-point detector on invented series, and (`bench force`) the force layout of Zen
+//! mode on an invented graph.
 //!
 //! One thread. `queries` rows, evenly spaced over all rows, are each compared with every row of their pool; the
 //! whole set is repeated until it took at least half a second. Every instruction set must give the bits of the
@@ -8,7 +9,7 @@
 use crate::input;
 use crate::{BuildError, Result};
 use atlas_core::changepoint::{self, Penalty};
-use atlas_core::{Isa, Params};
+use atlas_core::{force, ForceLink, ForceParams, ForceState, Isa, Params, Role};
 use serde::Serialize;
 use std::path::Path;
 use std::time::Instant;
@@ -375,6 +376,224 @@ pub fn bench_changepoints(o: &ChangepointOptions) -> Result<Vec<ChangepointLine>
                 });
             }
         }
+    }
+    Ok(lines)
+}
+
+// ---------------------------------------------------------------- force layout
+
+/// Options of `atlas-build bench force`.
+#[derive(Debug, Clone)]
+pub struct ForceOptions {
+    /// Nodes of the invented graph.
+    pub nodes: usize,
+    /// Iterations; livegraph's for a full layout of that many nodes when `None` (220 up to 1500 nodes).
+    pub iterations: Option<u32>,
+    /// One instruction set, or every available one.
+    pub isa: Option<Isa>,
+}
+
+impl Default for ForceOptions {
+    fn default() -> Self {
+        ForceOptions {
+            nodes: 1500,
+            iterations: None,
+            isa: None,
+        }
+    }
+}
+
+/// One line of `atlas-build bench force`.
+#[derive(Debug, Clone, Serialize)]
+pub struct ForceLine {
+    /// `force_layout`.
+    pub kernel: &'static str,
+    pub isa: &'static str,
+    pub nodes: usize,
+    pub links: usize,
+    pub groups: usize,
+    pub iterations: u32,
+    pub repeats: usize,
+    pub seconds: f64,
+    pub ms_per_layout: f64,
+    /// Scalar time over this time, when scalar was measured too.
+    pub speedup: Option<f64>,
+    /// Same positions and velocities, bit for bit, as the first instruction set measured.
+    pub same_bits: bool,
+    pub threads: usize,
+    pub machine: String,
+    pub cpu: Option<String>,
+}
+
+/// An INVENTED graph shaped as Zen mode's, seeded as the livegraph viewer seeds one.
+pub struct ForceGraph {
+    /// x, y, z, vx, vy, vz.
+    pub state: [Vec<f64>; 6],
+    pub r: Vec<f64>,
+    pub role: Vec<Role>,
+    pub group: Vec<u32>,
+    pub anchors: Vec<[f64; 3]>,
+    pub links: Vec<ForceLink>,
+}
+
+/// `n` nodes in Zen mode's five groups, in the parts 1 : 8 : 1 : 2.5 : 2.5 of 15 (for 1500 nodes: 100 kinases as
+/// hubs, 800 sites as movers, 100 TFs, 250 mRNAs and 250 proteins); each site linked to 1 or 2 kinases, each mRNA to 1
+/// or 2 TFs and to a protein; every node near its group's anchor (± 90), velocities 0. Invented, seeded ([`lcg`]).
+pub fn force_graph(n: usize) -> ForceGraph {
+    let mut seed = 0x2e9 ^ n as u64;
+    let parts = [1.0, 8.0, 1.0, 2.5];
+    let mut sizes: Vec<usize> = parts
+        .iter()
+        .map(|p| (n as f64 * p / 15.0).round() as usize)
+        .collect();
+    let rest = n.saturating_sub(sizes.iter().sum());
+    sizes.push(rest);
+    // round may overshoot for tiny n: trim from the largest group
+    while sizes.iter().sum::<usize>() > n {
+        let big = (0..5).max_by_key(|&g| sizes[g]).unwrap();
+        sizes[big] -= 1;
+    }
+    let start: Vec<usize> = (0..5).map(|g| sizes[..g].iter().sum()).collect();
+    let group: Vec<u32> = (0..5u32)
+        .flat_map(|g| std::iter::repeat_n(g, sizes[g as usize]))
+        .collect();
+    let role: Vec<Role> = group
+        .iter()
+        .map(|&g| match g {
+            0 => Role::Hub,
+            1 => Role::Mover,
+            _ => Role::Node,
+        })
+        .collect();
+    let r = role
+        .iter()
+        .map(|ro| match ro {
+            Role::Hub => 7.0,
+            Role::Mover => 2.0,
+            Role::Node => 4.0,
+        })
+        .collect();
+    let anchors = force::anchors(5, n);
+    let pick = |g: usize, seed: &mut u64| start[g] + (lcg(seed) * sizes[g] as f64) as usize;
+    let mut links = Vec::new();
+    let mut link = |a: usize, b: usize| {
+        links.push(ForceLink {
+            a: a as u32,
+            b: b as u32,
+        })
+    };
+    if sizes[0] > 0 {
+        for s in 0..sizes[1] {
+            for _ in 0..1 + (lcg(&mut seed) < 0.5) as usize {
+                link(pick(0, &mut seed), start[1] + s);
+            }
+        }
+    }
+    for m in 0..sizes[3] {
+        if sizes[2] > 0 {
+            for _ in 0..1 + (lcg(&mut seed) < 0.5) as usize {
+                link(pick(2, &mut seed), start[3] + m);
+            }
+        }
+        if sizes[4] > 0 {
+            link(start[3] + m, start[4] + m % sizes[4]);
+        }
+    }
+    let mut state: [Vec<f64>; 6] = Default::default();
+    for &g in &group {
+        for k in 0..3 {
+            state[k].push(anchors[g as usize][k] + (lcg(&mut seed) - 0.5) * 180.0);
+        }
+    }
+    for v in &mut state[3..] {
+        v.resize(n, 0.0);
+    }
+    ForceGraph {
+        state,
+        r,
+        role,
+        group,
+        anchors,
+        links,
+    }
+}
+
+/// Times the force layout of [`force_graph`] on one thread per instruction set (scalar first when all are
+/// measured), each repeated until it took at least half a second.
+pub fn bench_force(o: &ForceOptions) -> Result<Vec<ForceLine>> {
+    if o.nodes == 0 {
+        return Err(BuildError::Options("--nodes must be at least 1".into()));
+    }
+    let isas = match o.isa {
+        Some(i) if !i.is_available() => {
+            return Err(BuildError::Kernel(atlas_core::Error::Unavailable(i)))
+        }
+        Some(i) => vec![i],
+        None => Isa::available(),
+    };
+    let g = force_graph(o.nodes);
+    let iterations = o
+        .iterations
+        .unwrap_or_else(|| force::iterations(o.nodes, false));
+    let params = ForceParams {
+        r: &g.r,
+        role: &g.role,
+        group: &g.group,
+        anchors: &g.anchors,
+        spread: force::spread(o.nodes),
+        alpha: 1.0,
+    };
+    let run = |isa: Isa| -> Result<Vec<u64>> {
+        let mut s = g.state.clone();
+        let [x, y, z, vx, vy, vz] = &mut s;
+        let mut st = ForceState {
+            x,
+            y,
+            z,
+            vx,
+            vy,
+            vz,
+        };
+        atlas_core::force_layout(&mut st, &g.links, &params, iterations, isa)?;
+        Ok(s.iter().flatten().map(|v| v.to_bits()).collect())
+    };
+    let (machine, cpu) = (machine(), cpu_model());
+    let mut reference: Option<(Vec<u64>, Option<f64>)> = None;
+    let mut lines = Vec::new();
+    for &isa in &isas {
+        let bits = run(isa)?;
+        let mut repeats = 0;
+        let t = Instant::now();
+        while repeats == 0 || t.elapsed().as_secs_f64() < 0.5 {
+            std::hint::black_box(run(isa)?);
+            repeats += 1;
+        }
+        let seconds = t.elapsed().as_secs_f64();
+        let per = seconds / repeats as f64;
+        let (same, speedup) = match &reference {
+            None => {
+                let scalar = (isa == Isa::Scalar).then_some(per);
+                reference = Some((bits, scalar));
+                (true, scalar.map(|_| 1.0))
+            }
+            Some((r, scalar)) => (*r == bits, scalar.map(|s| s / per)),
+        };
+        lines.push(ForceLine {
+            kernel: "force_layout",
+            isa: isa.name(),
+            nodes: o.nodes,
+            links: g.links.len(),
+            groups: g.anchors.len(),
+            iterations,
+            repeats,
+            seconds,
+            ms_per_layout: per * 1e3,
+            speedup,
+            same_bits: same,
+            threads: 1,
+            machine: machine.clone(),
+            cpu: cpu.clone(),
+        });
     }
     Ok(lines)
 }

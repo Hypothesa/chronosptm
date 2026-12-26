@@ -16,7 +16,8 @@
 //! `select` is `i32x4.relaxed_laneselect`, which equals `v128.bitselect` when every mask lane is all ones or all
 //! zeros, as the comparison masks are. `relaxed_madd` and the other relaxed operations are never used.
 //!
-//! The float64 lanes of the change-point and distance kernels ([`Lanes4d`], two `v128` of `f64x2`) follow the same
+//! The float64 lanes of the change-point, distance and force-layout kernels ([`Lanes4d`], two `v128` of `f64x2`;
+//! `f64x2.sqrt` and `f64x2.div` are IEEE, correctly rounded) follow the same
 //! rules: `max(a, b)` is `f64x2.pmax(b, a)`, `abs` is `f64x2.abs` (a bit operation), `ord(a, b)` is `f64x2.eq(a, a)
 //! & f64x2.eq(b, b)`, and [`Relaxed`] differs from [`Simd128`] only in `select` (`i64x2.relaxed_laneselect` on
 //! comparison masks). They use no `relaxed_min`/`relaxed_max` and no `relaxed_madd`: the values they compare may be

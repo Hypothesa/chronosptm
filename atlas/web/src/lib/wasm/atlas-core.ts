@@ -1,6 +1,6 @@
-// atlas-core's WebAssembly kernels (crates/atlas-core/WASM_ABI.md, ABI version 3): resample, distances, Fréchet with
-// time, top-k, change points, and the distance to the measured data (rss_batch). A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed
-// after each call. atlasCore() is the page's one instance: the best module this engine validates (relaxed, simd128,
+// atlas-core's WebAssembly kernels (crates/atlas-core/WASM_ABI.md, ABI version 4): resample, distances, Fréchet with
+// time, top-k, change points, the distance to the measured data (rss_batch) and the force layout of Zen mode
+// (force_layout). A thin wrapper over the C ABI: buffers are allocated in the module, filled, and freed after each call. atlasCore() is the page's one instance: the best module this engine validates (relaxed, simd128,
 // scalar), checked against wasm/manifest.json; relaxed SIMD and then simd128 are each kept only if their results equal
 // the scalar kernels' bit for bit on a self-check (seeded INVENTED rows).
 import { SIMD_PROBE, RELAXED_SIMD_PROBE } from '../platform/caps'
@@ -26,6 +26,7 @@ interface Exports {
   atlas_top_k(n: number, d: number, k: number, ex: number, nex: number, outRows: number, outDist: number): number
   atlas_cp_detect_batch(ys: number, nSeries: number, n: number, pen: number, floor: number, out: number, counts: number): number
   atlas_rss_batch(measured: number, simulated: number, nSeries: number, nPoints: number, outRss: number, outN: number): number
+  atlas_force_layout(n: number, x: number, y: number, z: number, vx: number, vy: number, vz: number, r: number, role: number, group: number, nGroups: number, anchors: number, nLinks: number, links: number, spread: number, alpha: number, iters: number): number
 }
 
 const CODES: Record<number, string> = {
@@ -36,12 +37,14 @@ const CODES: Record<number, string> = {
   5: 'the knot times are not finite and strictly increasing',
   6: 'time_scale is not a finite number above 0',
   7: 'the instruction set is unknown or not in this module',
-  8: 'too many candidates, or a change-point or rss batch too large',
+  8: 'too many candidates, or a change-point batch, rss batch or force layout too large',
   9: 'a null or misaligned pointer',
   10: 'the penalty is neither MBIC nor BIC',
   11: 'the noise floor is not a finite number of at least 0',
+  12: 'an index out of range: a group without an anchor, or a link to a node that is not there',
+  13: 'a role that is not 0 (node), 1 (mover) or 2 (hub)',
 }
-const ABI = 3
+const ABI = 4
 export class KernelError extends Error {}
 const check = (rc: number, what: string) => {
   if (rc !== 0) throw new KernelError(`${what}: atlas-core returned ${rc} (${CODES[rc] ?? 'unknown code'})`)
@@ -68,6 +71,29 @@ export interface Query {
   t0: number
   t1: number
   noise: number
+}
+
+/** A layout for force_layout: n nodes (x, y, z: the seeded positions; r, role, group: n each; role 0 node, 1 mover,
+ *  2 hub; group an index into the anchors), the anchors (x, y, z per group), the links (source, target pairs of node
+ *  indices), and livegraph's spread, starting alpha (1, or 0.6 warm) and iterations. Velocities start at 0. */
+export interface ForceInput {
+  x: ArrayLike<number>
+  y: ArrayLike<number>
+  z: ArrayLike<number>
+  r: ArrayLike<number>
+  role: ArrayLike<number>
+  group: ArrayLike<number>
+  anchors: ArrayLike<number>
+  links: ArrayLike<number>
+  spread: number
+  alpha: number
+  iters: number
+}
+/** the positions force_layout leaves the nodes at, n each */
+export interface Positions {
+  x: Float64Array
+  y: Float64Array
+  z: Float64Array
 }
 
 export class AtlasCore {
@@ -235,6 +261,44 @@ export class AtlasCore {
       this.x.atlas_free_u32(pn, nSeries)
     }
   }
+
+  /** the force layout of Zen mode: input.iters iterations of the livegraph viewer's relayout from the seeded
+   *  positions, velocities from 0, in atlas-core's fixed order (the same bits on every instruction set). */
+  forceLayout(input: ForceInput): Positions {
+    const n = input.x.length
+    for (const k of ['y', 'z', 'r', 'role', 'group'] as const)
+      if (input[k].length !== n) throw new Error(`atlas-core: ${k} has ${input[k].length} values, not one for each of ${n} nodes`)
+    if (input.anchors.length % 3) throw new Error(`atlas-core: ${input.anchors.length} anchors values are not x, y, z per group`)
+    if (input.links.length % 2) throw new Error(`atlas-core: ${input.links.length} links values are not source, target pairs`)
+    if (!(Number.isInteger(input.iters) && input.iters >= 0 && input.iters <= 0xffffffff)) throw new Error(`atlas-core: ${input.iters} iterations`)
+    const nGroups = input.anchors.length / 3
+    const nLinks = input.links.length / 2
+    const f64 = (len: number) => (len ? this.x.atlas_alloc_f64(len) : 0)
+    const u32 = (len: number) => (len ? this.x.atlas_alloc_u32(len) : 0)
+    const p: number[] = []
+    try {
+      // x, y, z, vx, vy, vz, r; role, group; anchors; links (every allocation before the first view)
+      for (let k = 0; k < 7; k++) p.push(f64(n))
+      p.push(u32(n), u32(n), f64(3 * nGroups), u32(2 * nLinks))
+      const m = this.x.memory.buffer
+      new Float64Array(m, p[0], n).set(input.x)
+      new Float64Array(m, p[1], n).set(input.y)
+      new Float64Array(m, p[2], n).set(input.z)
+      new Float64Array(m, p[6], n).set(input.r)
+      new Uint32Array(m, p[7], n).set(input.role)
+      new Uint32Array(m, p[8], n).set(input.group)
+      new Float64Array(m, p[9], 3 * nGroups).set(input.anchors)
+      new Uint32Array(m, p[10], 2 * nLinks).set(input.links)
+      const [px, py, pz, pvx, pvy, pvz, pr, prole, pg, pa, pl] = p
+      check(this.x.atlas_force_layout(n, px, py, pz, pvx, pvy, pvz, pr, prole, pg, nGroups, pa, nLinks, pl, input.spread, input.alpha, input.iters), 'atlas_force_layout')
+      const b = this.x.memory.buffer
+      return { x: new Float64Array(b, px, n).slice(), y: new Float64Array(b, py, n).slice(), z: new Float64Array(b, pz, n).slice() }
+    } finally {
+      // a pointer of 0 (no buffer) is left alone by the free exports
+      const lens = [n, n, n, n, n, n, n, n, n, 3 * nGroups, 2 * nLinks]
+      p.forEach((q, k) => (k === 7 || k === 8 || k === 10 ? this.x.atlas_free_u32(q, lens[k]) : this.x.atlas_free_f64(q, lens[k])))
+    }
+  }
 }
 
 function rng(seed: number) {
@@ -247,8 +311,8 @@ function rng(seed: number) {
 }
 
 /** true when the module's current kernels give the same bits as its scalar kernels on seeded invented rows, the
- *  same change points on seeded invented series, and the same residual sums of squares on seeded invented series with
- *  missing points */
+ *  same change points on seeded invented series, the same residual sums of squares on seeded invented series with
+ *  missing points, and the same force layout of a seeded invented graph */
 export function selfCheck(core: AtlasCore, code: number): boolean {
   const r = rng(7)
   const R = 64
@@ -266,11 +330,25 @@ export function selfCheck(core: AtlasCore, code: number): boolean {
   // distance to measured: 9 series of 37 points (a tail of 1), one point in 8 missing on either side
   const rm = Float64Array.from({ length: 9 * 37 }, () => (r() < 0.125 ? NaN : r() * 6 - 3))
   const rs = Float64Array.from(rm, (v) => (r() < 0.125 ? NaN : v + r() - 0.5))
+  // force layout: 37 nodes in 3 groups (a tail of 1 after blocks of 4), some pairs beyond the cut-off, 20 iterations
+  const fn = 37
+  const group = Uint32Array.from({ length: fn }, (_, i) => i % 3)
+  const anchors = Float64Array.from([0, 0, 0, 240, 0, 0, 0, 240, 0])
+  const at = (k: number) => Float64Array.from(group, (g) => anchors[3 * g + k] + (r() - 0.5) * 360)
+  const force: ForceInput = {
+    x: at(0), y: at(1), z: at(2),
+    r: Float64Array.from({ length: fn }, () => 2 + r() * 5),
+    role: Uint32Array.from({ length: fn }, () => Math.floor(r() * 3)),
+    group, anchors,
+    links: Uint32Array.from({ length: 2 * fn }, () => Math.floor(r() * fn)),
+    spread: 1.8, alpha: 1, iters: 20,
+  }
   const run = () => {
     const d = [core.distances(q, c, 32, 0.5, true), core.distances(q, c, 32, 0.5, false), core.distances(q, c, 32, 0.5, true, 7.5)]
     const cp = [0, 1].map((pen) => core.detectChanges(ys, nSeries, len, pen, 0.1))
     const rss = core.rssBatch(rm, rs, 9, 37)
-    return [...d.map((x) => new Uint32Array(x.buffer)), ...cp.flatMap((x) => [x.counts, x.out]), new Uint32Array(rss.rss.buffer), rss.n]
+    const f = core.forceLayout(force)
+    return [...d.map((x) => new Uint32Array(x.buffer)), ...cp.flatMap((x) => [x.counts, x.out]), new Uint32Array(rss.rss.buffer), rss.n, ...[f.x, f.y, f.z].map((a) => new Uint32Array(a.buffer))]
   }
   core.setIsa(code)
   const a = run()

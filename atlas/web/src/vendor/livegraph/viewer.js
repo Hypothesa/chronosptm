@@ -1,3 +1,4 @@
+// chronosptm atlas: copied from livegraph 1.0.0, zip supplied by the user on 2026-12-25, sha256 c619132138e3a9ade9527c8f3a037753169977d37338a3fe0e2a4ff1897cdd51, livegraph/viewer/viewer.js; MIT, Copyright (c) 2026 Aditya Mishra; patched, see CHANGES.md. See COPIED.md.
 /* livegraph viewer: a 3D force-directed network that keeps moving and follows data over time.
  *
  *   const view = LiveGraph.mount(element, graph, {theme: "midnight", mode: "flow"});
@@ -184,6 +185,8 @@ function mount(el, graph, opts = {}) {
      Each group is pulled toward its own point on a sphere (golden-angle spiral), so groups sit
      apart and read as constellations from any angle. A warm run (nodes added while live) starts
      from where things are; nodes then glide to their new places. */
+  // chronosptm atlas patch (CHANGES.md): opts.layoutKernel, when given, runs the iterations below in place of this loop.
+  let kernel = opts.layoutKernel || null, layoutJob = 0;
   function relayout(warm) {
     adj = new Map(N.map((n) => [n, new Set()]));
     for (const l of L) { adj.get(l.a).add(l.b); adj.get(l.b).add(l.a); }
@@ -202,6 +205,7 @@ function mount(el, graph, opts = {}) {
     }
     const cnt = N.length, iters = Math.round((warm ? 70 : 220) * Math.min(1, 1500 / (cnt || 1))) || 1;
     const spread = clamp(Math.sqrt(400 / (cnt || 1)), 1, 2.4);
+    if (kernel && cnt) return layoutWith(warm, iters, spread);
     for (let it = 0; it < iters; it++) {
       const alpha = (1 - it / iters) * (warm ? 0.6 : 1);
       for (let i = 0; i < cnt; i++) {
@@ -227,6 +231,35 @@ function mount(el, graph, opts = {}) {
         a.x += a.vx *= 0.6; a.y += a.vy *= 0.6; a.z += a.vz *= 0.6;
       }
     }
+    settle(warm);
+  }
+  // chronosptm atlas patch (CHANGES.md): the seeded layout goes to the kernel, and settle() runs at once on the seeded
+  // positions (the nodes wait there) and again on the kernel's. A result that comes after the graph changed again is
+  // dropped; a kernel that fails is warned about once, and the viewer lays out by itself from then on.
+  function layoutWith(warm, iters, spread) {
+    const nodes = N.slice(), gi = new Map(G.map((g, i) => [g, i])), ni = new Map(nodes.map((a, i) => [a, i])), job = ++layoutJob;
+    const input = {
+      x: Float64Array.from(nodes, (a) => a.x), y: Float64Array.from(nodes, (a) => a.y), z: Float64Array.from(nodes, (a) => a.z),
+      r: Float64Array.from(nodes, (a) => a.r), role: Uint32Array.from(nodes, (a) => (a.role === "hub" ? 2 : a.mover ? 1 : 0)),
+      group: Uint32Array.from(nodes, (a) => gi.get(a.g)), anchors: Float64Array.from(G.flatMap((g) => [g.ax, g.ay, g.az])),
+      links: Uint32Array.from(L.flatMap((l) => [ni.get(l.a), ni.get(l.b)])), spread, alpha: warm ? 0.6 : 1, iters,
+    };
+    settle(warm);
+    const use = kernel;
+    Promise.resolve().then(() => use(input)).then((p) => {
+      if (job !== layoutJob || dead) return;
+      nodes.forEach((a, i) => { a.x = p.x[i]; a.y = p.y[i]; a.z = p.z[i]; if (!warm) a.rx = undefined; });
+      settle(warm);
+    }, (e) => {
+      if (dead) return;
+      if (kernel) { console.warn("livegraph: the layout kernel failed, the viewer lays out by itself", e); kernel = null; }
+      if (job !== layoutJob) return;
+      if (!warm) for (const a of nodes) a.rx = undefined;
+      relayout(warm);
+    });
+  }
+  function settle(warm) {
+    const cnt = N.length, NC = G.length || 1;
     // Centre on the middle of the bulk (5th to 95th percentile), so a big group doesn't skew it.
     const mid = ["x", "y", "z"].map((k) => { if (!cnt) return 0; const v = N.map((n) => n[k]).sort((a, b) => a - b); return (v[Math.floor(cnt * 0.05)] + v[Math.min(cnt - 1, Math.floor(cnt * 0.95))]) / 2; });
     for (const n of N) {

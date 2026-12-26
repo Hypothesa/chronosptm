@@ -5,9 +5,10 @@
 //!
 //! NEON's `vminq_f32`/`vmaxq_f32` propagate NaN and order -0.0 below +0.0, unlike the kernels' definition, so
 //! `min`/`max` are a comparison and a bit select: `vbslq_f32(vcltq_f32(a, b), a, b)` is `a < b ? a : b` on every
-//! input. `vrndmq_f32` is IEEE floor, `vcvtq_s32_f32` truncates. The float64 lanes of the change-point and distance
-//! kernels ([`Lanes4d`], two `float64x2_t`) define `max` the same way; `vabsq_f64` clears the sign bit, as
-//! `f64::abs`, and `ord(a, b)` is `vceqq_f64(a, a) & vceqq_f64(b, b)` (an ordered compare is false only on NaN).
+//! input. `vrndmq_f32` is IEEE floor, `vcvtq_s32_f32` truncates. The float64 lanes of the change-point, distance and
+//! force-layout kernels ([`Lanes4d`], two `float64x2_t`) define `max` the same way; `vabsq_f64` clears the sign bit,
+//! as `f64::abs`, and `ord(a, b)` is `vceqq_f64(a, a) & vceqq_f64(b, b)` (an ordered compare is false only on NaN).
+//! `vsqrtq_f64` and `vdivq_f64` (the force layout's repulsion) are IEEE, correctly rounded as `f64::sqrt` and `/`.
 //!
 //! Adapted from alignwave (https://github.com/bibymaths/alignwave), commit 6efffdedec4e36e7e1b41f4ee7a652b83284ed32,
 //! crates/alignwave-core/src/dp/kernel/neon.rs: the pattern of a zero-sized ISA token made only by detection,

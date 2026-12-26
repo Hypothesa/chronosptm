@@ -781,3 +781,59 @@ fn bench_changepoints_prints_one_line_per_kernel_isa_and_length() {
         assert!(out.stdout.is_empty(), "{bad:?}");
     }
 }
+
+#[test]
+fn bench_force_prints_one_line_per_isa() {
+    let out = Command::new(env!("CARGO_BIN_EXE_atlas-build"))
+        .args(["bench", "force", "--nodes", "300", "--iterations", "4"])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let lines: Vec<Value> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    let isas = Isa::available();
+    assert_eq!(lines.len(), isas.len());
+    for (l, isa) in lines.iter().zip(&isas) {
+        assert_eq!(l["kernel"], "force_layout");
+        assert_eq!(l["isa"], isa.name());
+        assert_eq!(l["same_bits"], true, "{l}");
+        assert_eq!(
+            (l["nodes"].as_u64(), l["iterations"].as_u64()),
+            (Some(300), Some(4))
+        );
+        assert!(l["links"].as_u64().unwrap() > 300);
+        assert!(l["ms_per_layout"].as_f64().unwrap() > 0.0);
+        assert!(!l["machine"].as_str().unwrap().is_empty());
+    }
+    // the speed-up is against scalar, measured first
+    assert_eq!(lines[0]["speedup"], 1.0);
+    // livegraph's iterations for the size when none are given
+    let out = Command::new(env!("CARGO_BIN_EXE_atlas-build"))
+        .args(["bench", "force", "--nodes", "40", "--isa", "scalar"])
+        .output()
+        .unwrap();
+    let line: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(line["iterations"], 220);
+    for bad in [
+        &["--nodes", "0"][..],
+        &["--nodes", "x"],
+        &["--iterations", "-1"],
+        &["--series", "3"],
+        &["40"],
+    ] {
+        let out = Command::new(env!("CARGO_BIN_EXE_atlas-build"))
+            .args(["bench", "force"])
+            .args(bad)
+            .output()
+            .unwrap();
+        assert!(!out.status.success(), "{bad:?}");
+        assert!(out.stdout.is_empty(), "{bad:?}");
+    }
+}

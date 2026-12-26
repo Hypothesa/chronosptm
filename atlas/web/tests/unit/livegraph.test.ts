@@ -15,8 +15,8 @@ const ZIP: Record<string, string> = {
   'viewer.js': '3814c4f6470d1711177f4c074030c57d48e91c55a68531c824a64e3c620a02ce',
   'viewer.css': 'bdb4ee010ea40fcb0f907b6723b8305a56c383b0bb1c36947e842609cfa21944',
 }
-/** the files patched since, each with a line "- <file>: <what>" in CHANGES.md */
-const PATCHED: string[] = []
+/** the files patched since, each with a line "- <file>: <what> (sha256 after: <hex>)" in CHANGES.md per patch */
+const PATCHED: string[] = ['viewer.js']
 /** a string only the viewer holds */
 const MARK = 'LiveGraph.mount: no element to draw into'
 
@@ -25,14 +25,24 @@ type Out = { type: string; fileName: string; isEntry?: boolean; code?: string; i
 describe('the vendored livegraph viewer', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  it('the vendored files equal the zip\'s bytes, but for the patches CHANGES.md lists', () => {
+  it('the vendored files equal the zip\'s bytes, but for the patches CHANGES.md lists, each with the sha256 it leaves', () => {
     const changes = readFileSync(join(vendor, 'CHANGES.md'), 'utf8')
-    const listed = [...new Set([...changes.matchAll(/^- (\S+):/gm)].map((m) => m[1]))].sort()
+    const entries = [...changes.matchAll(/^- (\S+):.*$/gm)]
+    const listed = [...new Set(entries.map((m) => m[1]))].sort()
     expect(listed).toEqual([...PATCHED].sort())
     for (const [file, sha] of Object.entries(ZIP)) {
       const got = createHash('sha256').update(readFileSync(join(vendor, file))).digest('hex')
-      if (PATCHED.includes(file)) expect(got, file).not.toBe(sha)
-      else expect(got, file).toBe(sha)
+      if (!PATCHED.includes(file)) {
+        expect(got, file).toBe(sha)
+        continue
+      }
+      // the last patch of a file names the sha256 the file has now: an unlisted later change shows
+      const last = entries.filter((m) => m[1] === file).at(-1)![0]
+      expect(last, `${file}: its CHANGES.md entry names no sha256`).toMatch(/\(sha256 after: [0-9a-f]{64}\)$/)
+      expect(got, `${file}: not the sha256 its last CHANGES.md entry names`).toBe(last.slice(-65, -1))
+      expect(got, file).not.toBe(sha)
+      // a patched file carries the one-line origin header
+      expect(readFileSync(join(vendor, file), 'utf8').split('\n')[0]).toMatch(/^\/\/ chronosptm atlas: copied from livegraph 1\.0\.0, zip supplied by the user on 2026-12-25, sha256 c619132138e3a9ade9527c8f3a037753169977d37338a3fe0e2a4ff1897cdd51, /)
     }
   })
 

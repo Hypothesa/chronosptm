@@ -1,8 +1,9 @@
 //! The SIMD kernels, written once over 8 float32 lanes ([`Lanes8`]) that `avx2.rs`, `neon.rs` and `wasm.rs`
 //! implement. A [`Lanes8`] value is a zero-sized token that only its ISA module creates, after checking that the
 //! CPU or the build has the instructions, so its methods are safe and this file has no `unsafe`. The change-point
-//! kernels (`changepoint/lanes.rs`) and the distance kernel (`rss.rs`) run on 4 float64 lanes ([`Lanes4d`]) of the
-//! same tokens, and have their entry points and dispatch here.
+//! kernels (`changepoint/lanes.rs`), the distance kernel (`rss.rs`) and the repulsion of the force layout
+//! (`force.rs`) run on 4 float64 lanes ([`Lanes4d`]) of the same tokens, and have their entry points and dispatch
+//! here.
 //!
 //! Lane `l` of a block holds candidate `start + l` (the last block repeats its last candidate in the spare lanes,
 //! whose results are dropped). Every lane runs the scalar kernel's operations in the scalar kernel's order; the
@@ -102,9 +103,9 @@ pub(crate) trait Lanes8: Copy {
     }
 }
 
-/// Operations on 4 float64 lanes, for the change-point kernels (`changepoint/lanes.rs`) and the distance kernel
-/// (`rss.rs`). Masks are as for [`Lanes8`]: every lane all ones (true) or all zeros (false), as the comparisons
-/// return them.
+/// Operations on 4 float64 lanes, for the change-point kernels (`changepoint/lanes.rs`), the distance kernel
+/// (`rss.rs`) and the repulsion of the force layout (`force.rs`). Masks are as for [`Lanes8`]: every lane all ones
+/// (true) or all zeros (false), as the comparisons return them (or as `force.rs` loads them).
 pub(crate) trait Lanes4d: Copy {
     /// 4 × f64.
     type V: Copy;
@@ -249,6 +250,17 @@ pub(crate) fn rss_batch(
         isa,
         rss_batch(measured, simulated, n_points, out_rss, out_n)
     )
+}
+
+pub(crate) fn force_repel(
+    isa: Isa,
+    p: &crate::force::Repel,
+    alpha: f64,
+    vx: &mut [f64],
+    vy: &mut [f64],
+    vz: &mut [f64],
+) {
+    dispatch!(isa, force_repel(p, alpha, vx, vy, vz))
 }
 
 /// The entry points of one instruction set: safe functions taking the token that call the generic kernels through
@@ -418,6 +430,29 @@ macro_rules! entry_points {
             }
             // SAFETY: `tok` exists only if the instructions are available.
             unsafe { inner(tok, measured, simulated, n_points, out_rss, out_n) }
+        }
+
+        pub(crate) fn force_repel(
+            tok: $tok,
+            p: &$crate::force::Repel,
+            alpha: f64,
+            vx: &mut [f64],
+            vy: &mut [f64],
+            vz: &mut [f64],
+        ) {
+            $(#[target_feature(enable = $feature)])?
+            unsafe fn inner(
+                tok: $tok,
+                p: &$crate::force::Repel,
+                alpha: f64,
+                vx: &mut [f64],
+                vy: &mut [f64],
+                vz: &mut [f64],
+            ) {
+                $crate::force::simd::repel(tok, p, alpha, vx, vy, vz)
+            }
+            // SAFETY: `tok` exists only if the instructions are available.
+            unsafe { inner(tok, p, alpha, vx, vy, vz) }
         }
     };
 }

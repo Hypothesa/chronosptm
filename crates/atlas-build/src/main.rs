@@ -1,7 +1,9 @@
-//! `atlas-build precompute SNAPSHOT`, `atlas-build bench SNAPSHOT` and `atlas-build bench changepoints`; see
-//! `--help`.
+//! `atlas-build precompute SNAPSHOT`, `atlas-build bench SNAPSHOT`, `atlas-build bench changepoints` and
+//! `atlas-build bench force`; see `--help`.
 
-use atlas_build::bench::{bench, bench_changepoints, BenchOptions, ChangepointOptions};
+use atlas_build::bench::{
+    bench, bench_changepoints, bench_force, BenchOptions, ChangepointOptions, ForceOptions,
+};
 use atlas_build::precompute::{precompute, Options};
 use atlas_core::changepoint::Penalty;
 use atlas_core::Isa;
@@ -26,6 +28,10 @@ usage:
                                  [--lengths 241,1000,10000] [--penalty mbic|bic]
       times the change-point detector (detect_batch; and the solvers op and pelt up to
       1000 points) on invented series, one thread per instruction set, one JSON line each
+  atlas-build bench force [--isa auto|scalar|avx2|neon] [--nodes 1500] [--iterations N]
+      times the force layout of Zen mode on an invented graph (livegraph's iterations for
+      its size unless --iterations is given), one thread per instruction set, one JSON
+      line each
   atlas-build --version
 ";
 
@@ -138,6 +144,25 @@ fn run(args: &[String]) -> Result<(), String> {
                 }
             }
             for line in bench_changepoints(&o).map_err(|e| e.to_string())? {
+                println!(
+                    "{}",
+                    serde_json::to_string(&line).map_err(|e| e.to_string())?
+                );
+            }
+            Ok(())
+        }
+        Some("bench") if args.get(1).map(String::as_str) == Some("force") => {
+            let (_, kv) = arguments(&args[2..], &["isa", "nodes", "iterations"], 0)?;
+            let mut o = ForceOptions::default();
+            for (k, v) in kv {
+                match k.as_str() {
+                    "isa" => o.isa = isa_of(&v)?,
+                    "nodes" => o.nodes = parse(&k, &v)?,
+                    "iterations" => o.iterations = Some(parse(&k, &v)?),
+                    _ => unreachable!(),
+                }
+            }
+            for line in bench_force(&o).map_err(|e| e.to_string())? {
                 println!(
                     "{}",
                     serde_json::to_string(&line).map_err(|e| e.to_string())?

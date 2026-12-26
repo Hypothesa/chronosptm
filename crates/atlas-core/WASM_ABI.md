@@ -1,4 +1,4 @@
-# atlas-core WebAssembly ABI (version 3)
+# atlas-core WebAssembly ABI (version 4)
 
 `scripts/build-atlas-wasm.sh [OUT_DIR]` (default `target/atlas-wasm/dist`) builds three modules from `crates/atlas-core`
 (`src/wasm_abi.rs`):
@@ -9,10 +9,9 @@
 | `atlas-core-simd128.wasm` | `-C target-feature=+simd128` | 3 |
 | `atlas-core-relaxed.wasm` | `-C target-feature=+simd128,+relaxed-simd` | 4 |
 
-All three give the same bits for the same inputs, the same change points and the same residual sums of squares
-(`scripts/check-atlas-wasm.mjs` checks all of them), so a page may load the first one that `WebAssembly.validate`
-accepts, in the order relaxed, simd128, scalar, and show the same numbers on
-every engine. A module has **no imports**: instantiate it with `new WebAssembly.Instance(module, {})`. It exports its
+All three give the same bits for the same inputs, the same change points, the same residual sums of squares and the
+same force layouts (`scripts/check-atlas-wasm.mjs` checks all of them), so a page may load the first one that
+`WebAssembly.validate` accepts, in the order relaxed, simd128, scalar, and show the same numbers on every engine. A module has **no imports**: instantiate it with `new WebAssembly.Instance(module, {})`. It exports its
 `memory` and the functions below; there is no generated JavaScript glue.
 
 ## Conventions
@@ -26,7 +25,7 @@ every engine. A module has **no imports**: instantiate it with `new WebAssembly.
 - A length of 0 needs no buffer (any pointer, 0 included). A null or misaligned pointer for a non-empty buffer
   returns code 9.
 - For the similarity kernels times are minutes, float32. A NaN noise means unknown. Every NaN an output holds is
-  `0x7fc00000`; in a float64 output (`atlas_rss_batch`), `0x7ff8000000000000`.
+  `0x7fc00000`; in a float64 output (`atlas_rss_batch`, `atlas_force_layout`), `0x7ff8000000000000`.
 - The kernels and their exact arithmetic are `atlas/FORMAT.md`, "The kernels (atlas-core), exactly", and the
   module documentation of `src/lib.rs` (the definition of min, max and clamp).
 
@@ -42,18 +41,20 @@ every engine. A module has **no imports**: instantiate it with `new WebAssembly.
 | 5 | the knot times are not finite and strictly increasing |
 | 6 | `time_scale` is not a finite number above 0 |
 | 7 | the instruction set is unknown or not in this module |
-| 8 | too large: more than `u32` candidate rows or `i32::MAX` row values; for change points, a series of more than `i32::MAX` points, a batch whose buffers would not fit in the address space, or more changes than an `i32` counts; for `atlas_rss_batch`, a batch whose buffers would not fit in the address space |
+| 8 | too large: more than `u32` candidate rows or `i32::MAX` row values; for change points, a series of more than `i32::MAX` points, a batch whose buffers would not fit in the address space, or more changes than an `i32` counts; for `atlas_rss_batch` and `atlas_force_layout`, buffers that would not fit in the address space |
 | 9 | a null or misaligned pointer for a non-empty buffer |
 | 10 | unknown penalty (`pen` is neither 0 nor 1) |
 | 11 | `floor` is not a finite number of at least 0 |
+| 12 | an index out of range: a node's group without an anchor, or a link to a node that is not there |
+| 13 | unknown role (a `role` that is not 0, 1 or 2) |
 
 `atlas_top_k` returns the number of neighbours found (0..=k), and `atlas_cp_detect_batch` the number of changes, or
-minus one of these codes. `atlas_rss_batch` returns 0 or the code.
+minus one of these codes. `atlas_rss_batch` and `atlas_force_layout` return 0 or the code.
 
 ## Functions
 
 ```text
-atlas_abi_version() -> u32                       3 (2 had no atlas_rss_batch)
+atlas_abi_version() -> u32                       4 (3 had no atlas_force_layout, 2 no atlas_rss_batch)
 atlas_alloc_f32(n) -> *mut f32                   n zeroed float32
 atlas_free_f32(p, n)
 atlas_alloc_u32(n) -> *mut u32                   n zeroed u32 (also for i32 outputs)
@@ -141,6 +142,36 @@ remaining points are then added in index order. IEEE float64, no fused multiply-
 the four accumulators in two `f64x2` (relaxed SIMD differs only in a lane select on comparison masks), and give the
 same bits as the scalar module; so do AVX2 and NEON natively. A sum that is NaN (`∞ − ∞` at a point) is
 `0x7ff8000000000000`.
+
+```text
+atlas_force_layout(n, x: *mut f64, y: *mut f64, z: *mut f64, vx: *mut f64, vy: *mut f64, vz: *mut f64,
+                   r: *const f64, role: *const u32, group: *const u32,
+                   n_groups, anchors: *const f64, n_links, links: *const u32,
+                   spread: f64, alpha: f64, iters: u32) -> i32
+```
+
+The force layout of Zen mode (`src/force.rs`): `iters` iterations of the livegraph viewer's `relayout` on `n` nodes,
+in 3D. `x`, `y`, `z`, `vx`, `vy`, `vz` (`n` float64 each, from `atlas_alloc_f64`) hold the positions the viewer
+seeded and the velocities (the viewer passes 0), and receive the result. `r` (`n` float64) is each node's radius,
+`role` (`n` u32) its role: 0 node, 1 mover, 2 hub; `group` (`n` u32) its group, an index into `anchors`
+(`n_groups × 3` float64: each group's x, y, z, the point its nodes are pulled toward). `links` (`n_links × 2` u32)
+are the springs, the source and target node of each. `spread` is livegraph's `clamp(√(400 / n), 1, 2.4)`; `alpha` is
+where alpha starts (1, or 0.6 for a warm layout), falling as `(1 − it / iters) · alpha` over the iterations.
+`iters` = 0 writes the start back. On an error nothing is written.
+
+Each iteration: every two nodes with `d² + 0.01` not above 90000 repel (strength 30 between two movers, `90 · spread`
+otherwise, times their radii, over `d²`); then the springs, in link order (rest length 200 and stiffness
+`0.008 / max(1, links between groups at either end)` between groups; within a group, `26 + 2.4 · max r` between a hub
+and a node that is not one, else `34 · spread`, and stiffness `0.06 / max(1, spread)`; a mover follows fully, any
+other node by 0.4); then, in node order, the pull toward the group's anchor (0.03 for a hub, 0.018 otherwise), the
+damping 0.6 and the positions. The exact expressions are the module documentation of `src/force.rs`.
+
+The order is fixed, and it is the definition (the scalar kernel): for each node i, the repulsion terms of the nodes j
+go to four accumulators per axis by `j mod 4` (each from +0.0, in increasing j), combined as `(a0 + a1) + (a2 + a3)`;
+a pair beyond the cut-off and j = i add nothing. IEEE float64, `sqrt` (no `hypot`), no fused multiply-add. simd128
+and relaxed SIMD hold the four accumulators of an axis in two `f64x2` and add +0.0 for the pairs left out, and give
+the same bits as the scalar module; so do AVX2 and NEON natively. This need not equal livegraph's own JavaScript loop
+bit for bit. Every NaN the outputs hold is `0x7ff8000000000000`.
 
 ## Example
 

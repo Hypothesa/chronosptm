@@ -4,24 +4,26 @@
 //! the module has no imports: allocate with `atlas_alloc_f32`/`atlas_alloc_f64`/`atlas_alloc_u32`, fill the buffers
 //! from JavaScript, call a kernel, read the output, free. Kernels return 0 on success or the positive code of
 //! [`crate::Error`]; `atlas_top_k` returns the number of neighbours found, and `atlas_cp_detect_batch` the number of
-//! changes, or minus the code. ABI 3 added `atlas_rss_batch`.
+//! changes, or minus the code. ABI 3 added `atlas_rss_batch`, ABI 4 `atlas_force_layout`.
 //!
 //! The alloc/free exports are adapted from ptmcurve (https://github.com/bibymaths/ptmcurve), commit
 //! fbd3979c074ffd6564ba7d063a6e5496ba0c0e5e, ptmcurve-wasm/src/lib.rs. BSD-3-Clause, Copyright (c) 2025, Abhinav
 //! Mishra: atlas/LICENSES/ptmcurve.txt.
 
 use crate::changepoint::{detect_batch_isa, Penalty};
-use crate::{Curve, CurveSet, Error, Isa, Params};
+use crate::{Curve, CurveSet, Error, ForceLink, ForceParams, ForceState, Isa, Params, Role};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 /// Version of this ABI.
-const ABI: u32 = 3;
+const ABI: u32 = 4;
 /// A pointer that is null or not aligned for its element type, for a non-empty buffer.
 const BAD_POINTER: i32 = 9;
 /// A `pen` that is neither 0 (MBIC) nor 1 (BIC).
 const BAD_PENALTY: i32 = 10;
 /// A `floor` that is not a finite number of at least 0.
 const BAD_FLOOR: i32 = 11;
+/// A role code that is not 0 (node), 1 (mover) or 2 (hub). (12 is [`Error::Index`].)
+const BAD_ROLE: i32 = 13;
 /// No ISA chosen yet: [`Isa::detect_best`].
 const UNSET: u32 = u32::MAX;
 
@@ -82,7 +84,7 @@ fn code(r: Result<(), Error>) -> i32 {
     }
 }
 
-/// Version of this ABI (3).
+/// Version of this ABI (4).
 #[unsafe(no_mangle)]
 pub extern "C" fn atlas_abi_version() -> u32 {
     ABI
@@ -434,10 +436,103 @@ pub unsafe extern "C" fn atlas_rss_batch(
     run().unwrap_or_else(|e| e)
 }
 
+/// The force layout of Zen mode (`crate::force_layout`): `iters` iterations of livegraph's `relayout` on `n` nodes.
+/// `x`, `y`, `z`, `vx`, `vy`, `vz` (`n` float64 each) hold the start, the seeded positions and velocities, and receive
+/// the result, every NaN as `0x7ff8000000000000`. `r` (`n` float64) is each node's radius, `role` (`n` u32) its role
+/// (0 node, 1 mover, 2 hub), `group` (`n` u32) its group: an index into `anchors` (`n_groups × 3` float64, each
+/// group's x, y, z). `links` (`n_links × 2` u32) are the springs, source and target node of each. `spread` and `alpha`
+/// (where alpha starts: 1, or 0.6 for a warm layout) are livegraph's. Returns 0 or an error code: 8 for buffers that
+/// would not fit in the address space, 9 for a null or misaligned pointer, 12 for a group without an anchor or a link
+/// to a node that is not there, 13 for an unknown role; and then nothing is written.
+///
+/// # Safety
+/// Every pointer points to a buffer of the stated length from `atlas_alloc_f64` (`x` to `vz`, `r`, `anchors`) or
+/// `atlas_alloc_u32` (`role`, `group`, `links`); the six state buffers overlap nothing.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn atlas_force_layout(
+    n: usize,
+    x: *mut f64,
+    y: *mut f64,
+    z: *mut f64,
+    vx: *mut f64,
+    vy: *mut f64,
+    vz: *mut f64,
+    r: *const f64,
+    role: *const u32,
+    group: *const u32,
+    n_groups: usize,
+    anchors: *const f64,
+    n_links: usize,
+    links: *const u32,
+    spread: f64,
+    alpha: f64,
+    iters: u32,
+) -> i32 {
+    let run = || -> Result<i32, i32> {
+        // no buffer may be larger than isize::MAX bytes: the state (n float64 each), the anchors (24 bytes a group)
+        // and the links (8 bytes each)
+        let most = isize::MAX as usize;
+        if n > most / 8 || n_groups > most / 24 || n_links > most / 8 {
+            return Err(Error::TooMany(n).code());
+        }
+        // SAFETY: by the caller; `[f64; 3]` and `ForceLink` (two u32, `repr(C)`) have the layout of the buffers.
+        let (r, role, group, anchors, links) = unsafe {
+            (
+                slice(r, n)?,
+                slice(role, n)?,
+                slice(group, n)?,
+                slice(anchors as *const [f64; 3], n_groups)?,
+                slice(links as *const ForceLink, n_links)?,
+            )
+        };
+        // SAFETY: by the caller, six buffers that overlap nothing.
+        let (x, y, z, vx, vy, vz) = unsafe {
+            (
+                slice_mut(x, n)?,
+                slice_mut(y, n)?,
+                slice_mut(z, n)?,
+                slice_mut(vx, n)?,
+                slice_mut(vy, n)?,
+                slice_mut(vz, n)?,
+            )
+        };
+        let role: Vec<Role> = role
+            .iter()
+            .map(|&c| Role::from_code(c).ok_or(BAD_ROLE))
+            .collect::<Result<_, i32>>()?;
+        let params = ForceParams {
+            r,
+            role: &role,
+            group,
+            anchors,
+            spread,
+            alpha,
+        };
+        let mut state = ForceState {
+            x,
+            y,
+            z,
+            vx,
+            vy,
+            vz,
+        };
+        Ok(code(crate::force_layout(
+            &mut state,
+            links,
+            &params,
+            iters,
+            current(),
+        )))
+    };
+    run().unwrap_or_else(|e| e)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::changepoint::detect_batch;
+    use crate::{ForceLink, ForceParams, ForceState, Role};
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -476,8 +571,8 @@ mod tests {
     }
 
     #[test]
-    fn abi_version_is_3() {
-        assert_eq!(atlas_abi_version(), 3);
+    fn abi_version_is_4() {
+        assert_eq!(atlas_abi_version(), 4);
     }
 
     #[test]
@@ -667,5 +762,239 @@ mod tests {
             )
         };
         assert_eq!((rc, rss, n), (0, [0.0; 2], [0; 2]));
+    }
+
+    /// An INVENTED graph of 6 nodes in 2 groups as the ABI takes it: positions and velocities, radii, role codes,
+    /// groups, 2 anchors (x, y, z each), 4 links (source, target each).
+    struct AbiGraph {
+        state: [Vec<f64>; 6],
+        r: Vec<f64>,
+        role: Vec<u32>,
+        group: Vec<u32>,
+        anchors: Vec<f64>,
+        links: Vec<u32>,
+    }
+
+    fn six() -> AbiGraph {
+        AbiGraph {
+            state: [
+                vec![0.0, 10.0, 20.0, 200.0, 210.0, 220.0],
+                vec![0.0, 5.0, -5.0, 0.0, 5.0, -5.0],
+                vec![1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+                vec![0.0, 0.5, 0.0, 0.0, 0.0, 0.0],
+                vec![0.0; 6],
+                vec![0.0; 6],
+            ],
+            r: vec![7.0, 4.0, 2.0, 7.0, 4.0, 2.0],
+            role: vec![2, 0, 1, 2, 0, 1],
+            group: vec![0, 0, 0, 1, 1, 1],
+            anchors: vec![0.0, 0.0, 0.0, 250.0, 0.0, 0.0],
+            links: vec![0, 1, 0, 2, 3, 4, 1, 4],
+        }
+    }
+
+    /// Calls the force export on `g` with the stated sizes.
+    fn call_force(g: &mut AbiGraph, n: usize, n_groups: usize, n_links: usize) -> i32 {
+        let [x, y, z, vx, vy, vz] = &mut g.state;
+        // SAFETY: the buffers have the lengths the arguments state, or the call refuses them before reading.
+        unsafe {
+            atlas_force_layout(
+                n,
+                x.as_mut_ptr(),
+                y.as_mut_ptr(),
+                z.as_mut_ptr(),
+                vx.as_mut_ptr(),
+                vy.as_mut_ptr(),
+                vz.as_mut_ptr(),
+                g.r.as_ptr(),
+                g.role.as_ptr(),
+                g.group.as_ptr(),
+                n_groups,
+                g.anchors.as_ptr(),
+                n_links,
+                g.links.as_ptr(),
+                1.5,
+                1.0,
+                12,
+            )
+        }
+    }
+
+    fn state_bits(g: &AbiGraph) -> Vec<u64> {
+        g.state.iter().flatten().map(|v| v.to_bits()).collect()
+    }
+
+    #[test]
+    fn force_abi_writes_the_kernel_s_layout() {
+        let mut g = six();
+        let mut want = g.state.clone();
+        let role = [Role::Hub, Role::Node, Role::Mover].repeat(2);
+        let anchors = [[0.0, 0.0, 0.0], [250.0, 0.0, 0.0]];
+        let links: Vec<ForceLink> = g
+            .links
+            .chunks_exact(2)
+            .map(|l| ForceLink { a: l[0], b: l[1] })
+            .collect();
+        let p = ForceParams {
+            r: &g.r,
+            role: &role,
+            group: &g.group,
+            anchors: &anchors,
+            spread: 1.5,
+            alpha: 1.0,
+        };
+        let [x, y, z, vx, vy, vz] = &mut want;
+        let mut st = ForceState {
+            x,
+            y,
+            z,
+            vx,
+            vy,
+            vz,
+        };
+        crate::force_layout(&mut st, &links, &p, 12, Isa::Scalar).unwrap();
+        assert_ne!(want, g.state, "the layout moved nothing");
+        assert_eq!(call_force(&mut g, 6, 2, 4), 0);
+        assert_eq!(
+            state_bits(&g),
+            want.iter()
+                .flatten()
+                .map(|v| v.to_bits())
+                .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn force_abi_errors_write_nothing() {
+        let before = state_bits(&six());
+        // an unknown role; a group without an anchor; a link to a node that is not there
+        let mut g = six();
+        g.role[4] = 3;
+        assert_eq!(call_force(&mut g, 6, 2, 4), 13);
+        let mut g = six();
+        g.group[2] = 2;
+        assert_eq!(call_force(&mut g, 6, 2, 4), 12);
+        assert_eq!(call_force(&mut g, 6, 1, 4), 12);
+        let mut g = six();
+        g.links[7] = 6;
+        assert_eq!(call_force(&mut g, 6, 2, 4), 12);
+        assert_eq!(state_bits(&g), before);
+        // more bytes than one buffer may hold: positions, anchors or links
+        let mut g = six();
+        for (n, n_groups, n_links) in [
+            (isize::MAX as usize / 8 + 1, 2, 4),
+            (6, isize::MAX as usize / 24 + 1, 4),
+            (6, 2, isize::MAX as usize / 8 + 1),
+        ] {
+            assert_eq!(
+                call_force(&mut g, n, n_groups, n_links),
+                8,
+                "{n} {n_groups} {n_links}"
+            );
+        }
+        assert_eq!(state_bits(&g), before);
+    }
+
+    #[test]
+    fn force_abi_refuses_null_and_misaligned_pointers() {
+        let mut g = six();
+        let before = state_bits(&g);
+        for k in 0..11 {
+            for bad in [true, false] {
+                let [x, y, z, vx, vy, vz] = &mut g.state;
+                let mut m = [
+                    x.as_mut_ptr(),
+                    y.as_mut_ptr(),
+                    z.as_mut_ptr(),
+                    vx.as_mut_ptr(),
+                    vy.as_mut_ptr(),
+                    vz.as_mut_ptr(),
+                ];
+                let (mut r, mut role, mut group) =
+                    (g.r.as_ptr(), g.role.as_ptr(), g.group.as_ptr());
+                let (mut anchors, mut links) = (g.anchors.as_ptr(), g.links.as_ptr());
+                match k {
+                    0..=5 => {
+                        m[k] = if bad {
+                            std::ptr::null_mut()
+                        } else {
+                            m[k].wrapping_byte_add(4)
+                        }
+                    }
+                    6 => {
+                        r = if bad {
+                            std::ptr::null()
+                        } else {
+                            r.wrapping_byte_add(4)
+                        }
+                    }
+                    7 => {
+                        role = if bad {
+                            std::ptr::null()
+                        } else {
+                            role.wrapping_byte_add(2)
+                        }
+                    }
+                    8 => {
+                        group = if bad {
+                            std::ptr::null()
+                        } else {
+                            group.wrapping_byte_add(2)
+                        }
+                    }
+                    9 => {
+                        anchors = if bad {
+                            std::ptr::null()
+                        } else {
+                            anchors.wrapping_byte_add(4)
+                        }
+                    }
+                    _ => {
+                        links = if bad {
+                            std::ptr::null()
+                        } else {
+                            links.wrapping_byte_add(2)
+                        }
+                    }
+                }
+                // SAFETY: a refused pointer is not read; the others have the stated lengths.
+                let rc = unsafe {
+                    atlas_force_layout(
+                        6, m[0], m[1], m[2], m[3], m[4], m[5], r, role, group, 2, anchors, 4,
+                        links, 1.5, 1.0, 12,
+                    )
+                };
+                assert_eq!(rc, 9, "pointer {k}, null {bad}");
+            }
+        }
+        assert_eq!(state_bits(&g), before);
+    }
+
+    #[test]
+    fn force_abi_takes_an_empty_graph() {
+        let null = std::ptr::null_mut::<f64>();
+        // SAFETY: no buffer of length 0 is read or written.
+        let rc = unsafe {
+            atlas_force_layout(
+                0,
+                null,
+                null,
+                null,
+                null,
+                null,
+                null,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                0,
+                std::ptr::null(),
+                1.0,
+                1.0,
+                220,
+            )
+        };
+        assert_eq!(rc, 0);
     }
 }
