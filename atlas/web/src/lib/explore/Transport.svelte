@@ -48,9 +48,6 @@
   let log = $state(false)
   let frame = 0
   let root: HTMLElement | undefined = $state()
-  /** the transport's width: narrower than PANEL.transportWide, its second row */
-  let width = $state(0)
-  const narrow = $derived(width > 0 && width < PANEL.transportWide)
 
   const map = $derived(timeMap(t0, t1, log ? logUnit : null))
   const at = $derived(map.pos(t))
@@ -122,7 +119,9 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="transport" class:narrow data-testid="transport" bind:this={root} bind:clientWidth={width} style:height="{narrow ? PANEL.transportNarrow : PANEL.transport}px">
+<!-- the box whose width picks the transport's rows (a container query: no script, no resize loop) -->
+<div class="transport-box" style:--h-wide="{PANEL.transport}px" style:--h-narrow="{PANEL.transportNarrow}px">
+<div class="transport" data-testid="transport" bind:this={root}>
   <button type="button" class="play primary" aria-label={playing ? 'Pause' : 'Play'} data-testid="play" onclick={toggle}>{playing ? '❚❚' : '▶'}</button>
   <button type="button" class="icon back ghost" aria-label="Back to the start" title="Back to the start" onclick={restart}>
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 5v14M19 5l-10 7 10 7z" /></svg>
@@ -160,18 +159,16 @@
     </div>
   </div>
 </div>
+</div>
 
 <style>
   /* fixed rows (its height is PANEL's): the controls 34 px, the words one 13 px line; the layout by the transport's
      width alone, so no browser's metrics make it wrap */
+  .transport-box { container-type: inline-size; }
   .transport {
-    box-sizing: border-box; display: grid; align-items: center; gap: 4px 10px; padding: 8px 14px; border-top: 1px solid var(--atlas-border); background: var(--atlas-surface);
+    box-sizing: border-box; height: var(--h-wide); display: grid; align-items: center; gap: 4px 10px; padding: 8px 14px; border-top: 1px solid var(--atlas-border); background: var(--atlas-surface);
     grid-template-columns: 40px 36px 36px 84px minmax(160px, 1fr) auto auto auto; grid-template-rows: 34px 13px;
     grid-template-areas: 'play back loop time scrub speed seg end' '. . . . words words words words';
-  }
-  .transport.narrow {
-    grid-template-columns: 40px 36px 36px 84px minmax(0, 1fr); grid-template-rows: 34px 13px 32px;
-    grid-template-areas: 'play back loop time scrub' 'words words words words words' 'tools tools tools tools tools';
   }
   .play { grid-area: play; }
   .back { grid-area: back; }
@@ -181,8 +178,7 @@
   .speed { grid-area: speed; }
   .seg { grid-area: seg; }
   .end { grid-area: end; }
-  .narrow .tools { grid-area: tools; display: flex; align-items: center; gap: 10px; min-width: 0; }
-  .narrow .end { margin-left: auto; }
+
   .play { width: 40px; height: 34px; padding: 0; font-size: 0.95rem; }
   .icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 34px; padding: 0; color: var(--atlas-ink); }
   .icon svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -193,7 +189,6 @@
   .scrub-col { grid-area: scrub; min-width: 0; }
   .scrubber { --thumb: 18px; position: relative; height: 30px; }
   .tick-words { grid-area: words; padding-left: calc(18px / 2); font-size: var(--pkv-text-xs); line-height: 13px; white-space: nowrap; color: var(--atlas-ink-2); }
-  .narrow .tick-words { padding-left: 0; }
   .track { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 12px; height: 6px; border-radius: 3px; background: var(--atlas-surface-2); border: 1px solid var(--atlas-border); box-sizing: border-box; overflow: hidden; }
   .done { height: 100%; background: var(--atlas-accent); }
   .marks { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 0; bottom: 0; }
@@ -215,4 +210,16 @@
   .end { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
   .status { max-width: 27em; font-size: var(--pkv-text-xs); line-height: 1.3; color: var(--atlas-ink-2); }
   .sources { white-space: nowrap; }
+  /* narrower than PANEL.transportWide (a container query cannot read a variable; tests/unit/explore.test.ts keeps the
+     two the same): the speed, the time axis, the state and the sources on a row of their own, the words across. Last,
+     so it overrides the rules above of the same weight */
+  @container (width < 1100px) {
+    .transport {
+      height: var(--h-narrow); grid-template-columns: 40px 36px 36px 84px minmax(0, 1fr); grid-template-rows: 34px 13px 32px;
+      grid-template-areas: 'play back loop time scrub' 'words words words words words' 'tools tools tools tools tools';
+    }
+    .tools { grid-area: tools; display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .end { margin-left: auto; }
+    .tick-words { padding-left: 0; }
+  }
 </style>

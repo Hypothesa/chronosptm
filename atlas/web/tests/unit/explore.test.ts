@@ -1,6 +1,7 @@
 // The Explorer's page state (src/lib/explore/url.ts), its panel sizes (panels.ts), the curve cards' values and CSV
 // (cards.ts) and the re-opening of an evicted model (model.ts), in node. INVENTED names and values throughout.
 import { describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import type { Entity, Measurement, Trajectory } from '../../src/lib/data/types'
 import type { Knobs, ModelHandle, Parity, SimResult } from '../../src/lib/engine/types'
 import { buildGraph } from '../../src/lib/explore/graph'
@@ -83,6 +84,10 @@ describe('the page state in the URL', () => {
 
 // ------------------------------------------------------------------ panels.ts
 describe('panel sizes', () => {
+  it("the transport's container query is at PANEL.transportWide (CSS cannot read the token)", () => {
+    const css = readFileSync('src/lib/explore/Transport.svelte', 'utf8')
+    expect([...css.matchAll(/@container \(width < (\d+)px\)/g)].map((m) => Number(m[1]))).toEqual([PANEL.transportWide])
+  })
   it("clampSizes keeps the curves' minimum and the knobs' limits on small and large viewports", () => {
     // a large viewport: the band may grow to the room left after the curves' 240 px
     expect(clampSizes({ bandHeight: 2000, knobsWidth: 2000 }, { height: 900 })).toEqual({ bandHeight: 900 - PANEL.curvesMin, knobsWidth: PANEL.knobsMax })
