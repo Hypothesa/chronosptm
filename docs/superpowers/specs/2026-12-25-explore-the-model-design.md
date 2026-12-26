@@ -171,12 +171,17 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
 - **Scale: fold change by default, log2 fold change as an option** (the user, 2026-12-26: model output and data are
   positive in general, so a log2 line is not the default view). A control at the bottom of the knobs panel,
   `Scale: Fold change | log2 fold change`, sets one scale for the whole Explorer: the curve cards (measured, as fitted,
-  your change, the dose lines and the Δ view), the network band (sparklines, the node and edge hover cards' numbers)
-  and the CSV.
+  your change, the dose lines and the Δ view), the network band (sparklines, the node hover card's numbers) and the
+  CSV. An edge's weight is a model parameter, not a fold change: the edge card shows it the same on both scales and
+  says so.
   - Fold change (default): model lines are the fold change over t = 0, positive; measured values stored as log2 fold
     change are drawn as 2^value and named so ("measured, as fold change from its log2 values (computed by the
     atlas)"); measured values stored as fold change are drawn as they are. A value at or below the solver's tolerance
-    is drawn as it is (no gap on this scale).
+    is drawn as it is (no gap on this scale), but its number is never shown as if it were a measurement: the hover
+    and node cards say "at the solver's floor (≤ atol 1e-8)" in place of its digits, the card says once that such
+    values are drawn as they are, and the CSV keeps the number and names the floor in the column. Whether a value is at
+    the floor, and whether a line moves beyond the engine's tolerance, is judged on amounts (the tolerance is stated in
+    amounts), whatever the view scale.
   - log2 fold change: today's view — log2 of each line, a value at or below the tolerance a gap with its note, a
     measured value ≤ 0 has no log2 and is left out, counted.
   - The distance to the measured data does not change with the scale: it stays on the comparison scale of
@@ -237,7 +242,9 @@ and nothing that phoskintime-vis, kinopt-vis or tfopt-vis already show.
       and bumps stacked from top to bottom as the dose grows. Your change, measured values and change points are not
       drawn in this view, and a line says so (the user: Δ is for the dose response; no residuals). The axis reads "Δ <scale> from as fitted (computed by
       the atlas)"; a time where either value is missing is a gap, never zero; the same
-      label rules hold; the CSV names each Δ column so. It is in the link (`dd=1`) and is off by default;
+      label rules hold, except that in Δ there is no fixed reference line: each dose line is weighed against the span
+      of the lines drawn before it (25 % first), so a line runs to the edge only when it alone would widen that span
+      more than 3×; the CSV names each Δ column so. It is in the link (`dd=1`) and is off by default;
   - no "Add an experiment" menu.
 - **How an experiment becomes a model change:** each maps to values of the lifted parameters (built in F2).
 - **Parameters:** every row of the run's `tables/parameters.parquet`, grouped by layer. Each slider shows the bounds,
