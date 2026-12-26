@@ -5,7 +5,10 @@
 // levels and the node card's numbers) and the CSV. It never sets the distance to the measured data, which stays on the
 // comparison scale of compute/residuals.ts.
 // - Fold change: a fold change is drawn as it is, a value at or below the solver's tolerance too (no gap on this
-//   scale); a log2 fold change is drawn as 2^value, computed by the atlas.
+//   scale), but its number is never shown as if it were a measurement: a card says "at the solver's floor (≤ atol
+//   1e-8)" in its place (floorWords); a log2 fold change is drawn as 2^value, computed by the atlas.
+// - At the floor is judged on the engine's amounts, where the tolerance is stated (atFloor: amount ≤ atol, a simulated
+//   fold change v / b at v / b ≤ atol / b), the same rule on both scales.
 // - log2 fold change: a log2 fold change is drawn as it is; a fold change as its log2, computed by the atlas, where it
 //   has one: a value at or below the solver's tolerance (the solver's noise) or ≤ 0 has none, a gap, with its reason.
 // - A value that is neither (a stored unit, the model's own amounts) is not a fold change: drawn as it is on both.
@@ -45,6 +48,14 @@ export function kindOf(unit: string | null | undefined): ValueKind | null {
   return null
 }
 
+/** Whether a simulated value is at the solver's floor: at or below its absolute tolerance on the value's own scale (a
+ *  fold change v / b: atol / b, so the amount v ≤ atol), negative amounts included. `atol` null: not the solver's value,
+ *  never at its floor. One rule for both scales (toView's AT_FLOOR, the cards and the band). */
+export const atFloor = (value: number, atol: number | null): boolean => atol !== null && value <= atol
+
+/** A value at the solver's floor, in a card's words in place of its digits; `atol` the run's own (solverAtol). */
+export const floorWords = (atol: number | null) => `at the solver's floor (≤ atol ${atol ?? 'not stated'})`
+
 /** Whether a value of this kind is put on the scale by the atlas (a conversion), rather than drawn as it is. */
 export const converts = (from: ValueKind | null, to: ViewScale): boolean => from !== null && from !== DRAWS[to]
 
@@ -63,7 +74,7 @@ export function toView(value: number | null, from: ValueKind, to: ViewScale, ato
     const v = 2 ** value
     return Number.isFinite(v) ? { v } : { v: null, why: TOO_LARGE }
   }
-  if (atol !== null && value <= atol) return { v: null, why: AT_FLOOR }
+  if (atFloor(value, atol)) return { v: null, why: AT_FLOOR }
   if (value <= 0) return { v: null, why: NO_LOG2 }
   return { v: Math.log2(value) }
 }

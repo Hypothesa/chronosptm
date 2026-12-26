@@ -6,7 +6,9 @@ import type { Knobs, ModelHandle, Parity, SimResult } from '../../src/lib/engine
 import { buildGraph } from '../../src/lib/explore/graph'
 import { DEFAULT_STATE, readState, withDelta, writeState, type ExploreState } from '../../src/lib/explore/url'
 import { clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } from '../../src/lib/explore/panels'
-import { cardCurves, cardNodes, curvesCsv, DELTA_NOTE, deltaLines, modelEntities, resolveEntity, solverAtol, storedResult, type CardContext } from '../../src/lib/explore/cards'
+import { cardCurves, cardNodes, curvesCsv, DELTA_NOTE, deltaLines, modelEntities, resolveEntity, scaledCurves, solverAtol, storedResult, type CardContext } from '../../src/lib/explore/cards'
+import { deltaDomain } from '../../src/lib/explore/dosefan'
+import { nodeCard } from '../../src/lib/explore/netFrame'
 import { openSafely, simulateHeld } from '../../src/lib/explore/model'
 import { IntegrityError } from '../../src/lib/data/snapshot'
 import { WasmRefused } from '../../src/lib/wasm/load'
@@ -433,7 +435,7 @@ describe('the curve cards', () => {
 
   it('a missing value on either side is a gap in Δ', () => {
     const fitted = [{ t: 0, y: 0 }, { t: 30, y: null }, { t: 60, y: 1 }, { t: 90, y: 2 }]
-    const dose = { label: 'your change, dose 50 %', pct: 50, pts: [{ t: 0, y: 0 }, { t: 30, y: 0.5 }, { t: 60, y: null }, { t: 90, y: 2 }], below: [], noFold: null }
+    const dose = { label: 'your change, dose 50 %', pct: 50, pts: [{ t: 0, y: 0 }, { t: 30, y: 0.5 }, { t: 60, y: null }, { t: 90, y: 2 }], below: [], atFloor: [], noFold: null }
     expect(deltaLines(fitted, [dose])[0].pts).toEqual([{ t: 0, y: 0 }, { t: 30, y: null }, { t: 60, y: null }, { t: 90, y: 0 }])
     // a time as fitted does not have, or a value that is not finite: a gap, never zero
     expect(deltaLines([{ t: 0, y: 1 }], [{ ...dose, pts: [{ t: 0, y: Infinity }, { t: 5, y: 1 }] }])[0].pts).toEqual([{ t: 0, y: null }, { t: 5, y: null }])
@@ -443,7 +445,7 @@ describe('the curve cards', () => {
   it('Δ on fold change is FC_dose − FC_fitted', () => {
     // on a card whose lines are fold changes: the difference of the fold changes, at each time
     const fitted = [{ t: 0, y: 1 }, { t: 30, y: 2 }, { t: 60, y: 4 }]
-    const dose = (pct: number, ys: number[]) => ({ label: `your change, dose ${pct} %`, pct, pts: ys.map((y, i) => ({ t: fitted[i].t, y })), below: [], noFold: null })
+    const dose = (pct: number, ys: number[]) => ({ label: `your change, dose ${pct} %`, pct, pts: ys.map((y, i) => ({ t: fitted[i].t, y })), below: [], atFloor: [], noFold: null })
     const d = deltaLines(fitted, [dose(25, [1, 1.75, 3.5]), dose(100, [1, 1, 1.5])])
     expect(d.map((x) => x.pts.map((p) => p.y))).toEqual([[0, -0.25, -0.5], [0, -1, -2.5]])
     // on log2 fold change the same arithmetic is the difference of the log2 values
@@ -625,17 +627,53 @@ describe('the curve cards on a scale', () => {
     expect(cardCurves(node('site:P1_S_5'), ctx({ doses, delta: true })).deltaNotes![0]).toBe(DELTA_NOTE)
   })
 
-  it('in the Δ view, “no dose moves this curve” is judged on the scale it is drawn on', () => {
+  it('stillness is judged on amounts, whatever the view scale', () => {
     const tol = { atol: 1e-8, rtol: 1e-8, factor: 100 }
-    // as fitted falls to 2e-8 by 60 min (above atol); every dose stays within the engine's rule of it in amounts and in
-    // fold change, but its log2 is 1.6 above as fitted's there
+    const words = 'no dose moves this curve beyond the engine’s tolerance (atol 1e-8, rtol 1e-8, factor 100)'
+    // as fitted falls to 2e-8 by 60 min; every dose stays within the engine's rule of it in amounts (|6e-8 − 2e-8| ≤
+    // 100 · (1e-8 + 1e-8 · 2e-8)), the tolerance being stated in amounts: still on both scales, though its log2 is 1.6
+    // above as fitted's there
     const fitted = sim({ X_P1_S_5: [0.5, 1, 2e-8] })
     const doses = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1 + 1e-8, 6e-8] }) }))
-    const fc = cardCurves(node('site:P1_S_5'), ctx({ fitted, doses, delta: true, tol }))
-    expect(fc.deltaStill).toBe('no dose moves this curve beyond the engine’s tolerance (atol 1e-8, rtol 1e-8, factor 100)')
+    for (const scale of ['fc', 'log2'] as const) expect(cardCurves(node('site:P1_S_5'), ctx({ scale, fitted, doses, delta: true, tol })).deltaStill, scale).toBe(words)
+    // drawn all the same, and the axis widens to hold it: no line is cut off unsaid
     const log2 = cardCurves(node('site:P1_S_5'), ctx({ scale: 'log2', fitted, doses, delta: true, tol }))
     expect(log2.deltas![3].pts[2].y).toBeCloseTo(Math.log2(3), 9)
-    expect(log2.deltaStill).toBeNull()
+    const d = deltaDomain(log2.deltas!.map((x) => x.pts.map((p) => p.y)), true)
+    expect([d.lo, d.off]).toEqual([0, [false, false, false, false]])
+    expect(d.hi).toBeCloseTo(Math.log2(3), 9)
+    // a dose that moves the amounts beyond the rule is a dose response on both scales, however small it looks there
+    const moved = [0.25, 0.5, 0.75, 1].map((fraction) => ({ fraction, result: sim({ X_P1_S_5: [0.5, 1, 2e-8 + 1e-5] }) }))
+    for (const scale of ['fc', 'log2'] as const) expect(cardCurves(node('site:P1_S_5'), ctx({ scale, fitted, doses: moved, delta: true, tol })).deltaStill, scale).toBeNull()
+  })
+
+  it("on fold change a value at the solver's floor is drawn and shown as at the floor, never as digits", () => {
+    const tol = { atol: 1e-8, rtol: 1e-8, factor: 100 }
+    const fitted = ctx().fitted!
+    // your change falls to the solver's noise: amounts of 1e-12 at 30 min and −1e-40 at 60, at or below atol 1e-8
+    const changed = sim({ ...Object.fromEntries([...fitted.series].map(([k, v]) => [k, [...v]])), X_P1_S_5: [0.5, 1e-12, -1e-40] })
+    const c = cardCurves(node('site:P1_S_5'), ctx({ changed }))
+    // drawn as it is (no gap on fold change), judged on the amounts
+    expect(c.changed!.map((p) => p.y)).toEqual([1, 2e-12, -2e-40])
+    expect(c.below.changed).toEqual([])
+    expect(c.atFloor).toEqual({ fitted: [], changed: [{ from: 30, to: 60, end: true }] })
+    // the card says once that such values are drawn as they are
+    expect(c.floorDrawn).toBe("values at the solver's floor (≤ atol 1e-8) are drawn as they are, not as measured values")
+    expect(cardCurves(node('site:P1_S_5'), ctx()).floorDrawn).toBeNull()
+    // the CSV keeps the numbers and names the floor in the column
+    const csv = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')
+    expect(csv[1]).toContain(`"GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0) · fold change over t = 0 · at the solver's floor (≤ atol 1e-8) from t ≈ 30 min on, kept as it is"`)
+    const col = csv[1].split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).findIndex((h) => h.includes('your change'))
+    expect(csv.slice(2).map((r) => r.split(',')[col])).toEqual(['1', '2e-12', '-2e-40'])
+    // the band's hover card: the words in place of the digits, ▼ from the amounts, on the run's own atol
+    const scaled = scaledCurves(fitted, changed, { knobs: KNOBS, parity: PARITY, units: {}, fittedFrom: 'simulated', scale: 'fc' })
+    expect(nodeCard(node('site:P1_S_5'), fitted, changed, 30, { tolerance: tol, timeUnit: 'min', scaled }).rows).toEqual([
+      { label: 'as fitted', value: '2' }, { label: 'your change', value: "at the solver's floor (≤ atol 1e-8)", dir: -1 },
+    ])
+    expect(nodeCard(node('site:P1_S_5'), fitted, changed, 60, { tolerance: tol, timeUnit: 'min', scaled }).rows[1].value).toBe("at the solver's floor (≤ atol 1e-8)")
+    // on log2 fold change they are gaps, said as before, and no line says they are drawn
+    const lg = cardCurves(node('site:P1_S_5'), ctx({ changed, scale: 'log2' }))
+    expect([lg.floorDrawn, lg.below.changed, lg.atFloor.changed]).toEqual([null, [{ from: 30, to: 60, end: true }], []])
   })
 })
 

@@ -32,8 +32,7 @@
         {#if edge.param === null}
           <td>none: this edge has no parameter in the model</td>
         {:else}
-          <!-- a parameter of the model, not a curve: the same whatever the page's scale -->
-          <td>{edge.value === null ? 'no value' : fmtNum(edge.value)} as fitted <span class="param">({edge.param}; a parameter, on no curve's scale)</span></td>
+          <td>{edge.value === null ? 'no value' : fmtNum(edge.value)} as fitted <span class="param">({edge.param})</span><br /><span class="param" data-testid="edge-weight-scale">a model parameter, not a fold change: the same on both scales</span></td>
         {/if}
       </tr>
     </tbody>

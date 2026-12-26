@@ -2,7 +2,7 @@
 // lines that end together share a label, and a line that would stretch the y axis more than 3× runs off the chart
 // with its value in words. Invented numbers, modelled on the S5 card of the demo run (100 % plunging toward −20).
 import { describe, expect, it } from 'vitest'
-import { deltaDomain, fanDomain, fitLabels, flatPad, labelText, offWords, placeLabels, shareLabels } from '../../src/lib/explore/dosefan'
+import { deltaDomain, fanDomain, fitLabels, flatPad, labelText, leaderOf, offWords, placeLabels, shareLabels } from '../../src/lib/explore/dosefan'
 
 describe('the dose fan', () => {
   it('labels: spread apart by at least the gap, in their order, inside the plot; a moved label has a leader', () => {
@@ -114,5 +114,24 @@ describe('the dose fan', () => {
     expect(deltaDomain([[0, 2e-7], [0, -1e-7]], true)).toEqual({ lo: 0, hi: 0, off: [false, false] })
     // … and never a line clipped without words: one that would leave it widens the axis
     expect(deltaDomain([[0, 500], [0, -20]], true)).toEqual({ lo: -20, hi: 500, off: [false, false] })
+  })
+
+  it('Δ: the rule compounds, each dose line weighed against the span of the lines drawn before it (25 % first)', () => {
+    // each line under 3× the span of the lines before it: all are taken, though the last is 20× the 25 % line's span
+    expect(deltaDomain([[0, -1], [0, -2.5], [0, -7], [0, -20]], false)).toEqual({ lo: -20, hi: 0, off: [false, false, false, false] })
+    // a line that alone would widen that span more than 3× runs to the edge; the next is weighed against the lines drawn
+    expect(deltaDomain([[0, -1], [0, -2], [0, -6.1], [0, -5]], false)).toEqual({ lo: -5, hi: 0, off: [false, false, true, false] })
+  })
+
+  it('a leader joins its label to its line’s last point inside the plot, also for a line that ends before the run', () => {
+    // the plot's right edge at x 300; a line whose last value is at x 120: the leader starts there, at its height, never
+    // at the plot's edge at a height the line does not reach
+    expect(leaderOf({ x: 120, y: 80 }, 50, 300, false)).toEqual({ x1: 122, y1: 80, x2: 303, y2: 50 })
+    // at the label's own height too: a line that stops short is still joined to its label
+    expect(leaderOf({ x: 120, y: 50 }, 50, 300, false)).toEqual({ x1: 122, y1: 50, x2: 303, y2: 50 })
+    // a line that runs to the edge with its label at its end: none; moved or shared: a short one from its end
+    expect(leaderOf({ x: 300, y: 50 }, 50.3, 300, false)).toBeNull()
+    expect(leaderOf({ x: 300, y: 50 }, 62, 300, false)).toEqual({ x1: 302, y1: 50, x2: 303, y2: 62 })
+    expect(leaderOf({ x: 300, y: 50 }, 50, 300, true)).toEqual({ x1: 302, y1: 50, x2: 303, y2: 50 })
   })
 })

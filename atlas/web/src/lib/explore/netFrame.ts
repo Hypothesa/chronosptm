@@ -34,14 +34,15 @@ export type NetHover = { node: string } | { edge: Edge } | null
 /** As fitted and your change on the page's scale (scale.ts; cards.ts scaledCurves), on the results' own times: what
  *  the sparklines, the levels and the node card's numbers draw. NaN where a value has none on that scale. */
 export interface ScaledCurves {
-  /** the page's scale in words ("fold change") */
+  /** the page's scale in the band legend's words ("fold change", "log2 fold change (computed by the atlas)") */
   name: string
   fitted: SimResult
   changed: SimResult | null
   /** a species' curve's scale, in words ("fold change over t = 0") */
   words: (sbml: string) => string
-  /** why a species has no value on the scale at index i of as fitted or your change, in a hover card's words; null:
-   *  it has one, or none at all */
+  /** the words a hover card shows in place of a species' number at index i of as fitted or your change: why it has no
+   *  value on the scale, or that it is at the solver's floor ("at the solver's floor (≤ atol 1e-8)": drawn as it is,
+   *  never shown as digits); null: its number is shown (or it has no value at all) */
   why: (sbml: string, which: 'fitted' | 'changed', i: number) => string | null
 }
 
@@ -307,17 +308,18 @@ export interface NodeCard {
 
 /** The hover card of a node at t: as fitted, your change (when there is one), "constant" when both curves hold one
  *  value throughout, and the measured value nearest in time (when the page gives them); "no value" where there is
- *  none. With `scaled`, the numbers are on the page's scale, named, and a value with none there says why; ▲ or ▼
- *  always compare the engine's amounts. */
+ *  none. With `scaled`, the numbers are on the page's scale, named; a value with none there says why, and one at the
+ *  solver's floor says so in place of its digits; ▲ or ▼ always compare the engine's amounts. */
 export function nodeCard(n: Node, fitted: SimResult, changed: SimResult | null, t: number,
   o: { tolerance: Tolerance; timeUnit: string | null; measuredAt?: NetProps['measuredAt']; scaled?: ScaledCurves | null }): NodeCard {
   const show = (v: number | null) => (v === null ? 'no value' : fmtNum(v))
   const sc = o.scaled ?? null
-  /** the number on the page's scale at index i, or why there is none */
+  /** the number on the page's scale at index i, or the words in its place (no value there, at the solver's floor) */
   const said = (which: 'fitted' | 'changed', i: number, raw: number | null) => {
     if (!sc || n.sbml_id === null) return show(raw)
-    const v = valueAt(which === 'fitted' ? sc.fitted : sc.changed, n.sbml_id, i)
-    return v !== null ? fmtNum(v) : (sc.why(n.sbml_id, which, i) ?? 'no value')
+    const words = sc.why(n.sbml_id, which, i)
+    if (words !== null) return words
+    return show(valueAt(which === 'fitted' ? sc.fitted : sc.changed, n.sbml_id, i))
   }
   const fi = nearest(fitted.times, t)
   const f = valueAt(fitted, n.sbml_id, fi)

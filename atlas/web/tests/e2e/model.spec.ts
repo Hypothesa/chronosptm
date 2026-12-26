@@ -457,6 +457,9 @@ test.describe('the knobs', () => {
         return { l: r.left - 1, r: r.right + 1, t: r.top, b: r.bottom, text: 'playhead' }
       })
       const meet = (a: typeof head, b: typeof head) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b
+      // and none on the time axis's row of labels ("240 min")
+      const row = await c.getByTestId('x-tick').evaluateAll((els) => els.map((e) => e.getBoundingClientRect()).reduce((a, r) => ({ t: Math.min(a.t, r.top), b: Math.max(a.b, r.bottom) }), { t: Infinity, b: -Infinity }))
+      for (const b of boxes) expect(b.b <= row.t + 0.5 || b.t >= row.b - 0.5, `${b.text} on the time axis's labels`).toBe(true)
       for (let i = 0; i < boxes.length; i++) {
         expect(meet(boxes[i], head), `${boxes[i].text} on the playhead`).toBe(false)
         for (let j = i + 1; j < boxes.length; j++) expect(meet(boxes[i], boxes[j]), `${boxes[i].text} on ${boxes[j].text}`).toBe(false)
@@ -710,6 +713,7 @@ test.describe('the network band', () => {
       await page.mouse.move(at.x, at.y)
       const card = page.getByTestId('net-edge-card')
       await expect(card).toContainText('weight')
+      await expect(card).toContainText('a model parameter, not a fold change: the same on both scales')
       await expect(card).toContainText('no evidence row in this snapshot')
       // the card fits inside the open band
       const c = (await card.boundingBox())!, b = await box(page, 'net-scroll')
@@ -778,10 +782,11 @@ test('the scale control at the foot of the knobs panel switches the cards, the b
   expect(Math.abs(f.y + f.height - (k.y + k.height))).toBeLessThan(2)
   const card = page.getByTestId('card').first()
   await expect(card.locator('path.changed')).toHaveAttribute('d', /^M/)
-  // the cards: measured log2 values drawn as 2^value, named so; the solver's noise drawn as it is (no gap, no note)
+  // the cards: measured log2 values drawn as 2^value, named so; the solver's noise drawn as it is (no gap), said once
   await expect(card.locator('header .scale')).toHaveText('fold change over t = 0')
   await expect(card.getByTestId('legend')).toContainText('measured, as fold change from its log2 values (computed by the atlas)')
   await expect(card.getByText(/no log2 drawn there/)).toHaveCount(0)
+  await expect(card.getByTestId('card-note')).toContainText("values at the solver's floor (≤ atol 1e-8) are drawn as they are, not as measured values")
   const fcPath = await card.locator('path.changed').getAttribute('d')
   const chip = await card.getByTestId('distance').textContent()
   // the band: its hover card's numbers on fold change, named so
@@ -790,6 +795,12 @@ test('the scale control at the foot of the knobs panel switches the cards, the b
   const hover = page.getByTestId('net-node-card')
   await node.hover()
   await expect(hover.getByTestId('net-card-scale')).toHaveText('fold change over t = 0')
+  // the knocked-out site at the run's end: at the solver's floor, never its digits; ▼ from the engine's amounts
+  const changeRow = hover.locator('tr', { hasText: 'your change' })
+  await expect(changeRow.locator('td.num')).toHaveText("at the solver's floor (≤ atol 1e-8)▼")
+  await expect(changeRow.getByRole('img', { name: 'lower than as fitted' })).toBeVisible()
+  // its "(≤ atol 1e-8)" is never broken over two lines
+  expect(await changeRow.locator('.nb').evaluate((e) => e.getClientRects().length)).toBe(1)
   const fcRows = await hover.locator('td.num').allTextContents()
   expect(fcRows.length).toBeGreaterThan(1)
   await page.mouse.move(1, 1)
@@ -800,8 +811,10 @@ test('the scale control at the foot of the knobs panel switches the cards, the b
     return { text, header: text.split('\n').find((l) => l.startsWith('time (min),'))! }
   }
   const one = await header()
-  for (const name of ['GENEP1 S5 phospho · measured, as fold change from its log2 values (computed by the atlas), replicate r1 · fold change over t = 0', `GENEP1 S5 phospho · as fitted, ${LABEL} · fold change over t = 0`, `GENEP1 S5 phospho · your change, ${LABEL} · fold change over t = 0`])
+  for (const name of ['GENEP1 S5 phospho · measured, as fold change from its log2 values (computed by the atlas), replicate r1 · fold change over t = 0', `GENEP1 S5 phospho · as fitted, ${LABEL} · fold change over t = 0`])
     expect(one.header).toContain(`"${name}"`)
+  // your change keeps its numbers at the solver's floor, and its column names the floor
+  expect(one.header).toMatch(new RegExp(`"GENEP1 S5 phospho · your change, simulated by the atlas \\(sbmlsim-core 0\\.106\\.0\\) · fold change over t = 0 · at the solver's floor \\(≤ atol 1e-8\\) (from t ≈ [0-9.]+ min on|from t ≈ [0-9.]+ to [0-9.]+ min|at t ≈ [0-9.]+ min)[^"]*, kept as it is"`))
   expect(one.text).toContain('fold change from the measured log2 values')
   // log2 fold change: in the link, the cards, the band's hover card and the CSV
   await lg.click()
@@ -813,10 +826,11 @@ test('the scale control at the foot of the knobs panel switches the cards, the b
   expect(await card.locator('path.changed').getAttribute('d')).not.toBe(fcPath)
   // the distance stays on its own comparison scale
   await expect(card.getByTestId('distance')).toHaveText(chip!)
-  await expect(page.getByTestId('net-scale')).toHaveText('on log2 fold change')
+  await expect(page.getByTestId('net-scale')).toHaveText('on log2 fold change (computed by the atlas)')
   await node.hover()
   await expect(hover.getByTestId('net-card-scale')).toHaveText('log2 of fold change over t = 0, computed by the atlas')
   await expect.poll(() => hover.locator('td.num').allTextContents()).not.toEqual(fcRows)
+  await expect(changeRow.locator('td.num')).toHaveText("no log2: at or below the solver's tolerance (atol 1e-8)▼")
   await page.mouse.move(1, 1)
   const two = await header()
   for (const name of ['GENEP1 S5 phospho · measured, replicate r1 · log2_fc', `GENEP1 S5 phospho · as fitted, ${LABEL} · log2 of fold change over t = 0, computed by the atlas`])

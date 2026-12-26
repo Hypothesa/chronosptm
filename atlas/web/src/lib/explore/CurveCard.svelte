@@ -8,7 +8,7 @@
   import { fmtNum } from '../plots/segments'
   import type { CardCurves, Pt } from './cards'
   import { fmtDistance, type Distance } from './distance'
-  import { deltaDomain, fanDomain, fitLabels, flatPad, offWords, placeLabels, shareLabels } from './dosefan'
+  import { deltaDomain, fanDomain, fitLabels, flatPad, leaderOf, offWords, placeLabels, shareLabels } from './dosefan'
 
   let { card, t, t0, t1, timeUnit, height, chip = null }: {
     card: CardCurves
@@ -27,6 +27,8 @@
   /** the plot's box: what the card's title, legend and note leave */
   let boxH = $state(0)
   const ML = 46, MT = 8, MB = 22
+  /** the time axis's labels: their baseline below the plot */
+  const TICK_Y = 15
   /** a dose label as this browser lays it out (a hidden probe): its height and the width of a character; the labels
    *  are at least a line apart, the off-chart ones (with their halo) a line and the halo */
   let probe = $state<SVGTextElement | null>(null)
@@ -87,19 +89,21 @@
       const last = fan.off[i] ? undefined : d.pts.findLast((p) => finite(p.y))
       return last ? [{ y: y(last.y!), pct: d.pct, t: last.t }] : []
     })
-    // the column runs the svg's height: beside the plot, clear of both axes' labels
-    const top = Math.ceil(line.h / 2) + 1, bottom = plotH - Math.ceil(line.h / 2) - 1
+    // the column runs beside the plot, from the svg's top down to the plot's foot: never on the row of the time axis's
+    // labels below it ("240 min"), whatever the browser's font
+    const top = Math.ceil(line.h / 2) + 1, bottom = Math.max(top, MTd + ih + 2 - Math.ceil(line.h / 2))
     const groups = fitLabels(shareLabels(ends), top, bottom, GAP)
     return placeLabels(groups.map((g) => ({ y: g.y, text: g.text })), top, bottom, GAP).map((p) => {
       const members = ends.filter((e) => groups.find((g) => g.text === p.text)!.pcts.includes(e.pct))
-      // a leader runs from the plot's right edge, at its line's end, to the label: never across the plot, also for a
-      // line whose last value comes before the run's end
-      return { ...p, leaders: members.filter((e) => Math.abs(e.y - p.y) > 0.5 || members.length > 1).map((e) => ({ y: e.y })) }
+      // (their leaders are drawn from t: the column's width sets the plot's)
+      return { ...p, members }
     })
   })
   const MR = $derived(lines ? Math.max(14, 12 + Math.max(0, ...column.map((c) => c.text.length)) * line.ch) : 14)
   const iw = $derived(Math.max(10, width - ML - MR))
   const x = (v: number) => ML + ((v - t0) / (t1 - t0 || 1)) * iw
+  /** each label's leaders: to its line's last point inside the plot, also for a line that ends before the run */
+  const leaders = $derived(column.map((c) => c.members.map((e) => leaderOf({ x: x(e.t), y: e.y }, c.y, ML + iw, c.members.length > 1)).filter((l) => l !== null)))
   /** the words of the lines that run off the chart, in their rows outside the plot (clear of the lines, the playhead and
    *  both axes' labels), from where the line leaves, never into the label column */
   const offLabels = $derived.by(() => {
@@ -154,7 +158,7 @@
   const notes = $derived(
     dview
       ? (card.deltaNotes ?? [])
-      : [card.note, card.derivedWhy, ...card.foldNotes, ...card.floorNotes, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`)].filter((n): n is string => !!n),
+      : [card.note, card.derivedWhy, ...card.foldNotes, ...card.floorNotes, card.floorDrawn, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`)].filter((n): n is string => !!n),
   )
   const plotLabel = $derived(
     dview
@@ -200,7 +204,7 @@
           <text class="tick" x={ML - 6} y={y(v) + 3} text-anchor="end">{tick(v)}</text>
         {/each}
         {#each xTicks as v, i (i)}
-          <text class="tick" x={x(v)} y={MTd + ih + 15} text-anchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>{fmtNum(v)}{i === 2 && timeUnit ? ` ${timeUnit}` : ''}</text>
+          <text class="tick" data-testid="x-tick" x={x(v)} y={MTd + ih + TICK_Y} text-anchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>{fmtNum(v)}{i === 2 && timeUnit ? ` ${timeUnit}` : ''}</text>
         {/each}
         {#if dview}
           <path class="fitted" data-testid="zero-line" d={path(zero)} />
@@ -213,8 +217,8 @@
           <g clip-path="url(#{clipId})">
             {#each lines as d (d.pct)}<path class="dose" data-pct={d.pct} d={path(d.pts)} style:stroke-opacity={grade(d.pct)}><title>{d.label}{dview ? ', as change from as fitted' : ''}</title></path>{/each}
           </g>
-          {#each column as c (c.text)}
-            {#each c.leaders as l, k (k)}<line class="leader" x1={ML + iw + 1} y1={l.y} x2={ML + iw + 3} y2={c.y} />{/each}
+          {#each column as c, i (c.text)}
+            {#each leaders[i] ?? [] as l, k (k)}<line class="leader" x1={l.x1} y1={l.y1} x2={l.x2} y2={l.y2} />{/each}
             <text class="dose-label" data-testid="dose-label" x={ML + iw + 5} y={c.y} dominant-baseline="central">{c.text}</text>
           {/each}
           {#each offLabels as o (o.pct)}<text class="dose-label off" data-testid="dose-label" x={o.x} y={o.y} dominant-baseline="central">{o.text}</text>{/each}

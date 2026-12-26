@@ -399,9 +399,12 @@ describe('the band on a scale', () => {
       title: 'P1 S_5', kind: 'site', scale: 'log2 of fold change over t = 0, computed by the atlas',
       rows: [{ label: 'as fitted', value: '1' }, { label: 'your change', value: "no log2: at or below the solver's tolerance (atol 1e-8)", dir: -1 }],
     })
+    // on fold change, drawn as it is but never shown as digits: at the solver's floor, judged on the amount
     expect(nodeCard(n('site:P1_S_5'), FITTED, changed, 30, { tolerance: TOL, timeUnit: 'min', scaled: fc }).rows).toEqual([
-      { label: 'as fitted', value: '2' }, { label: 'your change', value: '1.000e-12', dir: -1 },
+      { label: 'as fitted', value: '2' }, { label: 'your change', value: "at the solver's floor (≤ atol 1e-8)", dir: -1 },
     ])
+    // the legend's words: the atlas computed the log2
+    expect([fc.name, lg.name]).toEqual(['fold change', 'log2 fold change (computed by the atlas)'])
     expect(nodeCard(n('mrna:P1'), FITTED, null, 10, { tolerance: TOL, timeUnit: 'min', scaled: on('fc', null) }).rows).toEqual([
       { label: 'as fitted', value: 'no fold change: its amount at the baseline time t = 0 is 0' },
     ])

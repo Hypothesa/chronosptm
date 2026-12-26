@@ -35,6 +35,26 @@ export function placeLabels(ends: LabelEnd[], top: number, bottom: number, gap: 
   return sorted.map((e, k) => ({ y: ys[k], text: e.text, end: e.y, leader: Math.abs(ys[k] - e.y) > 0.5 }))
 }
 
+/** A leader: from (x1, y1) to (x2, y2), in px. */
+export interface Leader {
+  x1: number
+  y1: number
+  x2: number
+  y2: number
+}
+
+/**
+ * The leader joining a dose label (in the column right of the plot, its centre at `labelY`) to its line: from that
+ * line's last point inside the plot (`end`, in px) to the label, so it always meets the line where the line is. Drawn
+ * where the label left that point's height, shares its words with another line, or the line ends before the plot's
+ * right edge (`edge`, in px); null where the label sits at the line's end.
+ */
+export function leaderOf(end: { x: number; y: number }, labelY: number, edge: number, shared: boolean): Leader | null {
+  const early = end.x < edge - 1
+  if (!early && !shared && Math.abs(end.y - labelY) <= 0.5) return null
+  return { x1: end.x + 2, y1: end.y, x2: edge + 3, y2: labelY }
+}
+
 /** Doses in words: three or more in a run of 25 % steps as a range ("25–100 %"), else a list ("25, 50 %"). */
 export function labelText(pcts: number[]): string {
   const run = pcts.length >= 3 && pcts.every((p, i) => i === 0 || p - pcts[i - 1] === 25)
