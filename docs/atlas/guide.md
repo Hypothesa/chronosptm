@@ -76,6 +76,9 @@ offers no knobs.
   alone (0 % is the model as fitted). Its **Δ** tickbox draws each dose as its change from as fitted.
 - **Time.** Play, loop, scrubber with a tick at each measured time, and speed, at the foot (log time is Scale's log x).
 - The network band, the curves and the knobs panel can each be hidden, and resized with their splitters.
+- **⧉** opens the network band, the curves or the knobs panel in a window of its own. The windows keep one view (a
+  change in either, the playhead, the network's pick); the Explorer shows **Dock back** where the panel was, and closing
+  the panel's window docks it back too. This needs the browser to allow pop-ups for the site.
 
 ### The knobs
 

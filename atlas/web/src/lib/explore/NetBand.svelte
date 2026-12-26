@@ -18,7 +18,7 @@
   import { PANEL } from './panels'
   import { contentRegion, fit, pan, pathBoxes, STEP, wheelFactor, zoomAt, type View } from './zoom'
 
-  let { open, height, fill, style, changes, graph, fitted, fittedFrom, changed, scaled = null, t, tolerance, evidence, timeUnit, measuredAt, waiting, ontoggle, onstyle, cp = false, oncp = () => {}, changepoints = null, dim, dimWords = null, onpick = undefined }: {
+  let { open, height, fill, style, changes, graph, fitted, fittedFrom, changed, scaled = null, t, tolerance, evidence, timeUnit, measuredAt, waiting, ontoggle, onstyle, cp = false, oncp = () => {}, changepoints = null, dim, dimWords = null, onpick = undefined, ondetach = undefined }: {
     open: boolean
     /** the open band's height in px, its bar included (ignored when `fill`) */
     height: number
@@ -54,6 +54,8 @@
     dimWords?: string | null
     /** a node picked in the drawing (a click, or Enter on it): the curves show it */
     onpick?: (nodeKeys: readonly string[]) => void
+    /** to its own window (detach.svelte.ts); none where it is in one, or the browser cannot */
+    ondetach?: () => void
   } = $props()
 
   let bodyW = $state(0)
@@ -162,6 +164,7 @@
         <span><svg width="16" height="8" aria-hidden="true"><line x1="1" x2="15" y1="4" y2="4" class="l-fit" /></svg>as fitted</span>
         {#if fittedFrom === 'simulated'}<span><svg width="16" height="8" aria-hidden="true"><line x1="1" x2="15" y1="4" y2="4" class="l-chg" /></svg>your change</span>{/if}
         {#if dim && dimWords}<span class="sim" data-testid="net-sim">{dimWords}</span>{/if}
+        {#if ondetach}<button type="button" class="ghost detach" aria-label="Open the network in its own window" title="Open in its own window" data-testid="detach-net" onclick={ondetach}>⧉</button>{/if}
         <Info label="About the network's drawing" testid="net-info">
           <span class="legend" data-testid="net-legend">
       <span><svg width="18" height="8" aria-hidden="true"><line x1="1" x2="17" y1="4" y2="4" class="l-fit" /></svg>as fitted{fittedFrom === 'stored' ? ', stored trajectories' : ''}</span>
@@ -224,6 +227,7 @@
   .bar > .key { margin-left: auto; flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; justify-content: flex-end; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); white-space: normal; }
   .key > span { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
   .key > span.sim { white-space: normal; }
+  .detach { padding: 0 6px; font-size: 0.95rem; line-height: 1.2; color: var(--atlas-ink-3); }
   /* in the small size: where the bar is narrow its words go on two lines, inside the bar, never cut */
   .bar > .cp-toggle { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); white-space: normal; line-height: 1.15; }
   .l-base { stroke: var(--atlas-border-strong); stroke-width: 1; }

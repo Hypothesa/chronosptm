@@ -40,6 +40,7 @@
   import { atlasProvenanceLines } from '../vendor/pkv/lib/export/settings'
   import { app } from '../vendor/pkv/lib/ui/state.svelte'
   import { keepTopBar } from '../lib/state.svelte'
+  import { CAN_DETACH, Detach, SOLO, SOLO_WORDS, type DetachMsg, type Solo } from '../lib/explore/detach.svelte'
 
   let { atlas, id, params }: { atlas: Atlas; id: string; params: Record<string, string> } = $props()
 
@@ -415,6 +416,46 @@
   /** the playhead: the link's time, else the end of the run; the transport moves it */
   let t = $derived(tUrl === null ? t1 : Math.min(Math.max(tUrl, t0), t1))
   const commitT = (v: number) => setState({ t: v === t1 ? null : +v.toPrecision(6) })
+
+  // ---------------------------------------------------------------- panels in their own windows (detach.svelte.ts)
+  function ondetachmsg(m: DetachMsg) {
+    if (m.type === 'hash') {
+      // another window of this Explorer shows another view of this model: this one takes it
+      if (m.hash !== location.hash && m.hash.startsWith(`#/model/${encodeURIComponent(id)}`)) {
+        history.replaceState(history.state, '', m.hash)
+        router.route = parseHash(location.hash)
+      }
+    } else if (m.type === 't') {
+      if (t !== m.t) t = m.t
+    } else if (m.type === 'picked') {
+      picked = m.keys
+    } else if (m.type === 'hello' && !SOLO) {
+      detach.detached[m.panel] = true
+      detach.post({ type: 'hash', hash: location.hash })
+      detach.post({ type: 't', t })
+      detach.post({ type: 'picked', keys: picked })
+    }
+  }
+  const detach = new Detach(ondetachmsg)
+  $effect(() => () => detach.destroy())
+  /** another window shares this view: this one says what it shows */
+  const paired = $derived(SOLO !== null || detach.detached.net || detach.detached.curves || detach.detached.knobs)
+  $effect(() => {
+    void params
+    if (paired) detach.post({ type: 'hash', hash: location.hash })
+  })
+  $effect(() => {
+    const v = t
+    if (paired) detach.post({ type: 't', t: v })
+  })
+  $effect(() => {
+    const keys = picked
+    if (paired) detach.post({ type: 'picked', keys })
+  })
+  /** a panel to its own window; where the browser refuses a window, said */
+  function detachPanel(panel: Solo) {
+    if (!detach.open(panel, location.hash)) app.toast = `This browser did not open a window for ${SOLO_WORDS[panel]}: allow pop-ups for this site to detach a panel.`
+  }
   const timeUnit = $derived(knobs?.time_unit ?? null)
   const measuredTimes = $derived(measuredTimesOf(knobs, data?.measured ?? [], t0, t1))
   const logUnit = $derived(firstPositive(measuredTimes, fitted?.times ?? null))
@@ -568,6 +609,11 @@
     <h1>Model not found</h1>
     <p>The snapshot has no run <code>{id}</code>.</p>
   </div>
+{:else if SOLO}
+  <!-- a panel in its own window (detach.svelte.ts): that panel alone, in step with its Explorer -->
+  <div class="solo" data-testid="solo-{SOLO}">
+    {#if SOLO === 'net'}{@render netBand(true, true)}{:else if SOLO === 'curves'}{@render curves(true)}{:else}{@render knobsPanel(true, () => {}, false)}{/if}
+  </div>
 {:else if zen}
   {#await import('../lib/zen/Zen.svelte') then { default: Zen }}
     <Zen
@@ -586,7 +632,7 @@
     </div>
   {/await}
 {:else}
-  <div class="explore" style:grid-template-columns="minmax(0, 1fr) auto {s.knobs === 'open' ? knobsW : PANEL.rail}px">
+  <div class="explore" style:grid-template-columns="minmax(0, 1fr) auto {s.knobs === 'open' && !detach.detached.knobs ? knobsW : PANEL.rail}px">
     <div class="hd">
       <ExploreHeader
         {atlas} run={data.run} siblings={data.siblings} {absolute} onshare={share} onexport={exportCsv} canExport={cards.length > 0}
@@ -595,28 +641,30 @@
       {@render headNotes()}
     </div>
     <div class="col" bind:clientHeight={colH}>
-      <NetBand
-        open={s.net === 'open'} height={bandShown} fill={s.plots === 'closed'} style={s.style} {changes}
-        {graph} {fitted} {fittedFrom} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {waiting}
-        ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })} {cp} oncp={(on) => setState({ cp: on })} changepoints={marks}
-        dim={simDim} dimWords={simDimWords} onpick={pick}
-      />
-      {#if s.net === 'open' && s.plots === 'open'}
+      {#if detach.detached.net}
+        {@render docked('net')}
+      {:else}
+        {@render netBand(s.net === 'open', s.plots === 'closed' || detach.detached.curves)}
+      {/if}
+      {#if s.net === 'open' && s.plots === 'open' && !detach.detached.net && !detach.detached.curves}
         <Splitter orientation="horizontal" bind:value={() => bandShown, (v) => (band = v)} min={limits.min} max={limits.max} initial={DEFAULT_SIZES.bandHeight} label="Network band height" testid="split-band" controls="explore-band" oncommit={keepSizes} />
       {/if}
-      <Curves
-        open={s.plots === 'open'} ontoggle={() => togglePanel('plots')} {entities} entity={chosen.entity} onentity={(entity) => { picked = null; setState({ entity }) }}
-        {view} onview={(v) => { picked = null; setState({ view: v }) }} picked={pickedWords} onunpick={() => (picked = null)} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => setState({ derived: on })} {phase}
-        chips={chipOf} drawn={changed ? changedKey : ''} {cp} oncp={(on) => setState({ cp: on })} {marks} {delta} {cpWhy} {similar}
-        logUnit={s.lx ? logUnit : null} logy={s.ly && scale === 'fc'}
-      />
+      {#if detach.detached.curves}
+        {@render docked('curves')}
+      {:else}
+        {@render curves(s.plots === 'open')}
+      {/if}
     </div>
-    {#if s.knobs === 'open'}
+    {#if s.knobs === 'open' && !detach.detached.knobs}
       <div class="split">
         <Splitter orientation="vertical" bind:value={knobsW} min={PANEL.knobsMin} max={PANEL.knobsMax} initial={DEFAULT_SIZES.knobsWidth} label="Knobs panel width" invert testid="split-knobs" controls="explore-knobs" oncommit={keepSizes} />
       </div>
     {/if}
-    {@render knobsPanel(s.knobs === 'open', (open) => setState({ knobs: open ? 'open' : 'closed' }), false)}
+    {#if detach.detached.knobs}
+      <aside class="knobs rail" data-testid="knobs" aria-label="Knobs">{@render docked('knobs')}</aside>
+    {:else}
+      {@render knobsPanel(s.knobs === 'open', (open) => setState({ knobs: open ? 'open' : 'closed' }), false)}
+    {/if}
     <div class="tr">
       <Transport bind:t {t0} {t1} {timeUnit} measured={measuredTimes} {logUnit} log={s.lx} {status} oncommit={commitT} changes={scrubCps} onsources={() => (drawer = 'sources')} />
     </div>
@@ -624,6 +672,31 @@
   <ModelCard {atlas} run={data.run} parity={data.parity} {knobs} {phase} why={unavailable} bind:open={() => drawer === 'card', (v) => (v ? (drawer = 'card') : shut('card'))} />
   <DataSources {atlas} sub="model {id}" studies={listed('study', data.run.study_key)} runs={listed('run', id)} curveSources={derivedShown} similar={simSources} bind:open={() => drawer === 'sources', (v) => (v ? (drawer = 'sources') : shut('sources'))} />
 {/if}
+
+{#snippet netBand(open: boolean, fill: boolean)}
+  <NetBand
+    {open} height={bandShown} {fill} style={s.style} {changes}
+    {graph} {fitted} {fittedFrom} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {waiting}
+    ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })} {cp} oncp={(on) => setState({ cp: on })} changepoints={marks}
+    dim={simDim} dimWords={simDimWords} onpick={pick} ondetach={SOLO || !CAN_DETACH ? undefined : () => detachPanel('net')}
+  />
+{/snippet}
+
+{#snippet curves(open: boolean)}
+  <Curves
+    open={open} ontoggle={() => togglePanel('plots')} ondetach={SOLO || !CAN_DETACH ? undefined : () => detachPanel('curves')} {entities} entity={chosen.entity} onentity={(entity) => { picked = null; setState({ entity }) }}
+    {view} onview={(v) => { picked = null; setState({ view: v }) }} picked={pickedWords} onunpick={() => (picked = null)} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => setState({ derived: on })} {phase}
+    chips={chipOf} drawn={changed ? changedKey : ''} {cp} oncp={(on) => setState({ cp: on })} {marks} {delta} {cpWhy} {similar}
+    logUnit={s.lx ? logUnit : null} logy={s.ly && scale === 'fc'}
+  />
+{/snippet}
+
+{#snippet docked(panel: Solo)}
+  <div class="docked" class:vertical-dock={panel === 'knobs'} data-testid="docked-{panel}" role="status">
+    <span>{SOLO_WORDS[panel]}: in its own window</span>
+    <button type="button" class="tonal" data-testid="dock-{panel}" onclick={() => detach.dock(panel)}>Dock back</button>
+  </div>
+{/snippet}
 
 {#snippet knobsPanel(open: boolean, fold: (open: boolean) => void, glass: boolean)}
   <aside class="knobs" class:rail={!open} class:lg-glass={glass} data-testid="knobs" id="explore-knobs" aria-label="Knobs">
@@ -641,7 +714,8 @@
         {:else}
           <b>Knobs</b>
         {/if}
-        <button type="button" class="ghost fold" aria-expanded="true" aria-controls="explore-knobs" aria-label="Hide the knobs" title="Hide the knobs" data-testid="knobs-toggle" onclick={() => fold(false)}>»</button>
+        {#if !SOLO && !glass && CAN_DETACH}<button type="button" class="ghost fold" aria-label="Open the knobs in their own window" title="Open in its own window" data-testid="detach-knobs" onclick={() => detachPanel('knobs')}>⧉</button>{/if}
+        {#if !SOLO}<button type="button" class="ghost fold" aria-expanded="true" aria-controls="explore-knobs" aria-label="Hide the knobs" title="Hide the knobs" data-testid="knobs-toggle" onclick={() => fold(false)}>»</button>{/if}
       </div>
       <div class="knobs-body" data-scroll-panel>
         {#if phase !== 'unavailable'}
@@ -688,6 +762,11 @@
 {/snippet}
 
 <style>
+  .solo { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--atlas-bg); }
+  .solo > :global(*) { flex: 1; min-height: 0; }
+  .docked { display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: var(--pkv-text-sm); color: var(--atlas-ink-2); background: var(--atlas-surface); border-bottom: 1px solid var(--atlas-border); }
+  .docked.vertical-dock { flex-direction: column; align-items: center; border: 0; padding: 10px 4px; writing-mode: vertical-rl; }
+  .docked.vertical-dock button { writing-mode: horizontal-tb; }
   .pad { padding: var(--pkv-space-4) var(--pkv-space-5); }
   .explore { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: 'hd hd hd' 'col split knobs' 'tr tr tr'; background: var(--atlas-bg); }
   .hd { grid-area: hd; }

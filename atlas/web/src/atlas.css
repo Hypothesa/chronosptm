@@ -125,3 +125,6 @@ pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border)
   .card, .box { break-inside: avoid; box-shadow: none; }
   a { color: inherit; }
 }
+
+/* a panel in its own window (detach.svelte.ts): the panel alone, no top bar (its Explorer's window has it) */
+html[data-solo] header.top { display: none; }

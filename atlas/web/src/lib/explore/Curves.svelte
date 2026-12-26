@@ -17,7 +17,7 @@
   import type { MatchSource } from './url'
   import type { SimPool } from './url'
 
-  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase: _phase, chips = null, drawn = '', cp = false, oncp = () => {}, marks = null, delta = false, cpWhy = null, similar = null, logUnit = null, logy = false, picked = null, onunpick = () => {} }: {
+  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase: _phase, chips = null, drawn = '', cp = false, oncp = () => {}, marks = null, delta = false, cpWhy = null, similar = null, logUnit = null, logy = false, picked = null, onunpick = () => {}, ondetach = undefined }: {
     open: boolean
     ontoggle: () => void
     entities: ModelEntity[]
@@ -28,6 +28,8 @@
     /** what the network's pick shows, in words (a node, or an edge's ends); null: the view's cards */
     picked?: string | null
     onunpick?: () => void
+    /** to its own window (detach.svelte.ts); none where it is in one, or the browser cannot */
+    ondetach?: () => void
     cards: CardCurves[]
     /** why there is no card */
     empty: string
@@ -187,6 +189,7 @@
           <button type="button" aria-pressed={!picked && view === v} onclick={() => onview(v)}>{label}</button>
         {/each}
       </span>
+      {#if ondetach}<button type="button" class="ghost detach" aria-label="Open the curves in their own window" title="Open in its own window" data-testid="detach-curves" onclick={ondetach}>⧉</button>{/if}
     </div>
     {#if cpLegend.length}
       <ul class="cp-legend" data-testid="cp-legend">
@@ -255,4 +258,5 @@
   .picked { display: inline-flex; align-items: center; gap: 4px; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); border: 1px solid var(--atlas-accent); border-radius: 999px; padding: 0 2px 0 8px; }
   .picked b { color: var(--atlas-accent); }
   .picked button { padding: 0 6px; line-height: 1.2; }
+  .detach { padding: 0 6px; font-size: 0.95rem; line-height: 1.2; color: var(--atlas-ink-3); }
 </style>

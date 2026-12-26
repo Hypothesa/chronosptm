@@ -2348,3 +2348,48 @@ test.describe('the network band: fit, zoom, pan and pick', () => {
     expect(page.url()).not.toContain('K10001')
   })
 })
+
+// The panels in their own windows (detach.svelte.ts): a panel's window shows it alone; the Explorer shows "in its own
+// window" with Dock back; the windows keep one view (the link, both ways); closing the window docks the panel back.
+test.describe('a panel in its own window', () => {
+  const link = (p: Page) => decodeURIComponent(new URL(p.url()).hash)
+  test('the network detached: one view in both windows; closing its window docks it back', async ({ page, go }) => {
+    await go(`${MODEL}?net=open`)
+    await answered(page)
+    const [win] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('detach-net').click()])
+    await win.waitForLoadState()
+    await expect(win.getByTestId('solo-net')).toBeVisible()
+    await expect(win.getByTestId('net-cascade')).toBeVisible()
+    await expect(win.locator('header.top')).toBeHidden()
+    await expect(page.getByTestId('docked-net')).toContainText('Network: in its own window')
+    await expect(page.getByTestId('net-band')).toHaveCount(0)
+    // the window's change reaches the Explorer's link
+    await win.getByRole('button', { name: 'SBGN', exact: true }).click()
+    await expect.poll(() => link(page)).toContain('style=sbgn')
+    // the Explorer's change reaches the window
+    await page.getByTestId('knobs').locator('[data-row="knockout:K10001"]').getByRole('switch').click()
+    await expect.poll(() => decodeURIComponent(new URL(win.url()).hash)).toContain('knockout')
+    await expect(win.getByTestId('net-changes')).toHaveText('1 change')
+    // the window closed: the network back in the Explorer
+    await win.close()
+    await expect(page.getByTestId('net-band')).toBeVisible()
+    await expect(page.getByTestId('docked-net')).toHaveCount(0)
+  })
+
+  test('the knobs and the curves detached; Dock back closes their windows', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    for (const panel of ['knobs', 'curves'] as const) {
+      const [win] = await Promise.all([page.waitForEvent('popup'), page.getByTestId(`detach-${panel}`).click()])
+      await win.waitForLoadState()
+      await expect(win.getByTestId(`solo-${panel}`)).toBeVisible()
+      await expect(page.getByTestId(`docked-${panel}`)).toBeVisible()
+      const closed = win.waitForEvent('close')
+      await page.getByTestId(`dock-${panel}`).click()
+      await closed
+      await expect(page.getByTestId(`docked-${panel}`)).toHaveCount(0)
+    }
+    await expect(page.getByTestId('knobs').getByRole('tab', { name: 'Experiments' })).toBeVisible()
+    await expect(page.getByTestId('card').first()).toBeVisible()
+  })
+})
