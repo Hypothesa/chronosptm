@@ -1274,11 +1274,14 @@ test.describe('the cards at 1024 and 1280 px', () => {
     }
   }
 
-  test('at 1024 × 768 every card keeps its plot and every word whole', async ({ page, go }) => {
+  test('at 1024 × 768, at full width and as narrow as beside the old sidebar, every card keeps its plot and every word whole', async ({ page, go }) => {
     await page.setViewportSize({ width: 1024, height: 768 })
     await go(MODEL)
     await answered(page)
     await everyView(page, '1024')
+    // the narrowest, shortest cards the site ever had: the old sidebar's 230 px off the Explorer, at 768 px tall
+    await narrowByOldSidebar(page)
+    await everyView(page, `1024, narrowed by ${OLD_SIDEBAR} px`)
   })
 
   test('at 1280 × 800 every card keeps its plot and every word whole', async ({ page, go }) => {
