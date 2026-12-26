@@ -10,14 +10,17 @@
 // - the same seeded series (lengths 0 to 1000, NaN on either side, padding, infinities, huge values) give
 //   bit-identical residual sums of squares and counts (atlas_rss_batch) in all of these, equal to a JavaScript
 //   reading of the canonical order (four accumulators by point index mod 4, (a0 + a1) + (a2 + a3), then the tail);
-// - the same seeded graphs (1 to 600 nodes, with and without movers, some with infinities, NaN, huge values) give
-//   bit-identical force layouts (atlas_force_layout: positions and velocities) in all of these, equal to a JavaScript
-//   reading of the canonical order (repulsion over j in four accumulators by j mod 4, (a0 + a1) + (a2 + a3), the
-//   cut-off as a mask; springs in link order; pull, damping and positions in node order);
+// - the same seeded graphs (1 to 600 nodes, with and without movers, some with nodes on cell boundaries and far
+//   outliers, some with infinities, NaN, huge values) give bit-identical force layouts (atlas_force_layout: positions
+//   and velocities) in all of these, equal to a JavaScript reading of the canonical order over the spatial grid
+//   (cells of side 320, floor(floor(v / 64) / 5) in BigInt; the nodes in cell order, z, y, x, then index; for each
+//   node the nodes of the 27 cells around its own in that order, in four accumulators by place mod 4,
+//   (a0 + a1) + (a2 + a3), the cut-off as a mask; springs in link order; pull, damping and positions in node order),
+//   and the grid leaves out no pair inside the cut-off;
 // - the error codes of invalid arguments, and that a refused change-point, rss or force call writes nothing.
 //
-// --bench also times the distance and Frechet kernels, and the force layout of an INVENTED Zen graph of 1500 nodes
-// (livegraph's 220 iterations), in every module and forced scalar.
+// --bench also times the distance and Frechet kernels, and the force layout of INVENTED Zen graphs of 1500 and 200
+// nodes (livegraph's 220 iterations), in every module and forced scalar.
 //
 // usage: node scripts/check-atlas-wasm.mjs DIR [--bench]
 // Exit status 1 on any difference.
@@ -522,8 +525,19 @@ function forceLayout(x, g, iters, sizes = {}) {
   return { rc, out };
 }
 
-// the canonical order and livegraph's rules in JavaScript doubles (IEEE float64, no fused multiply-add); NaN as
-// 0x7ff8000000000000
+// a position's cell on one axis, as atlas-core's force::cell: floor(v / 64) (exact) as an i64, saturating, NaN 0,
+// then floored by 5
+const I64_MAX = (1n << 63n) - 1n, I64_MIN = -(1n << 63n);
+function forceCell(v) {
+  const q = Math.floor(v / 64);
+  const a = Number.isNaN(q) ? 0n : q >= 2 ** 63 ? I64_MAX : q <= -(2 ** 63) ? I64_MIN : BigInt(q);
+  const r = a % 5n;
+  return a / 5n - (r < 0n ? 1n : 0n);
+}
+
+// the canonical order over the grid and livegraph's rules in JavaScript doubles (IEEE float64, no fused
+// multiply-add); NaN as 0x7ff8000000000000. Each node's candidates are found by comparing its cell with every other
+// node's, in place order: no runs, and no pair computed once for both nodes.
 function forceReference(g, iters, seen) {
   const n = g.n;
   const [x, y, z, vx, vy, vz] = g.state.map((a) => a.slice());
@@ -540,23 +554,39 @@ function forceReference(g, iters, seen) {
   }
   for (let it = 0; it < iters; it++) {
     const alpha = (1 - it / iters) * g.alpha;
+    const c = Array.from({ length: n }, (_, i) => [forceCell(z[i]), forceCell(y[i]), forceCell(x[i])]);
+    const cmp = (a, b) => {
+      for (let k = 0; k < 3; k++) if (c[a][k] !== c[b][k]) return c[a][k] < c[b][k] ? -1 : 1;
+      return a - b;
+    };
+    const byPlace = Array.from({ length: n }, (_, i) => i).sort(cmp);
+    const place = new Array(n);
+    byPlace.forEach((i, p) => (place[i] = p));
+    const neighbours = (i, j) => c[i].every((v, k) => v - c[j][k] >= -1n && v - c[j][k] <= 1n);
     const rep = [];
     for (let i = 0; i < n; i++) {
       const acc = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
-      for (let j = 0; j < n; j++) {
+      for (const j of byPlace) {
         if (j === i) continue;
         const dx = x[i] - x[j], dy = y[i] - y[j], dz = z[i] - z[j];
         const d2 = dx * dx + dy * dy + dz * dz + 0.01;
+        if (!neighbours(i, j)) {
+          if (d2 <= 90000 && [dx, dy, dz].every(Number.isFinite)) seen.leftOut++;
+          continue;
+        }
         if (d2 > 90000) {
           seen.far++;
           continue;
         }
         seen.near++;
+        if (c[i].some((v, k) => v !== c[j][k])) seen.across++;
+        if (Math.abs(x[i]) > 1e5 || Math.abs(y[i]) > 1e5 || Math.abs(z[i]) > 1e5) seen.outliers++;
         const k = mover(i) && mover(j) ? 30 : 90 * g.spread;
         const w = (k * (g.r[i] + g.r[j])) / (d2 * Math.sqrt(d2));
-        acc[0][j % 4] = acc[0][j % 4] + dx * w;
-        acc[1][j % 4] = acc[1][j % 4] + dy * w;
-        acc[2][j % 4] = acc[2][j % 4] + dz * w;
+        const q = place[j] % 4;
+        acc[0][q] = acc[0][q] + dx * w;
+        acc[1][q] = acc[1][q] + dy * w;
+        acc[2][q] = acc[2][q] + dz * w;
       }
       rep.push(acc.map((a) => a[0] + a[1] + (a[2] + a[3])));
     }
@@ -599,15 +629,38 @@ function forceReference(g, iters, seen) {
   return [x, y, z, vx, vy, vz].map((a) => a.map(f64bits));
 }
 
+// some nodes on the grid's hard places: on a cell boundary (a multiple of 320) or a float step beside one, and small
+// clusters far from everything (1e6 to 1e300, and 2^60, where floats are 256 apart) inside each other's cut-off
+const bitsStep = (v, d) => new Float64Array(new BigUint64Array([new BigUint64Array(new Float64Array([v]).buffer)[0] + d]).buffer)[0];
+function forceHard(rng, g) {
+  for (let i = 0; i < g.n; i++) {
+    for (let k = 0; k < 3; k++) {
+      if (rng.below(4) !== 0) continue;
+      const v = Math.round(g.state[k][i] / 320) * 320 + 0; // + 0: no -0
+      const w = rng.below(3);
+      g.state[k][i] = w === 0 ? v : w === 1 ? bitsStep(v, 1n) : v === 0 ? -5e-324 : bitsStep(v, -1n);
+    }
+  }
+  const centres = [1e6, -3.7e9, 1e12, 2 ** 60, -(2 ** 62), 1e18, 1e300];
+  for (let c = rng.below(3); c > 0; c--) {
+    const at = [rng.pick(centres), rng.pick(centres), rng.pick(centres)];
+    for (let m = 1 + rng.below(3); m > 0; m--) {
+      const i = rng.below(g.n);
+      for (let k = 0; k < 3; k++) g.state[k][i] = at[k] + (rng.unit() - 0.5) * 200;
+    }
+  }
+}
+
 const forceRng = new Rng(0xf04c_e1a7);
 const FORCE_SPECIALS = [Infinity, -Infinity, 1.7976931348623157e308, 1e300, 5e-324, -0, 0, NaN];
 const forceSizes = [...Array.from({ length: 40 }, (_, i) => [i + 1, 1 + ((i + 1) % 7)]), [63, 3], [64, 3], [65, 3],
   [130, 3], [257, 2], [600, 2]];
-const forceSeen = { near: 0, far: 0 };
+const forceSeen = { near: 0, far: 0, across: 0, outliers: 0, leftOut: 0 };
 let forceNaN = 0;
 for (const [c, [n, iters]] of forceSizes.entries()) {
   for (const movers of [false, true]) {
     const g = forceGraph(forceRng, n, movers);
+    if (n > 0 && c % 3 !== 0) forceHard(forceRng, g);
     const specials = c % 4 === 3 && movers;
     if (specials) {
       for (let i = 0; i < n; i++) {
@@ -622,10 +675,13 @@ for (const [c, [n, iters]] of forceSizes.entries()) {
     forceNaN += got.out.flat().filter((b) => b === "7ff8000000000000").length;
   }
 }
-// a comparison that says something: pairs inside and beyond the cut-off, and NaN outputs where the input had them
-if (!(forceSeen.near > 100000 && forceSeen.far > 100000 && forceNaN > 50)) {
-  fail(`force: ${forceSeen.near} pairs near, ${forceSeen.far} far, ${forceNaN} NaN outputs`);
+// a comparison that says something: candidates inside and beyond the cut-off, pairs inside it across cells and far
+// out, and NaN outputs where the input had them; and no pair inside the cut-off left out by the grid
+const fs = forceSeen;
+if (!(fs.near > 100000 && fs.far > 10000 && fs.across > 10000 && fs.outliers > 20 && forceNaN > 50)) {
+  fail(`force: ${fs.near} near, ${fs.far} far, ${fs.across} across cells, ${fs.outliers} far out, ${forceNaN} NaN`);
 }
+if (fs.leftOut !== 0) fail(`force: the grid left out ${fs.leftOut} pairs inside the cut-off`);
 
 const forceErrs = same("force error codes", runs((x) => {
   const g = forceGraph(new Rng(3), 9, true);
@@ -682,53 +738,60 @@ if (bench) {
     }
   }
 
-  // the force layout of an INVENTED Zen graph: 1500 nodes in 5 groups (100 kinase hubs, 800 site movers, 100 TF,
-  // 250 mRNA, 250 protein), each site linked to 1 or 2 kinases, each mRNA to 1 or 2 TFs and to its protein; seeded as
-  // the viewer seeds it; livegraph's 220 iterations for 1500 nodes
-  const zrng = new Rng(11);
-  const sizes = [100, 800, 100, 250, 250];
-  const zn = sizes.reduce((a, b) => a + b, 0);
-  const zanchors = forceAnchors(sizes.length, zn);
-  const zgroup = sizes.flatMap((k, g) => new Array(k).fill(g));
-  const start = sizes.map((_, g) => sizes.slice(0, g).reduce((a, b) => a + b, 0));
-  const zrole = zgroup.map((g) => (g === 0 ? 2 : g === 1 ? 1 : 0));
-  const zlinks = [];
-  for (let s = 0; s < sizes[1]; s++) for (let k = 0; k < 1 + zrng.below(2); k++) zlinks.push(start[0] + zrng.below(sizes[0]), start[1] + s);
-  for (let m = 0; m < sizes[3]; m++) {
-    for (let k = 0; k < 1 + zrng.below(2); k++) zlinks.push(start[2] + zrng.below(sizes[2]), start[3] + m);
-    zlinks.push(start[3] + m, start[4] + m);
-  }
-  const zen = {
-    n: zn, r: zrole.map((ro) => (ro === 2 ? 7 : ro === 1 ? 2 : 4)), role: zrole, group: zgroup, anchors: zanchors,
-    links: zlinks, spread: forceSpread(zn), alpha: 1,
-    state: [0, 1, 2].map((k) => zgroup.map((g) => zanchors[3 * g + k] + (zrng.unit() - 0.5) * 180))
-      .concat([0, 0, 0].map(() => new Array(zn).fill(0))),
-  };
-  const iters = 220;
-  const times = {};
-  let zref = null;
-  for (const [name, { x, code }] of Object.entries(modules)) {
-    for (const isa of code === 0 ? [0] : [code, 0]) {
-      x.atlas_set_isa(isa);
-      forceLayout(x, zen, 5); // warm up
-      const t0 = performance.now();
-      const got = forceLayout(x, zen, iters);
-      const sec = (performance.now() - t0) / 1000;
-      x.atlas_set_isa(code);
-      if (got.rc !== 0) fail(`bench force ${name}: rc ${got.rc}`);
-      const bits = JSON.stringify(got.out);
-      if (zref === null) zref = bits;
-      else if (bits !== zref) fail(`bench force ${name} (isa ${isa}): not the bits of the scalar module`);
-      times[`${name}/${isa}`] = sec;
-      console.log(JSON.stringify({ module: name, isa, kernel: "force_layout", nodes: zn, links: zlinks.length / 2,
-        groups: sizes.length, iterations: iters, seconds: sec, ms_per_iteration: (sec * 1000) / iters,
-        node: process.version }));
+  // the force layout of INVENTED Zen graphs: n nodes in 5 groups, in the parts 1 : 8 : 1 : 2.5 : 2.5 (for 1500, 100
+  // kinase hubs, 800 site movers, 100 TF, 250 mRNA, 250 protein), each site linked to 1 or 2 kinases, each mRNA to 1
+  // or 2 TFs and to its protein; seeded as the viewer seeds it; livegraph's 220 iterations (for up to 1500 nodes)
+  for (const zn of [1500, 200]) {
+    const zrng = new Rng(11);
+    const sizes = [1, 8, 1, 2.5].map((p) => Math.round((zn * p) / 15));
+    sizes.push(zn - sizes.reduce((a, b) => a + b, 0));
+    const zanchors = forceAnchors(sizes.length, zn);
+    const zgroup = sizes.flatMap((k, g) => new Array(k).fill(g));
+    const start = sizes.map((_, g) => sizes.slice(0, g).reduce((a, b) => a + b, 0));
+    const zrole = zgroup.map((g) => (g === 0 ? 2 : g === 1 ? 1 : 0));
+    const zlinks = [];
+    for (let s = 0; s < sizes[1]; s++) for (let k = 0; k < 1 + zrng.below(2); k++) zlinks.push(start[0] + zrng.below(sizes[0]), start[1] + s);
+    for (let m = 0; m < sizes[3]; m++) {
+      for (let k = 0; k < 1 + zrng.below(2); k++) zlinks.push(start[2] + zrng.below(sizes[2]), start[3] + m);
+      zlinks.push(start[3] + m, start[4] + m);
     }
+    const zen = {
+      n: zn, r: zrole.map((ro) => (ro === 2 ? 7 : ro === 1 ? 2 : 4)), role: zrole, group: zgroup, anchors: zanchors,
+      links: zlinks, spread: forceSpread(zn), alpha: 1,
+      state: [0, 1, 2].map((k) => zgroup.map((g) => zanchors[3 * g + k] + (zrng.unit() - 0.5) * 180))
+        .concat([0, 0, 0].map(() => new Array(zn).fill(0))),
+    };
+    const iters = Math.max(1, Math.round(220 * Math.min(1, 1500 / zn)));
+    // one layout of 1500 nodes takes about a second; smaller ones are repeated for at least half a second
+    const times = {};
+    let zref = null;
+    for (const [name, { x, code }] of Object.entries(modules)) {
+      for (const isa of code === 0 ? [0] : [code, 0]) {
+        x.atlas_set_isa(isa);
+        forceLayout(x, zen, 5); // warm up
+        let got, reps = 0;
+        const t0 = performance.now();
+        do {
+          got = forceLayout(x, zen, iters);
+          reps++;
+        } while (performance.now() - t0 < 500);
+        const sec = (performance.now() - t0) / 1000 / reps;
+        x.atlas_set_isa(code);
+        if (got.rc !== 0) fail(`bench force ${name}: rc ${got.rc}`);
+        const bits = JSON.stringify(got.out);
+        if (zref === null) zref = bits;
+        else if (bits !== zref) fail(`bench force ${name} (isa ${isa}): not the bits of the scalar module`);
+        times[`${name}/${isa}`] = sec;
+        console.log(JSON.stringify({ module: name, isa, kernel: "force_layout", nodes: zn, links: zlinks.length / 2,
+          groups: sizes.length, iterations: iters, repeats: reps, seconds_per_layout: sec,
+          ms_per_iteration: (sec * 1000) / iters, node: process.version }));
+      }
+    }
+    const ratio = (a, b) => Math.round((times[b] / times[a]) * 100) / 100;
+    console.log(JSON.stringify({ kernel: "force_layout", nodes: zn, iterations: iters,
+      simd128_vs_scalar_module: ratio("simd128/3", "scalar/0"), simd128_vs_forced_scalar: ratio("simd128/3", "simd128/0"),
+      relaxed_vs_scalar_module: ratio("relaxed/4", "scalar/0") }));
   }
-  const ratio = (a, b) => Math.round((times[b] / times[a]) * 100) / 100;
-  console.log(JSON.stringify({ kernel: "force_layout", nodes: zn, iterations: iters,
-    simd128_vs_scalar_module: ratio("simd128/3", "scalar/0"), simd128_vs_forced_scalar: ratio("simd128/3", "simd128/0"),
-    relaxed_vs_scalar_module: ratio("relaxed/4", "scalar/0") }));
 }
 
 if (failures > 0) {

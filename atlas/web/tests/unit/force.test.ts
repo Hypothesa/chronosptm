@@ -104,6 +104,46 @@ describe.skipIf(!have)('the force layout of Zen mode in the browser (atlas-core 
     }
   })
 
+  it('wasm variants agree bit for bit with nodes on cell boundaries and far out', async () => {
+    const cores = await Promise.all(ISAS.map(core))
+    const input = graph(9, 300, 5, true, 4)
+    const step = (v: number, d: bigint) => new Float64Array(new BigUint64Array([new BigUint64Array(new Float64Array([v]).buffer)[0] + d]).buffer)[0]
+    // every fifth coordinate on a multiple of 320 (the grid's cells), or a float step above or below one
+    for (const a of [input.x, input.y, input.z] as Float64Array[]) {
+      for (let i = 0; i < a.length; i += 5) {
+        const v = Math.round(a[i] / 320) * 320 + 0
+        a[i] = i % 3 === 0 ? v : i % 3 === 1 ? step(v, 1n) : v === 0 ? -5e-324 : step(v, -1n)
+      }
+    }
+    // two clusters far out, each of two nodes 100 apart: at 1e9, and at 2^60 where floats are 256 apart; no spring
+    // touches them
+    const far: [number, number, number][] = [[1e9, 0, 1], [2 ** 60, 2, 3]]
+    const links = [...input.links]
+    input.links = Uint32Array.from(links.flatMap((_, l) => (l % 2 || links[l] < 4 || links[l + 1] < 4 ? [] : [links[l], links[l + 1]])))
+    for (const [at, i, j] of far) {
+      for (const a of [input.x, input.y, input.z] as Float64Array[]) {
+        a[i] = at
+        a[j] = at
+      }
+      ;(input.x as Float64Array)[j] = at + 100
+    }
+    const runs: [string, bigint[][]][] = []
+    ISAS.forEach((isa, k) => {
+      const c = cores[k]
+      for (const code of isa === 'relaxed' ? [4, 3, 0] : isa === 'simd128' ? [3, 0] : [0]) {
+        c.setIsa(code)
+        runs.push([`${isa}/${code}`, bitsOf(forceLayoutWith(c, input))])
+      }
+    })
+    for (const [name, got] of runs.slice(1)) expect(got, name).toEqual(runs[0][1])
+    const out = forceLayoutWith(cores[0], input)
+    expect([...out.x, ...out.y, ...out.z].every(Number.isFinite)).toBe(true)
+    // the grid sees the pair at 1e9: with its partner beyond the cut-off instead, node 0 ends elsewhere, further on
+    // the partner's side (at 2^60 a push is less than a float step)
+    const alone = forceLayoutWith(cores[0], { ...input, x: Float64Array.from(input.x, (v, i) => (i === 1 ? v + 5000 : v)) })
+    expect(out.x[0]).toBeLessThan(alone.x[0])
+  })
+
   it('deterministic for the same seed', async () => {
     const page = await forceLayout(graph(11, 300, 5, true, 40))
     const again = await forceLayout(graph(11, 300, 5, true, 40))
@@ -284,4 +324,5 @@ describe('the patched viewer lays out through opts.layoutKernel', () => {
     plain.destroy()
     warn.mockRestore()
   })
+
 })

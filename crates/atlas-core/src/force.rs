@@ -24,42 +24,71 @@
 //!
 //! The scalar kernel is the definition. IEEE float64 add, sub, mul, div and sqrt, no fused multiply-add (no kernel is
 //! compiled with `fma`, and Rust never contracts `a * b + c`), each expression evaluated left to right as written
-//! above and in [`repel_scalar`], [`Prepared::springs`] and [`Prepared::pull_and_move`]:
+//! above and in `repel_scalar`, `Prepared::springs` and `Prepared::pull_and_move`.
 //!
-//! - for each node i, the terms of the repulsion go over j in index order into four accumulators by `j mod 4` per axis,
-//!   each starting at +0.0, and the four are combined as `(a0 + a1) + (a2 + a3)`; a pair beyond the cut-off, and
-//!   j = i, add nothing; the term of j for i is `(x_i − x_j) · w` with `w = k (r_i + r_j) / (d² · √d²)`;
-//! - then the velocities gain the repulsion times alpha in node order; then the springs in link order; then the pulls,
-//!   the damping and the positions in node order (positions are updated at the end of the iteration);
+//! **The grid.** Each iteration puts every node in a cubic cell of side 320 ([`CELL`]) by its position at the start of
+//! the iteration: the cell `(⌊x / 320⌋, ⌊y / 320⌋, ⌊z / 320⌋)`, computed exactly as `⌊⌊v / 64⌋ / 5⌋` in shared
+//! scalar code ([`cell`]). The nodes are numbered in cell order: by cell z, then cell y, then cell x, then by index;
+//! call that number a node's place. The candidates of node i are the nodes of the 27 cells around its own (z, y and x
+//! each −1, 0, +1), i left out, in increasing place: which visits the cells z, then y, then x, each −1, 0, +1, and the
+//! nodes within a cell in index order. Cells are found in a sorted list of the cells that hold a node (binary search):
+//! no hash map, and no dense grid over the bounding box, so far outliers cost nothing.
+//!
+//! - For each node i, the terms of its candidates go into four accumulators per axis by the candidate's place mod 4,
+//!   each from +0.0, in increasing place, and the four are combined as `(a0 + a1) + (a2 + a3)`; a candidate beyond the
+//!   cut-off adds nothing. The term of j for i is `(x_i − x_j) · w` with `w = k (r_i + r_j) / (d² · √d²)`.
+//! - Then the velocities gain the repulsion times alpha in node order; then the springs in link order; then the pulls,
+//!   the damping and the positions in node order (positions are updated at the end of the iteration).
 //! - `max(a, b)` is `if a > b { a } else { b }`; `sqrt` is IEEE's, so a length is `sqrt((dx² + dy²) + dz²)` where
-//!   livegraph calls `Math.hypot`;
-//! - every NaN the outputs hold is written as `f64::NAN` (`0x7ff8_0000_0000_0000`): instruction sets differ in the NaN
+//!   livegraph calls `Math.hypot`.
+//! - Every NaN the outputs hold is written as `f64::NAN` (`0x7ff8_0000_0000_0000`): instruction sets differ in the NaN
 //!   they produce, and wasm leaves it unspecified.
 //!
-//! This need not equal livegraph's own JavaScript loop bit for bit (that loop adds each pair's push straight to both
-//! velocities as it goes, divides dx by d, multiplies by alpha inside the sum and calls `Math.hypot`); it equals itself
-//! on every instruction set.
+//! **Why the grid drops no pair the rules need.** The repulsion is the only rule over pairs, and its cut-off is the
+//! same whatever the roles: the mover/mover strength (30) and every other (`90 · spread`) only scale a pair inside it,
+//! and hubs change only the springs and the pull. The springs go over the links and the pulls over the nodes, never
+//! over the grid. A pair inside the cut-off is in neighbouring cells: the computed `d² ≤ 90000` implies
+//! `fl(dx²) ≤ 90000` (a rounded sum of terms that are not negative is at least each term), so the computed
+//! `|fl(x_i − x_j)| ≤ 300 (1 + 2⁻⁵³)`, and the true `|x_i − x_j| ≤ 300 (1 + 2⁻⁵³) / (1 − 2⁻⁵³) < 320`; two numbers
+//! less than 320 apart have exact cells `⌊v / 320⌋` at most one apart. The cells are exact for every finite v, because
+//! `v / 64` is a division by a power of two (see [`cell`] for the saturation beyond ±2⁶⁹, where two different values
+//! are more than 300 apart anyway). An infinite difference is beyond the cut-off. A NaN position (invalid input) is in
+//! cell 0 on that axis and repels, with NaN, only its candidates, where the plain sum over every pair would spread its
+//! NaN to every node.
 //!
-//! Every kernel computes each pair once, as livegraph does, in the row of its lower node i: the term of i for j is the
-//! negation of the term of j for i to the bit (`x_j − x_i` is `−(x_i − x_j)` in IEEE arithmetic, and `d²` and `w`
-//! are the same), and it goes into j's accumulator `i mod 4` at once. Those terms reach j's accumulators in increasing
-//! i, all before j's own row adds the nodes after j in increasing order: the order above.
+//! **Each pair is computed once**, in the row of the node with the lower place: its term `t` for that node is added
+//! there, and `t` is subtracted at once from the other node's accumulator (lower place) mod 4 (the cells are
+//! neighbours both ways, and `d²` and `w` are the same). Where the coordinates differ, the other node's own term
+//! `(x_j − x_i) · w` is `−t` to the bit (IEEE subtraction is antisymmetric); where they are equal, both differences
+//! are +0.0 and the two terms are the same zero, not opposite ones, but adding a zero of either sign to an
+//! accumulator gives the same bits, because an accumulator never holds −0.0 (below); a NaN is a NaN either way.
+//! Those terms reach a node's accumulators in increasing place, all before its own row adds the candidates after it
+//! in increasing order: the order above. (This is why the accumulator is chosen by the candidate's place, not by its
+//! position among the node's own candidates: with the latter each pair inside the cut-off would have to be computed
+//! twice, once for each node, and that is most of the work: in a Zen-shaped graph of 1500 nodes, the shape of
+//! `atlas-build bench force`'s, about 380 000 of the 530 000 candidate pairs of an iteration are inside it.)
 //!
-//! The SIMD kernels ([`simd::repel`]) hold the four accumulators of an axis in 4 float64 lanes
-//! ([`crate::lanes::Lanes4d`]: one `__m256d` on AVX2, two `float64x2_t` on NEON, two `v128` on simd128 and relaxed
-//! SIMD), lane q for the nodes j ≡ q (mod 4), so each lane runs its accumulator's sums in the scalar order, and
-//! subtract a block's terms from the 4 nodes' held accumulators in one step. A pair beyond the cut-off, the nodes up
-//! to i in the first block and the padding after the last node add +0.0 through a lane mask where the scalar kernel
-//! adds nothing: the same bits, because an accumulator is never -0.0 (it starts at +0.0, and a sum of two numbers is
-//! -0.0 only when both are), and `x + 0.0` and `x − 0.0` are `x` for every other x (NaN stays NaN). A block of 4 whose
-//! every pair is beyond the cut-off is skipped, which adds nothing too. The cut-off is the ordered `d² > 90000`, false
-//! on NaN on every instruction set. Only the repulsion (n² / 2 pairs per iteration) is in lanes; the springs, the
-//! pulls and the combination of the accumulators are scalar code that every instruction set shares. The relaxed-SIMD
-//! build differs from simd128 only in `select` (`i64x2.relaxed_laneselect`, on masks whose lanes are all ones or all
-//! zeros, where it equals `v128.bitselect`); no relaxed arithmetic is used.
+//! The SIMD kernels (`simd::repel`) hold the four accumulators of an axis in 4 float64 lanes
+//! (`Lanes4d` in `crate::lanes`: one `__m256d` on AVX2, two `float64x2_t` on NEON, two `v128` on simd128 and relaxed
+//! SIMD), lane q for the places ≡ q (mod 4), so each lane runs its accumulator's sums in the scalar order, over the
+//! runs of consecutive places that the 27 cells make (at most 9: the three cells x − 1, x, x + 1 of one z and y are
+//! consecutive in cell order), and subtract a block's terms from the 4 candidates' held accumulators in one step. A
+//! candidate beyond the cut-off, a place outside the run or not after the row, and the padding add +0.0 through a lane
+//! mask where the scalar kernel adds nothing: the same bits, because an accumulator is never -0.0 (it starts at +0.0,
+//! and a sum of two numbers is -0.0 only when both are), and `x + 0.0` and `x − 0.0` are `x` for every other x (NaN
+//! stays NaN). A block whose every lane is beyond the cut-off or masked is skipped, which adds nothing too. The
+//! cut-off is the ordered `d² > 90000`, false on NaN on every instruction set. Only the repulsion is in lanes; the
+//! grid, the springs, the pulls and the combination of the accumulators are scalar code that every instruction set
+//! shares. The relaxed-SIMD build differs from simd128 only in `select` (`i64x2.relaxed_laneselect`, on masks whose
+//! lanes are all ones or all zeros, where it equals `v128.bitselect`); no relaxed arithmetic is used.
 //!
-//! Constants and rules carried over from `relayout` (lines of viewer.js as the zip has it; the atlas's patch moves
-//! them down by 1 to 3): the iterations `round((warm ? 70 : 220) ·
+//! This need not equal livegraph's own JavaScript loop bit for bit (that loop goes over every pair in index order,
+//! adds each pair's push straight to both velocities, divides dx by d, multiplies by alpha inside the sum and calls
+//! `Math.hypot`), nor the plain sum over every pair: it gives their forces within rounding, and equals itself on
+//! every instruction set.
+//!
+//! Constants and rules carried over from `relayout` (lines of viewer.js as the zip has it; in the atlas's patched
+//! file add 3 to lines 187–204 and 4 to lines 205–229): the iterations `round((warm ? 70 : 220) ·
 //! min(1, 1500 / n))`, at least 1 (203, [`iterations`]); `spread = clamp(√(400 / n), 1, 2.4)` (204, [`spread`]);
 //! alpha (206); the softening 0.01 and the cut-off 90000 (211–212); the repulsion strengths 30 and `90 · spread`
 //! (213); the springs' rest lengths, stiffnesses and weights (220–222); the pulls 0.03 and 0.018 (225–226); the
@@ -78,6 +107,25 @@ const MOVER_REPULSION: f64 = 30.0;
 const REPULSION: f64 = 90.0;
 /// The velocity a node keeps from one iteration to the next (viewer.js:227).
 const DAMPING: f64 = 0.6;
+/// The side of a cell of the grid, `64 · 5`: more than two nodes inside the cut-off can be apart on any axis
+/// (less than 300.0001; the module's documentation).
+pub const CELL: f64 = 320.0;
+
+/// A position's cell on one axis: `⌊v / 320⌋` exactly. `v / 64` is exact (a division by a power of two), so its floor
+/// is `⌊v / 64⌋`, and `⌊⌊v / 64⌋ / 5⌋ = ⌊v / 320⌋` for every real v (the floor of an integer's quotient). As an i64,
+/// the floor saturates beyond ±2⁶³ (|v| ≥ 2⁶⁹, where two different floats are at least 2¹⁶ apart, so only equal
+/// values are inside the cut-off, and equal values share a cell) and NaN is 0. The one inexact case, a negative v so
+/// small that `v / 64` rounds to -0.0 (|v| < 2⁻¹⁰¹⁶), gets cell 0 for −1: every node within 300 of it is in cell −1
+/// or 0, neighbours of 0 both. A cell is at most `i64::MAX / 5` in size, so a neighbour's (±1) never overflows.
+pub fn cell(v: f64) -> i64 {
+    // ⌊q⌋ as an i64 without a call to libm's floor (x86-64 has no floor instruction before SSE4.1): `q as i64`
+    // truncates toward zero and saturates (NaN 0), and is exact where it does not saturate (|q| ≥ 2⁵² is an integer
+    // already); one less where that is above q is the floor. Saturated below, the floor saturates too.
+    let q = v / 64.0;
+    let t = q as i64;
+    let floor = if t as f64 > q { t.saturating_sub(1) } else { t };
+    floor.div_euclid(5)
+}
 
 /// What a node is to the layout: the role of its kind in livegraph (`kinds[kind].role`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -223,14 +271,15 @@ pub fn force_layout(
     check_isa(isa)?;
     let mut p = Prepared::new(state, links, params);
     let (vx, vy, vz) = (&mut *state.vx, &mut *state.vy, &mut *state.vz);
+    let mut grid = Repel::new(&p);
+    let mut held = vec![0.0; 12 * grid.x.len()];
     for it in 0..iters {
         let alpha = (1.0 - it as f64 / iters as f64) * params.alpha;
-        {
-            let rp = p.repel();
-            match isa {
-                Isa::Scalar => repel_scalar(&rp, alpha, vx, vy, vz),
-                _ => crate::lanes::force_repel(isa, &rp, alpha, vx, vy, vz),
-            }
+        grid.fill(&p);
+        held.fill(0.0);
+        match isa {
+            Isa::Scalar => repel_scalar(&grid, &mut held, alpha, vx, vy, vz),
+            _ => crate::lanes::force_repel(isa, &grid, &mut held, alpha, vx, vy, vz),
         }
         p.springs(alpha, vx, vy, vz);
         p.pull_and_move(alpha, vx, vy, vz);
@@ -263,19 +312,17 @@ struct Spring {
     wb: f64,
 }
 
-/// What every iteration reads: the positions (padded with +0.0 to a multiple of 4), the radii and repulsion strengths
-/// per node (padded with +0.0), the springs, and each node's pull and anchor.
+/// What every iteration reads: the positions, each node's radius and role, the springs, and each node's pull and
+/// anchor.
 struct Prepared {
     n: usize,
     x: Vec<f64>,
     y: Vec<f64>,
     z: Vec<f64>,
     r: Vec<f64>,
-    /// The strength of node j's repulsion of a mover: 30 when j is a mover, `90 · spread` when not.
-    k_mover: Vec<f64>,
-    /// The strength of node j's repulsion of any other node: `90 · spread`.
-    k_other: Vec<f64>,
     mover: Vec<bool>,
+    /// The repulsion strength of a pair that is not two movers: `90 · spread`.
+    other: f64,
     springs: Vec<Spring>,
     pull: Vec<f64>,
     anchor: Vec<[f64; 3]>,
@@ -294,22 +341,8 @@ fn max(a: f64, b: f64) -> f64 {
 impl Prepared {
     fn new(state: &ForceState, links: &[ForceLink], params: &ForceParams) -> Prepared {
         let n = state.x.len();
-        let padded = n.div_ceil(4) * 4;
-        let pad = |v: &[f64]| {
-            let mut p = v.to_vec();
-            p.resize(padded, 0.0);
-            p
-        };
         let mover: Vec<bool> = params.role.iter().map(|&r| r == Role::Mover).collect();
         let hub = |i: usize| params.role[i] == Role::Hub;
-        let other = REPULSION * params.spread;
-        let mut k_mover: Vec<f64> = mover
-            .iter()
-            .map(|&m| if m { MOVER_REPULSION } else { other })
-            .collect();
-        k_mover.resize(padded, 0.0);
-        let mut k_other = vec![other; n];
-        k_other.resize(padded, 0.0);
         let cross = |l: &ForceLink| params.group[l.a as usize] != params.group[l.b as usize];
         // the links between groups that touch each node (viewer.js:196–197)
         let mut xdeg = vec![0u32; n];
@@ -344,12 +377,11 @@ impl Prepared {
             .collect();
         Prepared {
             n,
-            x: pad(state.x),
-            y: pad(state.y),
-            z: pad(state.z),
-            r: pad(params.r),
-            k_mover,
-            k_other,
+            x: state.x.to_vec(),
+            y: state.y.to_vec(),
+            z: state.z.to_vec(),
+            r: params.r.to_vec(),
+            other: REPULSION * params.spread,
             pull: (0..n).map(|i| if hub(i) { 0.03 } else { 0.018 }).collect(),
             anchor: params
                 .group
@@ -358,19 +390,6 @@ impl Prepared {
                 .collect(),
             mover,
             springs,
-        }
-    }
-
-    fn repel(&self) -> Repel<'_> {
-        Repel {
-            n: self.n,
-            x: &self.x,
-            y: &self.y,
-            z: &self.z,
-            r: &self.r,
-            k_mover: &self.k_mover,
-            k_other: &self.k_other,
-            mover: &self.mover,
         }
     }
 
@@ -411,29 +430,160 @@ impl Prepared {
     }
 }
 
-/// What the repulsion reads: n nodes; positions, radii and strengths padded with +0.0 to a multiple of 4.
-pub(crate) struct Repel<'a> {
+/// What the repulsion of one iteration reads, by place (the module's documentation): positions, radii and strengths
+/// padded with +0.0 to a multiple of 4, each place's node, and the runs of places of each cell's 27 cells; refilled
+/// every iteration in the buffers of the one before.
+pub(crate) struct Repel {
     pub(crate) n: usize,
-    pub(crate) x: &'a [f64],
-    pub(crate) y: &'a [f64],
-    pub(crate) z: &'a [f64],
-    pub(crate) r: &'a [f64],
-    pub(crate) k_mover: &'a [f64],
-    pub(crate) k_other: &'a [f64],
-    pub(crate) mover: &'a [bool],
+    pub(crate) x: Vec<f64>,
+    pub(crate) y: Vec<f64>,
+    pub(crate) z: Vec<f64>,
+    pub(crate) r: Vec<f64>,
+    /// The strength of the repulsion on a mover by the node at each place: 30 when it is a mover, `90 · spread` when
+    /// not.
+    k_mover: Vec<f64>,
+    /// The strength of the repulsion on any other node by the node at each place: `90 · spread`.
+    k_other: Vec<f64>,
+    mover: Vec<bool>,
+    /// The node at each place.
+    pub(crate) order: Vec<u32>,
+    /// The cell (its number in cell order) of each place.
+    cell_of: Vec<u32>,
+    /// Where each cell's runs start in `runs`, and their end.
+    runs_at: Vec<u32>,
+    /// Runs of places `[lo, hi)`, increasing and disjoint within a cell.
+    runs: Vec<(u32, u32)>,
+    /// Each node's cell and index, in cell order.
+    keys: Vec<([i64; 3], u32)>,
+    /// The cells that hold a node, in cell order, and the first place of each (and n at the end).
+    cells: Vec<[i64; 3]>,
+    start: Vec<u32>,
 }
 
-impl Repel<'_> {
-    /// The strengths of node i's repulsion by every node j.
-    #[inline(always)]
-    pub(crate) fn k(&self, i: usize) -> &[f64] {
-        if self.mover[i] {
-            self.k_mover
-        } else {
-            self.k_other
+/// The rows of cells around a cell, in cell order: z, then y, each −1, 0, +1.
+const ROWS: [(i64, i64); 9] = [
+    (-1, -1),
+    (-1, 0),
+    (-1, 1),
+    (0, -1),
+    (0, 0),
+    (0, 1),
+    (1, -1),
+    (1, 0),
+    (1, 1),
+];
+
+impl Repel {
+    fn new(p: &Prepared) -> Repel {
+        let n = p.n;
+        let padded = n.div_ceil(4) * 4;
+        let mut k_other = vec![p.other; n];
+        k_other.resize(padded, 0.0);
+        Repel {
+            n,
+            x: vec![0.0; padded],
+            y: vec![0.0; padded],
+            z: vec![0.0; padded],
+            r: vec![0.0; padded],
+            k_mover: vec![0.0; padded],
+            k_other,
+            mover: vec![false; n],
+            order: (0..n as u32).collect(),
+            cell_of: Vec::with_capacity(n),
+            runs_at: Vec::new(),
+            runs: Vec::new(),
+            keys: Vec::with_capacity(n),
+            cells: Vec::new(),
+            start: Vec::new(),
         }
     }
+
+    /// The grid of the positions at the start of this iteration.
+    fn fill(&mut self, p: &Prepared) {
+        let n = self.n;
+        // each node's cell, in the cell order of the iteration before, which is nearly this one's; the keys differ
+        // (the index is one of them), so the sort gives the one order whatever it starts from
+        self.keys.clear();
+        self.keys.extend(self.order.iter().map(|&i| {
+            let k = i as usize;
+            ([cell(p.z[k]), cell(p.y[k]), cell(p.x[k])], i)
+        }));
+        self.keys.sort();
+        self.cells.clear();
+        self.start.clear();
+        self.cell_of.clear();
+        for (place, &(c, i)) in self.keys.iter().enumerate() {
+            if self.cells.last() != Some(&c) {
+                self.cells.push(c);
+                self.start.push(place as u32);
+            }
+            self.cell_of.push((self.cells.len() - 1) as u32);
+            self.order[place] = i;
+        }
+        self.start.push(n as u32);
+        // each cell's runs: for each of its 9 rows, the cells x − 1 ..= x + 1, which are consecutive in cell order.
+        // Adding the same offset to cells keeps their order, so the first cell of each row's run, and the first after
+        // it, only move forward from one cell to the next. A run that starts where the one before it ends is joined
+        // to it.
+        self.runs.clear();
+        self.runs_at.clear();
+        let cells = &self.cells;
+        let (mut lo, mut hi) = ([0usize; 9], [0usize; 9]);
+        for &[cz, cy, cx] in cells {
+            let first = self.runs.len();
+            self.runs_at.push(first as u32);
+            for (o, &(dz, dy)) in ROWS.iter().enumerate() {
+                let (a, b) = ([cz + dz, cy + dy, cx - 1], [cz + dz, cy + dy, cx + 1]);
+                while lo[o] < cells.len() && cells[lo[o]] < a {
+                    lo[o] += 1;
+                }
+                hi[o] = hi[o].max(lo[o]);
+                while hi[o] < cells.len() && cells[hi[o]] <= b {
+                    hi[o] += 1;
+                }
+                if lo[o] < hi[o] {
+                    let (plo, phi) = (self.start[lo[o]], self.start[hi[o]]);
+                    let joins = self.runs.len() > first && self.runs[self.runs.len() - 1].1 == plo;
+                    match self.runs.last_mut() {
+                        Some(last) if joins => last.1 = phi,
+                        _ => self.runs.push((plo, phi)),
+                    }
+                }
+            }
+        }
+        self.runs_at.push(self.runs.len() as u32);
+        for (place, &i) in self.order.iter().enumerate() {
+            let k = i as usize;
+            self.x[place] = p.x[k];
+            self.y[place] = p.y[k];
+            self.z[place] = p.z[k];
+            self.r[place] = p.r[k];
+            self.mover[place] = p.mover[k];
+            self.k_mover[place] = if p.mover[k] { MOVER_REPULSION } else { p.other };
+        }
+    }
+
+    /// The strengths of the repulsion on the node at `place` by the node at each place.
+    #[inline(always)]
+    pub(crate) fn k(&self, place: usize) -> &[f64] {
+        if self.mover[place] {
+            &self.k_mover
+        } else {
+            &self.k_other
+        }
+    }
+
+    /// The runs of places of the 27 cells around the cell of `place`, in increasing order.
+    #[inline(always)]
+    pub(crate) fn runs(&self, place: usize) -> &[(u32, u32)] {
+        let c = self.cell_of[place] as usize;
+        &self.runs[self.runs_at[c] as usize..self.runs_at[c + 1] as usize]
+    }
 }
+
+// `held`, the accumulators each place starts from, held over from the rows before it: per axis and per residue q of
+// the earlier row's place, one value for each place (padded), `held[(3 · q + axis) · padded + place]`, all +0.0 at the
+// start of an iteration.
 
 /// `(a0 + a1) + (a2 + a3)`; shared by every instruction set.
 #[inline(always)]
@@ -456,57 +606,63 @@ pub(crate) fn add_repulsion(
     vz[i] += combine(acc[2]) * alpha;
 }
 
-/// Where each node's repulsion accumulators start, held over from the rows before it: per axis and per residue q of
-/// the earlier row, one value for each node (padded), `held[(3 · q + axis) · padded + j]`.
-pub(crate) fn held(p: &Repel) -> Vec<f64> {
-    vec![0.0; 12 * p.x.len()]
-}
-
-/// The scalar repulsion, the definition: for each node i, the terms over j in index order into accumulator `j % 4`.
+/// The scalar repulsion, the definition: for the node at each place, the terms of its candidates in increasing place
+/// into accumulator `place % 4`.
 ///
-/// Each pair is computed once, in the row of its lower node i: the term of j in i's row is `t`, and the term of i in
-/// j's row is `−t` to the bit (`x_j − x_i` is `−(x_i − x_j)` in IEEE arithmetic, and `d²` and the weight are the same),
-/// so it is subtracted from j's accumulator `i % 4` at once. Those reach j's accumulators in increasing i, all before
-/// j's own row adds the terms of the nodes after it in increasing order: the order of the definition.
-fn repel_scalar(p: &Repel, alpha: f64, vx: &mut [f64], vy: &mut [f64], vz: &mut [f64]) {
-    let (x, y, z, r) = (p.x, p.y, p.z, p.r);
+/// Each pair is computed once, in the row of its lower place: the term of j in that row is `t`, and `t` is
+/// subtracted from j's accumulator (row place) mod 4 at once. j's own term, `(x_j − x_i) · w`, is `−t` to the bit
+/// where the coordinates differ; where they are equal both terms are the same zero, and subtracting `t` gives the
+/// bits adding it would, because an accumulator never holds −0.0 (NaN stays NaN). Those terms reach j's accumulators
+/// in increasing place, all before j's own row adds its candidates after it in increasing order: the order of the
+/// definition.
+fn repel_scalar(
+    p: &Repel,
+    held: &mut [f64],
+    alpha: f64,
+    vx: &mut [f64],
+    vy: &mut [f64],
+    vz: &mut [f64],
+) {
+    let (x, y, z, r) = (&p.x[..], &p.y[..], &p.z[..], &p.r[..]);
     let padded = x.len();
-    let mut held = held(p);
-    for i in 0..p.n {
-        let (xi, yi, zi, ri) = (x[i], y[i], z[i], r[i]);
-        let k = p.k(i);
-        let mut acc: [[f64; 4]; 3] =
-            std::array::from_fn(|axis| std::array::from_fn(|q| held[(3 * q + axis) * padded + i]));
-        let qi = i % 4;
-        for j in i + 1..p.n {
-            let dx = xi - x[j];
-            let dy = yi - y[j];
-            let dz = zi - z[j];
-            let d2 = dx * dx + dy * dy + dz * dz + SOFTENING;
-            if d2 > CUTOFF2 {
-                continue;
-            }
-            let w = k[j] * (ri + r[j]) / (d2 * d2.sqrt());
-            let q = j % 4;
-            for (axis, d) in [dx, dy, dz].into_iter().enumerate() {
-                let t = d * w;
-                acc[axis][q] += t;
-                held[(3 * qi + axis) * padded + j] -= t;
+    for row in 0..p.n {
+        let (xi, yi, zi, ri) = (x[row], y[row], z[row], r[row]);
+        let k = p.k(row);
+        let mut acc: [[f64; 4]; 3] = std::array::from_fn(|axis| {
+            std::array::from_fn(|q| held[(3 * q + axis) * padded + row])
+        });
+        let qi = row % 4;
+        for &(lo, hi) in p.runs(row) {
+            for j in (lo as usize).max(row + 1)..hi as usize {
+                let dx = xi - x[j];
+                let dy = yi - y[j];
+                let dz = zi - z[j];
+                let d2 = dx * dx + dy * dy + dz * dz + SOFTENING;
+                if d2 > CUTOFF2 {
+                    continue;
+                }
+                let w = k[j] * (ri + r[j]) / (d2 * d2.sqrt());
+                let q = j % 4;
+                for (axis, d) in [dx, dy, dz].into_iter().enumerate() {
+                    let t = d * w;
+                    acc[axis][q] += t;
+                    held[(3 * qi + axis) * padded + j] -= t;
+                }
             }
         }
-        add_repulsion(i, acc, alpha, vx, vy, vz);
+        add_repulsion(p.order[row] as usize, acc, alpha, vx, vy, vz);
     }
 }
 
 /// The repulsion over [`Lanes4d`](crate::lanes::Lanes4d), called by the entry points of `crate::lanes` with an
-/// instruction set's token: lane q holds the accumulators of the nodes j ≡ q (mod 4).
+/// instruction set's token: lane q holds the accumulators of the places ≡ q (mod 4).
 #[cfg(any(
     target_arch = "x86_64",
     target_arch = "aarch64",
     all(target_arch = "wasm32", target_feature = "simd128")
 ))]
 pub(crate) mod simd {
-    use super::{add_repulsion, held, Repel, CUTOFF2, SOFTENING};
+    use super::{add_repulsion, Repel, CUTOFF2, SOFTENING};
     use crate::lanes::Lanes4d;
 
     #[inline(always)]
@@ -514,87 +670,105 @@ pub(crate) mod simd {
         x[j..j + 4].try_into().expect("4 lanes")
     }
 
-    /// The lanes of the block from j that hold a node after i: all ones where they do, +0.0 where not.
-    #[inline(always)]
-    fn after(j: usize, i: usize, n: usize) -> [f64; 4] {
-        let on = f64::from_bits(u64::MAX);
-        std::array::from_fn(|q| if j + q > i && j + q < n { on } else { 0.0 })
-    }
+    /// The lane mask of `bits`: all ones in lane q where bit q is set, +0.0 where not.
+    const MASKS: [[f64; 4]; 16] = {
+        let mut m = [[0.0; 4]; 16];
+        let mut bits = 0;
+        while bits < 16 {
+            let mut q = 0;
+            while q < 4 {
+                if bits >> q & 1 == 1 {
+                    m[bits][q] = f64::from_bits(u64::MAX);
+                }
+                q += 1;
+            }
+            bits += 1;
+        }
+        m
+    };
 
-    /// Adds each node's repulsion, times alpha, to its velocity: the scalar kernel's order, the row of node i over the
-    /// blocks of 4 nodes from the one holding i + 1, the lanes up to i and past the last node adding +0.0.
+    /// Adds each node's repulsion, times alpha, to its velocity: the scalar kernel's order, the row of each place
+    /// over the blocks of 4 places of its runs; the lanes before the run's first place after the row, and from the
+    /// run's end on, add +0.0.
     #[inline(always)]
     pub(crate) fn repel<L: Lanes4d>(
         l: L,
         p: &Repel,
+        held: &mut [f64],
         alpha: f64,
         vx: &mut [f64],
         vy: &mut [f64],
         vz: &mut [f64],
     ) {
-        let n = p.n;
         let padded = p.x.len();
-        let mut held = held(p);
         let (zero, cut, soft) = (l.splat(0.0), l.splat(CUTOFF2), l.splat(SOFTENING));
-        let blocks = n.div_ceil(4);
-        for i in 0..n {
+        for row in 0..p.n {
             let (xi, yi, zi, ri) = (
-                l.splat(p.x[i]),
-                l.splat(p.y[i]),
-                l.splat(p.z[i]),
-                l.splat(p.r[i]),
+                l.splat(p.x[row]),
+                l.splat(p.y[row]),
+                l.splat(p.z[row]),
+                l.splat(p.r[row]),
             );
-            let k = p.k(i);
+            let k = p.k(row);
             let start = |axis: usize| {
-                let a: [f64; 4] = std::array::from_fn(|q| held[(3 * q + axis) * padded + i]);
+                let a: [f64; 4] = std::array::from_fn(|q| held[(3 * q + axis) * padded + row]);
                 l.load(&a)
             };
             let (mut ax, mut ay, mut az) = (start(0), start(1), start(2));
-            let row = 3 * (i % 4) * padded;
-            for b in (i + 1) / 4..blocks {
-                let j = 4 * b;
-                let dx = l.sub(xi, l.load(four(p.x, j)));
-                let dy = l.sub(yi, l.load(four(p.y, j)));
-                let dz = l.sub(zi, l.load(four(p.z, j)));
-                let d2 = l.add(
-                    l.add(l.add(l.mul(dx, dx), l.mul(dy, dy)), l.mul(dz, dz)),
-                    soft,
-                );
-                let far = l.gt(d2, cut);
-                if l.bitmask(far) == 0b1111 {
-                    continue;
-                }
-                let d = l.sqrt(d2);
-                let w = l.div(
-                    l.mul(l.load(four(k, j)), l.add(ri, l.load(four(p.r, j)))),
-                    l.mul(d2, d),
-                );
-                let mut c = [
-                    l.select(far, zero, l.mul(dx, w)),
-                    l.select(far, zero, l.mul(dy, w)),
-                    l.select(far, zero, l.mul(dz, w)),
-                ];
-                if j <= i || j + 4 > n {
-                    let on = l.load(&after(j, i, n));
-                    for c in &mut c {
-                        *c = l.select(on, *c, zero);
+            let base = 3 * (row % 4) * padded;
+            for &(lo, hi) in p.runs(row) {
+                let (lo, hi) = ((lo as usize).max(row + 1), hi as usize);
+                let mut block = lo / 4 * 4;
+                while block < hi {
+                    // the lanes of the run: from lo, before hi
+                    let from = lo.saturating_sub(block).min(4);
+                    let to = (hi - block).min(4);
+                    let bits = ((1u32 << to) - 1) & !((1u32 << from) - 1);
+                    let j = block;
+                    block += 4;
+                    let dx = l.sub(xi, l.load(four(&p.x, j)));
+                    let dy = l.sub(yi, l.load(four(&p.y, j)));
+                    let dz = l.sub(zi, l.load(four(&p.z, j)));
+                    let d2 = l.add(
+                        l.add(l.add(l.mul(dx, dx), l.mul(dy, dy)), l.mul(dz, dz)),
+                        soft,
+                    );
+                    let far = l.gt(d2, cut);
+                    if (l.bitmask(far) | !bits) & 0b1111 == 0b1111 {
+                        continue;
                     }
-                }
-                ax = l.add(ax, c[0]);
-                ay = l.add(ay, c[1]);
-                az = l.add(az, c[2]);
-                for (axis, c) in c.into_iter().enumerate() {
-                    let at = row + axis * padded + j;
-                    let h: &mut [f64; 4] = (&mut held[at..at + 4]).try_into().expect("4 lanes");
-                    let v = l.sub(l.load(h), c);
-                    l.store(v, h);
+                    let d = l.sqrt(d2);
+                    let w = l.div(
+                        l.mul(l.load(four(k, j)), l.add(ri, l.load(four(&p.r, j)))),
+                        l.mul(d2, d),
+                    );
+                    let mut c = [
+                        l.select(far, zero, l.mul(dx, w)),
+                        l.select(far, zero, l.mul(dy, w)),
+                        l.select(far, zero, l.mul(dz, w)),
+                    ];
+                    if bits != 0b1111 {
+                        let on = l.load(&MASKS[bits as usize]);
+                        for c in &mut c {
+                            *c = l.select(on, *c, zero);
+                        }
+                    }
+                    ax = l.add(ax, c[0]);
+                    ay = l.add(ay, c[1]);
+                    az = l.add(az, c[2]);
+                    for (axis, c) in c.into_iter().enumerate() {
+                        let at = base + axis * padded + j;
+                        let h: &mut [f64; 4] = (&mut held[at..at + 4]).try_into().expect("4 lanes");
+                        let v = l.sub(l.load(h), c);
+                        l.store(v, h);
+                    }
                 }
             }
             let mut acc = [[0.0f64; 4]; 3];
             l.store(ax, &mut acc[0]);
             l.store(ay, &mut acc[1]);
             l.store(az, &mut acc[2]);
-            add_repulsion(i, acc, alpha, vx, vy, vz);
+            add_repulsion(p.order[row] as usize, acc, alpha, vx, vy, vz);
         }
     }
 }

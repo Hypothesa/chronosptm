@@ -413,6 +413,17 @@ points of the whole blocks of four (i < 4 * floor(N / 4)), each accumulator summ
 rss = (a_0 + a_1) + (a_2 + a_3), then the points of the last partial block added in order of i; n is the number of
 points summed. No points give rss 0 and n 0. A NaN sum (an infinity on both sides of a point) is the canonical NaN.
 
+**Force layout** (`force_layout`, Zen mode, IEEE float64, not float32; livegraph's `relayout` iterations, the rules in
+`crates/atlas-core/WASM_ABI.md`): each iteration, every node gets the cell (⌊x / 320⌋, ⌊y / 320⌋, ⌊z / 320⌋), computed
+exactly as ⌊⌊v / 64⌋ / 5⌋ in integers; the nodes are numbered in cell order (cell z, then y, then x, then index: a
+node's place); for each node i, the candidates are the nodes of the 27 cells around its own, i left out, in increasing
+place (the cells z, then y, then x, each −1, 0, +1; within a cell by index); the repulsion term of each candidate j
+(nothing beyond the cut-off d² + 0.01 > 90000) goes to accumulator a_(place(j) mod 4) per axis, each summed in
+increasing place; rep_i = (a_0 + a_1) + (a_2 + a_3), with no separate tail; then v_i += rep_i · alpha in node order,
+the springs in link order, and the pull, the damping and the positions in node order. Two nodes inside the cut-off are
+less than 320 apart on every axis, so they are in neighbouring cells and no pair the repulsion needs is left out; the
+forces equal the sum over every pair within rounding. A NaN output is the canonical NaN.
+
 The method sentence shown with every result: "Linear interpolation of each curve onto R points over its own time
 range (minutes), compared on S points over the range both curves share (at least half of this curve's range), as the
 root mean square difference, in noise units where both noises are known and unscaled otherwise. Similar means this

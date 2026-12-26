@@ -1,11 +1,15 @@
 //! The force layout of Zen mode (`atlas_core::force_layout`): livegraph's `relayout` iterations, in the canonical
-//! order of `src/force.rs`: for each node, the repulsion of every other node in index order, in four accumulators by
-//! index mod 4 combined as `(a0 + a1) + (a2 + a3)`, the cut-off as a mask; then the springs in link order; then the
-//! pull toward the group's anchor, the damping and the positions in node order; no fused multiply-add.
+//! order of `src/force.rs`, over a spatial grid: each node in a cell of side 320 (`⌊v / 320⌋` per axis), the nodes
+//! numbered in cell order (cell z, y, x, then index: a node's place); for each node, the repulsion of the nodes of the
+//! 27 cells around its own in increasing place, in four accumulators by place mod 4 combined as
+//! `(a0 + a1) + (a2 + a3)`, the cut-off as a mask; then the springs in link order; then the pull toward the group's
+//! anchor, the damping and the positions in node order; no fused multiply-add.
 //!
 //! `canonical` below writes that order and livegraph's rules out a second time, from the documentation and
-//! separately from the crate: the scalar kernel must give its bits, and every instruction set the scalar kernel's.
-//! Every graph is seeded and INVENTED.
+//! separately from the crate (every node's candidates found by comparing cells with every other node, no runs, no
+//! pair computed once): the scalar kernel must give its bits, and every instruction set the scalar kernel's.
+//! `grid_forces_equal_n2_forces_within_rounding` checks that the grid drops no pair inside the cut-off: one
+//! iteration equals the plain sum over every pair within a rounding bound. Every graph is seeded and INVENTED.
 //!
 //! The module gives every test `force` in its path, so `cargo test -p atlas-core force` selects them. On wasm32 the
 //! tests run under wasm-bindgen-test in Node, once per build (`scripts/test-atlas-wasm.sh`): scalar, `+simd128` and
@@ -99,12 +103,22 @@ mod force {
         s.iter().flatten().map(|v| v.to_bits()).collect()
     }
 
-    /// What a comparison exercised: pairs inside the cut-off and beyond it, pairs of movers inside it.
+    /// What a comparison exercised: candidate pairs inside the cut-off and beyond it, pairs of movers inside it,
+    /// pairs inside it whose cells differ, pairs inside it far from the origin, and pairs the grid left out.
     #[derive(Default)]
     struct Seen {
         near: usize,
         far: usize,
         movers: usize,
+        across: usize,
+        outliers: usize,
+        left_out: usize,
+    }
+
+    /// A position's cell on one axis, as the documentation of `force::cell` reads: `⌊v / 320⌋` as `⌊⌊v / 64⌋ / 5⌋`
+    /// in integers, the floor as an i64 (saturating; NaN 0).
+    fn cell(v: f64) -> i64 {
+        ((v / 64.0).floor() as i64).div_euclid(5)
     }
 
     /// `max(a, b) = if a > b { a } else { b }`, the crate's definition.
@@ -133,11 +147,22 @@ mod force {
         }
         for it in 0..iters {
             let alpha = (1.0 - it as f64 / iters as f64) * g.alpha;
-            // repulsion, on the positions at the start of the iteration
+            // the grid, on the positions at the start of the iteration: cells, and the places in cell order
+            let c: Vec<[i64; 3]> = (0..n)
+                .map(|i| [cell(z[i]), cell(y[i]), cell(x[i])])
+                .collect();
+            let mut by_place: Vec<usize> = (0..n).collect();
+            by_place.sort_by_key(|&i| (c[i], i));
+            let mut place = vec![0usize; n];
+            for (p, &i) in by_place.iter().enumerate() {
+                place[i] = p;
+            }
+            let neighbours = |i: usize, j: usize| (0..3).all(|a| (c[i][a] - c[j][a]).abs() <= 1);
+            // repulsion: each node's candidates in increasing place
             let mut rep = vec![[0.0f64; 3]; n];
             for i in 0..n {
                 let mut acc = [[0.0f64; 4]; 3];
-                for j in 0..n {
+                for &j in &by_place {
                     if j == i {
                         continue;
                     }
@@ -145,11 +170,23 @@ mod force {
                     let dy = y[i] - y[j];
                     let dz = z[i] - z[j];
                     let d2 = dx * dx + dy * dy + dz * dz + 0.01;
+                    if !neighbours(i, j) {
+                        if d2 <= 90000.0 && [dx, dy, dz].iter().all(|v| v.is_finite()) {
+                            seen.left_out += 1;
+                        }
+                        continue;
+                    }
                     if d2 > 90000.0 {
                         seen.far += 1;
                         continue;
                     }
                     seen.near += 1;
+                    if c[i] != c[j] {
+                        seen.across += 1;
+                    }
+                    if x[i].abs() > 1e5 || y[i].abs() > 1e5 || z[i].abs() > 1e5 {
+                        seen.outliers += 1;
+                    }
                     let k = if mover(i) && mover(j) {
                         seen.movers += 1;
                         30.0
@@ -157,9 +194,10 @@ mod force {
                         90.0 * g.spread
                     };
                     let w = k * (g.r[i] + g.r[j]) / (d2 * d2.sqrt());
-                    acc[0][j % 4] = acc[0][j % 4] + dx * w;
-                    acc[1][j % 4] = acc[1][j % 4] + dy * w;
-                    acc[2][j % 4] = acc[2][j % 4] + dz * w;
+                    let q = place[j] % 4;
+                    acc[0][q] = acc[0][q] + dx * w;
+                    acc[1][q] = acc[1][q] + dy * w;
+                    acc[2][q] = acc[2][q] + dz * w;
                 }
                 for k in 0..3 {
                     rep[i][k] = (acc[k][0] + acc[k][1]) + (acc[k][2] + acc[k][3]);
@@ -296,6 +334,43 @@ mod force {
         }
     }
 
+    /// Puts some of `g`'s nodes on the grid's hard places: coordinates exactly on a cell boundary (a multiple of 320)
+    /// or a step of a float beside one, and small clusters far from everything (1e6 to 1e300, and around 2⁶⁰, where
+    /// floats are 256 apart), whose nodes are inside the cut-off of each other.
+    fn hard_places(rng: &mut Rng, g: &mut Graph) {
+        let n = g.n();
+        for i in 0..n {
+            for k in 0..3 {
+                if rng.below(4) == 0 {
+                    let v = (g.state[k][i] / 320.0).round() * 320.0;
+                    g.state[k][i] = match rng.below(3) {
+                        0 => v,
+                        1 => f64::from_bits(v.to_bits() + 1),
+                        _ => -(-v).next_up(),
+                    };
+                }
+            }
+        }
+        let centres = [
+            1e6,
+            -3.7e9,
+            1e12,
+            2f64.powi(60),
+            -(2f64.powi(62)),
+            1e18,
+            1e300,
+        ];
+        for _ in 0..rng.below(3) {
+            let at = [rng.pick(&centres), rng.pick(&centres), rng.pick(&centres)];
+            for _ in 0..1 + rng.below(3) {
+                let i = rng.below(n);
+                for k in 0..3 {
+                    g.state[k][i] = at[k] + (rng.unit() - 0.5) * 200.0;
+                }
+            }
+        }
+    }
+
     /// The instruction sets this test must run besides scalar: it fails rather than pass with scalar alone.
     fn simd_isas() -> Vec<Isa> {
         let isas: Vec<Isa> = Isa::available()
@@ -340,8 +415,11 @@ mod force {
         let mut rng = Rng(0x00f0_4ce1_a7e5);
         let mut seen = Seen::default();
         for (n, iters) in sizes() {
-            for movers in [false, true] {
-                let g = graph(&mut rng, n, movers);
+            for (movers, hard) in [(false, false), (true, false), (false, true), (true, true)] {
+                let mut g = graph(&mut rng, n, movers);
+                if hard {
+                    hard_places(&mut rng, &mut g);
+                }
                 let want = g.run(Isa::Scalar, iters);
                 assert_eq!(
                     want,
@@ -354,11 +432,135 @@ mod force {
             }
         }
         assert!(
-            seen.near > 1_000_000 && seen.far > 1_000_000 && seen.movers > 100_000,
-            "{} pairs near, {} far, {} of movers: the comparison would be weak",
+            seen.near > 1_000_000
+                && seen.far > 100_000
+                && seen.movers > 100_000
+                && seen.across > 100_000
+                && seen.outliers > 100,
+            "{} pairs near, {} far, {} of movers, {} across cells, {} far out: the comparison would be weak",
             seen.near,
             seen.far,
-            seen.movers
+            seen.movers,
+            seen.across,
+            seen.outliers
+        );
+        assert_eq!(
+            seen.left_out, 0,
+            "the grid left out pairs inside the cut-off"
+        );
+    }
+
+    /// The repulsion of every pair, summed plainly in index order, and the sum of the terms' magnitudes, per node and
+    /// axis: the n² reference of `grid_forces_equal_n2_forces_within_rounding`.
+    fn n2_repulsion(g: &Graph) -> Vec<[(f64, f64); 3]> {
+        let [x, y, z, ..] = &g.state;
+        let mover = |i: usize| g.role[i] == Role::Mover;
+        (0..g.n())
+            .map(|i| {
+                let mut out = [(0.0, 0.0); 3];
+                for j in 0..g.n() {
+                    let (dx, dy, dz) = (x[i] - x[j], y[i] - y[j], z[i] - z[j]);
+                    let d2 = dx * dx + dy * dy + dz * dz + 0.01;
+                    if j == i || d2 > 90000.0 {
+                        continue;
+                    }
+                    let k = if mover(i) && mover(j) {
+                        30.0
+                    } else {
+                        90.0 * g.spread
+                    };
+                    let w = k * (g.r[i] + g.r[j]) / (d2 * d2.sqrt());
+                    for (o, d) in out.iter_mut().zip([dx, dy, dz]) {
+                        o.0 += d * w;
+                        o.1 += (d * w).abs();
+                    }
+                }
+                out
+            })
+            .collect()
+    }
+
+    #[test]
+    fn grid_forces_equal_n2_forces_within_rounding() {
+        // One iteration from rest, without links, at alpha 1: v = ((0 + rep) + (anchor − x) · pull) · 0.6 for both.
+        // The grid sums the same terms as the plain sum (each term has the same bits, or is its exact negation), in
+        // another order. A sum of m terms in any order is within γ_m · Σ|t| of the exact sum (γ_m = m u / (1 − m u),
+        // u = 2⁻⁵³; m < 1500 gives 1.7e-13), so the two are within 3.4e-13 · Σ|t|; adding the pull P and multiplying by
+        // 0.6 add at most 2u (|rep| + |P|) more. The bound 1e-12 · (Σ|t| + |P|) holds them with room, while one pair
+        // inside the cut-off left out would be off by its whole term (at least 1e-3 · Σ|t| in these graphs: asserted).
+        let mut rng = Rng(0x0e12_9a1d);
+        let (mut checked, mut across) = (0usize, 0usize);
+        for (case, n) in [1, 2, 5, 17, 40, 64, 129, 300, 700, 1500]
+            .into_iter()
+            .enumerate()
+        {
+            for hard in [false, true] {
+                let mut g = graph(&mut rng, n, case % 2 == 0);
+                if hard {
+                    hard_places(&mut rng, &mut g);
+                }
+                g.links.clear();
+                g.alpha = 1.0;
+                for v in &mut g.state[3..] {
+                    v.fill(0.0);
+                }
+                let want = n2_repulsion(&g);
+                let mut isas = vec![Isa::Scalar];
+                isas.extend(simd_isas());
+                for isa in isas {
+                    let s = g.layout(isa, 1);
+                    for i in 0..n {
+                        let pull = if g.role[i] == Role::Hub { 0.03 } else { 0.018 };
+                        let a = g.anchors[g.group[i] as usize];
+                        for k in 0..3 {
+                            let (rep, mag) = want[i][k];
+                            let p = (a[k] - g.state[k][i]) * pull * 1.0;
+                            let v = (rep + p) * 0.6;
+                            let got = s[k + 3][i];
+                            assert!(
+                                (got - v).abs() <= 1e-12 * (mag + p.abs()),
+                                "{isa}: {n} nodes, hard {hard}, node {i} axis {k}: {got} for {v} (Σ|t| {mag})"
+                            );
+                            checked += 1;
+                        }
+                    }
+                }
+                // pairs inside the cut-off whose cells differ and whose term the bound would see if the grid left
+                // it out (0.6 · its largest axis above the bound): there must be many
+                let [x, y, z, ..] = &g.state;
+                let cells = |i: usize| [cell(x[i]), cell(y[i]), cell(z[i])];
+                for i in 0..n {
+                    let pull = if g.role[i] == Role::Hub { 0.03 } else { 0.018 };
+                    let a = g.anchors[g.group[i] as usize];
+                    let bound: f64 = (0..3)
+                        .map(|k| 1e-12 * (want[i][k].1 + ((a[k] - g.state[k][i]) * pull).abs()))
+                        .fold(0.0, f64::max);
+                    for j in 0..n {
+                        let (dx, dy, dz) = (x[i] - x[j], y[i] - y[j], z[i] - z[j]);
+                        let d2 = dx * dx + dy * dy + dz * dz + 0.01;
+                        if j == i || d2 > 90000.0 || cells(i) == cells(j) {
+                            continue;
+                        }
+                        let k = if g.role[i] == Role::Mover && g.role[j] == Role::Mover {
+                            30.0
+                        } else {
+                            90.0 * g.spread
+                        };
+                        let w = k * (g.r[i] + g.r[j]) / (d2 * d2.sqrt());
+                        let t = [dx, dy, dz]
+                            .map(|d| (d * w).abs())
+                            .into_iter()
+                            .fold(0.0, f64::max);
+                        if 0.6 * t > bound {
+                            across += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(
+            checked > 10_000 && across > 10_000,
+            "{checked} checked, {across} pairs across cells"
         );
     }
 
@@ -384,6 +586,9 @@ mod force {
         for case in 0..300 {
             let (n, movers) = (1 + rng.below(70), rng.below(2) == 0);
             let mut g = graph(&mut rng, n, movers);
+            if rng.below(2) == 0 {
+                hard_places(&mut rng, &mut g);
+            }
             for i in 0..n {
                 for k in 0..6 {
                     if rng.below(25) == 0 {
@@ -494,6 +699,24 @@ mod force {
         assert!(gap(&pair(100.0, Role::Node, false, false)) > 100.0);
         assert!(gap(&pair(299.9, Role::Node, false, false)) > 299.9);
         assert_eq!(gap(&pair(300.0, Role::Node, false, false)), 300.0);
+        // across cell boundaries (cells of 320): 319 and 618.9 are in cells 0 and 1, -150 and 149.9 in -1 and 0, and
+        // a pair far out (1e9 in every coordinate: there a push of 0.007 is still more than a float step) is in cells
+        // of its own
+        let shifted = |at: f64, d: f64| {
+            let mut g = pair(d, Role::Node, false, false);
+            for k in 0..3 {
+                for i in 0..2 {
+                    g.state[k][i] += at;
+                }
+                for a in &mut g.anchors {
+                    a[k] += at;
+                }
+            }
+            g
+        };
+        for (at, d) in [(319.0, 299.9), (-150.0, 299.9), (1e9, 250.0)] {
+            assert!(gap(&shifted(at, d)) > d, "{at} and {d} further: no push");
+        }
         // two movers repel 30 / (90 · spread) as hard as two other nodes
         let push = |role| gap(&pair(50.0, role, false, false)) - 50.0;
         let ratio = push(Role::Mover) / push(Role::Node);

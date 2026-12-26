@@ -255,12 +255,13 @@ pub(crate) fn rss_batch(
 pub(crate) fn force_repel(
     isa: Isa,
     p: &crate::force::Repel,
+    held: &mut [f64],
     alpha: f64,
     vx: &mut [f64],
     vy: &mut [f64],
     vz: &mut [f64],
 ) {
-    dispatch!(isa, force_repel(p, alpha, vx, vy, vz))
+    dispatch!(isa, force_repel(p, held, alpha, vx, vy, vz))
 }
 
 /// The entry points of one instruction set: safe functions taking the token that call the generic kernels through
@@ -435,6 +436,7 @@ macro_rules! entry_points {
         pub(crate) fn force_repel(
             tok: $tok,
             p: &$crate::force::Repel,
+            held: &mut [f64],
             alpha: f64,
             vx: &mut [f64],
             vy: &mut [f64],
@@ -444,15 +446,16 @@ macro_rules! entry_points {
             unsafe fn inner(
                 tok: $tok,
                 p: &$crate::force::Repel,
+                held: &mut [f64],
                 alpha: f64,
                 vx: &mut [f64],
                 vy: &mut [f64],
                 vz: &mut [f64],
             ) {
-                $crate::force::simd::repel(tok, p, alpha, vx, vy, vz)
+                $crate::force::simd::repel(tok, p, held, alpha, vx, vy, vz)
             }
             // SAFETY: `tok` exists only if the instructions are available.
-            unsafe { inner(tok, p, alpha, vx, vy, vz) }
+            unsafe { inner(tok, p, held, alpha, vx, vy, vz) }
         }
     };
 }

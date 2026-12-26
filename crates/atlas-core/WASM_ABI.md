@@ -166,12 +166,22 @@ and a node that is not one, else `34 · spread`, and stiffness `0.06 / max(1, sp
 other node by 0.4); then, in node order, the pull toward the group's anchor (0.03 for a hub, 0.018 otherwise), the
 damping 0.6 and the positions. The exact expressions are the module documentation of `src/force.rs`.
 
-The order is fixed, and it is the definition (the scalar kernel): for each node i, the repulsion terms of the nodes j
-go to four accumulators per axis by `j mod 4` (each from +0.0, in increasing j), combined as `(a0 + a1) + (a2 + a3)`;
-a pair beyond the cut-off and j = i add nothing. IEEE float64, `sqrt` (no `hypot`), no fused multiply-add. simd128
-and relaxed SIMD hold the four accumulators of an axis in two `f64x2` and add +0.0 for the pairs left out, and give
-the same bits as the scalar module; so do AVX2 and NEON natively. This need not equal livegraph's own JavaScript loop
-bit for bit. Every NaN the outputs hold is `0x7ff8000000000000`.
+The order is fixed, and it is the definition (the scalar kernel), over a spatial grid. Each iteration puts every node
+in a cubic cell of side 320 by its position at the start of the iteration, `⌊v / 320⌋` on each axis, computed
+exactly as `⌊⌊v / 64⌋ / 5⌋` (an i64, saturating beyond ±2⁶³; NaN is 0). The nodes are numbered in cell order (cell z,
+then y, then x, then index: a node's place). The candidates of node i are the nodes of the 27 cells around its own (z,
+y and x each −1, 0, +1), i left out, in increasing place: the cells visited z, then y, then x, each −1, 0, +1, and the
+nodes within a cell in index order. Their repulsion terms go to four accumulators per axis by the candidate's
+`place mod 4` (each from +0.0, in increasing place), combined as `(a0 + a1) + (a2 + a3)`; a candidate beyond the
+cut-off adds nothing. Unlike `atlas_rss_batch`, there is no separate tail: every candidate goes to accumulator
+`place mod 4`, the padding is masked. Every pair inside the cut-off is in neighbouring cells (two nodes within it are
+less than 320 apart on every axis), so the grid leaves none out; a node with a NaN coordinate repels only the nodes of
+the cells around cell 0 on that axis. Cells are looked up in a sorted list of the cells that hold a node, so far
+outliers allocate nothing. IEEE float64, `sqrt` (no `hypot`), no fused multiply-add. simd128 and relaxed SIMD hold
+the four accumulators of an axis in two `f64x2`, lane q for the places ≡ q (mod 4), and add +0.0 for the candidates
+left out; they give the same bits as the scalar module, and so do AVX2 and NEON natively. This need not equal
+livegraph's own JavaScript loop, nor the plain sum over every pair, bit for bit: it gives their forces within
+rounding. Every NaN the outputs hold is `0x7ff8000000000000`.
 
 ## Example
 
