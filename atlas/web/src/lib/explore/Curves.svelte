@@ -6,7 +6,7 @@
   import CurveCard from './CurveCard.svelte'
   import { PANEL } from './panels'
 
-  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, simulates }: {
+  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase }: {
     open: boolean
     ontoggle: () => void
     entities: ModelEntity[]
@@ -24,8 +24,8 @@
     /** the derived (ptmcurve) chip is on */
     ptm: boolean
     onptm: (on: boolean) => void
-    /** the model runs here: your change is simulated */
-    simulates: boolean
+    /** the model is opening, runs here (your change is simulated), or does not run here (stored curves only) */
+    phase: 'opening' | 'runs' | 'unavailable'
   } = $props()
 
   let picking = $state(false)
@@ -107,7 +107,7 @@
       </span>
     </div>
     <div class="line">
-      <span class:change={simulates}>{simulates ? `your change: ${ENGINE_LABEL}` : 'the model does not run here: the stored trajectories only'}</span>
+      <span class:change={phase === 'runs'}>{phase === 'runs' ? `your change: ${ENGINE_LABEL}` : phase === 'opening' ? 'opening the model…' : 'the model does not run here: the stored trajectories only'}</span>
       <label class="chip-toggle"><input type="checkbox" checked={ptm} onchange={(e) => onptm(e.currentTarget.checked)} data-testid="derived-toggle" /> derived (ptmcurve)</label>
       <!-- F10: Similar: off | top k; F8: Show where the dynamics change -->
       <span class="later">
@@ -119,7 +119,7 @@
       {#each cards as card (card.key)}
         <CurveCard {card} {t} {t0} {t1} {timeUnit} height={rowH} />
       {:else}
-        <p class="empty">{empty}</p>
+        <p class="empty" role="status">{empty}</p>
       {/each}
     </div>
   {/if}

@@ -8,6 +8,8 @@
 // - without, the model's scale as parity.json compared it: a fold change over the baseline time (a simulation divided
 //   by its own value at that time, as engine.py compared it), the stored unit, or the model's own amounts for a
 //   species parity did not compare (a kinase's activity).
+// - A model amount at or below the solver's absolute tolerance (solverAtol) is the solver's noise: on a log2 scale it
+//   has no point (the line breaks there, and the card says from when); on a linear scale it is drawn as it is.
 // As fitted is the engine's simulation of the fitted model, which parity.json showed reproduces the stored fit; where
 // the model does not run here, it is the stored trajectories themselves. Nothing is interpolated or filled in: a null
 // stays a gap, and a measured value the card cannot place is counted with its reason.
@@ -167,10 +169,18 @@ export interface CardCurves {
   long: string
   /** the export entity id of the node's species, null where it has none */
   entityId: string | null
-  /** the y axis in words */
+  /** the y axis in words (the measured value type where measured values are drawn) */
   scale: string
+  /** the model lines' scale in words: the axis's, or "log2 of <the model's scale>, computed by the atlas" */
+  lineScale: string
   /** how the model lines were put on that scale, when the atlas computed it */
   note: string | null
+  /** the solver's absolute tolerance (solverAtol); null where the run states none */
+  atol: number | null
+  /** the first time each model line is at or below atol where it is drawn on a log2 scale (no point from there) */
+  below: { fitted: number | null; changed: number | null }
+  /** those, in words, for the card */
+  floorNotes: string[]
   measured: { t: number; y: number; replicate: string | null }[]
   /** measured values of the node not drawn, by reason */
   measuredLeftOut: { reason: string; count: number }[]
@@ -206,6 +216,15 @@ export interface CardContext {
 
 const TITLE: Record<string, string> = { kinase: 'Kinase activity', tf: 'TF activity', mrna: 'mRNA', protein: 'Protein' }
 
+/** The absolute tolerance the engine's solver runs with: parity.json's `settings` (the request engine.ts sends), as a
+ *  number or { scalar }, else knobs.json's solver; null where neither states one. */
+export function solverAtol(parity: Parity | null, knobs: Knobs): number | null {
+  const a = parity?.settings?.absolute_tolerance as unknown
+  const set = typeof a === 'number' ? a : typeof a === 'object' && a !== null ? (a as { scalar?: unknown }).scalar : undefined
+  const v = typeof set === 'number' ? set : (knobs.solver?.atol ?? null)
+  return finite(v) && v >= 0 ? v : null
+}
+
 /** The name of the entity a node belongs to: its gene's, or its kinase's. */
 function ownerName(n: Node, c: CardContext): string {
   const id = n.kind === 'site' ? (c.knobs.sites.find((s) => s.id === n.id)?.gene ?? n.id) : n.id
@@ -237,25 +256,31 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
   const modelUnit = ps ? (fold ? 'fold change' : storedUnit) : asStored ? storedUnit : null
   const modelWords = ps && fold ? ps.scale : ps || asStored ? `${modelUnit ?? 'unit not stated'}, as stored` : "the model's own amounts, as simulated"
   let note: string | null = null
+  const atol = solverAtol(c.parity, c.knobs)
 
-  /** a result's series on the model's scale: a simulation over its own value at the baseline time */
-  const onModel = (r: SimResult | null, simulated: boolean): Pt[] | null => {
+  /** a result's series on the model's scale (a simulation over its own value at the baseline time), and where the
+   *  simulated amount itself is at or below the solver's tolerance */
+  const onModel = (r: SimResult | null, simulated: boolean): { pts: Pt[]; low: boolean[] } | null => {
     const v = r && sbml !== null ? r.series.get(sbml) : undefined
     if (!r || !v) return null
+    const low = Array.from(v, (x) => simulated && atol !== null && finite(x) && x <= atol)
     let by = 1
     if (simulated && base !== null && Number.isFinite(base)) {
       const i = nearest(r.times, base)
       const b = Math.abs(r.times[i] - base) <= 1e-9 * Math.max(1, Math.abs(base)) ? v[i] : NaN
       if (!finite(b) || b === 0) {
         note = `the model has no value other than 0 at the baseline time t = ${base}, so it has no fold change`
-        return Array.from(r.times, (t) => ({ t, y: null }))
+        return { pts: Array.from(r.times, (t) => ({ t, y: null })), low: low.fill(false) }
       }
       by = b
     }
-    return Array.from(r.times, (t, i) => ({ t, y: finite(v[i]) ? v[i] / by : null }))
+    return { pts: Array.from(r.times, (t, i) => ({ t, y: finite(v[i]) ? v[i] / by : null })), low }
   }
-  let fitted = onModel(c.fitted, c.fittedFrom === 'simulated')
-  let changed = onModel(c.changed, true)
+  const fittedLine = onModel(c.fitted, c.fittedFrom === 'simulated')
+  const changedLine = onModel(c.changed, true)
+  let fitted = fittedLine?.pts ?? null
+  let changed = changedLine?.pts ?? null
+  const below: CardCurves['below'] = { fitted: null, changed: null }
 
   // the measured values of this species in the run's study
   const left = new Map<string, number>()
@@ -276,14 +301,24 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
     }
   }
   let scale = modelWords
+  let lineScale = modelWords
   if (measured.length) {
     const sc = modelUnit === null ? null : comparisonScale(valueType, modelUnit)
     if (sc?.ok) {
       scale = valueType ?? 'value type not stated'
-      const put = (pts: Pt[] | null) => pts?.map((p) => ({ t: p.t, y: p.y === null ? null : sc.convert(p.y) })) ?? null
-      fitted = put(fitted)
-      changed = put(changed)
-      if (sc.assumption) note = `model lines: log2 of their ${modelWords} (computed by the atlas)`
+      // a conversion the atlas computes (log2): an amount at or below the solver's tolerance gets no point
+      const log = sc.assumption !== null
+      const put = (line: typeof fittedLine) => line?.pts.map((p, i) => ({ t: p.t, y: p.y === null || (log && line.low[i]) ? null : sc.convert(p.y) })) ?? null
+      const first = (line: typeof fittedLine) => {
+        const i = log && line ? line.low.indexOf(true) : -1
+        return i < 0 ? null : line!.pts[i].t
+      }
+      below.fitted = first(fittedLine)
+      below.changed = first(changedLine)
+      fitted = put(fittedLine)
+      changed = put(changedLine)
+      lineScale = log ? `log2 of ${modelWords}, computed by the atlas` : scale
+      if (log) note = `model lines: log2 of their ${modelWords} (computed by the atlas)`
     } else {
       const why = sc?.reason ?? "the model's own amounts are on no measured scale"
       for (let i = 0; i < measured.length; i++) out(why)
@@ -310,8 +345,12 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
 
   const stores = c.fittedFrom === 'stored'
   const empty = fitted || changed ? null : stores ? 'The run stores no curve for this node, and the model does not run here.' : 'The model has no value for this node.'
+  const unit = c.knobs.time_unit ? ` ${c.knobs.time_unit}` : ''
+  const floorNotes = (['fitted', 'changed'] as const)
+    .filter((k) => below[k] !== null)
+    .map((k) => `${k === 'fitted' ? 'as fitted' : 'your change'} falls below the solver's tolerance (atol ${atol}) from t ≈ ${+below[k]!.toPrecision(3)}${unit}: no log2 drawn`)
   return {
-    key: n.key, title, long: `${ownerName(n, c)} ${title}`, entityId, scale, note, measured,
+    key: n.key, title, long: `${ownerName(n, c)} ${title}`, entityId, scale, lineScale, note, atol, below, floorNotes, measured,
     measuredLeftOut: [...left].map(([reason, count]) => ({ reason, count })),
     fitted, changed, derived, derivedWhy, labels, empty,
   }
@@ -320,9 +359,10 @@ export function cardCurves(n: Node, c: CardContext): CardCurves {
 // ------------------------------------------------------------------ the CSV
 /**
  * The cards' curves as one CSV: a column of times in the run's unit, then one column per curve, named "<card> ·
- * <curve as its legend names it>" (each measured replicate its own column). A row per time any curve has; an empty
- * cell is a value that is missing or that the curve has not at that time, never a zero. `header` lines go first as
- * "# " comments.
+ * <curve as its legend names it> · <its scale>" (each measured replicate its own column; a model line the atlas put on
+ * the measured scale says "computed by the atlas", and one that has no log2 from some time on says from when and
+ * why). A row per time any curve has; an empty cell is a value that is missing or that the curve has not at that time,
+ * never a zero. `header` lines go first as "# " comments.
  */
 export function curvesCsv(cards: CardCurves[], o: { timeUnit: string; header: string[] }): string {
   const timeCol = `time (${o.timeUnit})`
@@ -338,12 +378,13 @@ export function curvesCsv(cards: CardCurves[], o: { timeUnit: string; header: st
     cols.push(col)
     values.set(col, m)
   }
+  const floor = (card: CardCurves, t: number | null) => (t === null ? '' : ` · empty from t ≈ ${+t.toPrecision(3)} ${o.timeUnit}: at or below the solver's tolerance (atol ${card.atol})`)
   for (const card of cards) {
     for (const r of [...new Set(card.measured.map((p) => p.replicate))])
-      add(`${card.long} · ${card.labels.measured}${r === null ? '' : `, replicate ${r}`}`, card.measured.filter((p) => p.replicate === r))
-    if (card.fitted) add(`${card.long} · ${card.labels.fitted}`, card.fitted)
-    if (card.changed) add(`${card.long} · ${card.labels.changed}`, card.changed)
-    if (card.derived) add(`${card.long} · ${card.labels.derived}`, card.derived)
+      add(`${card.long} · ${card.labels.measured}${r === null ? '' : `, replicate ${r}`} · ${card.scale}`, card.measured.filter((p) => p.replicate === r))
+    if (card.fitted) add(`${card.long} · ${card.labels.fitted} · ${card.lineScale}${floor(card, card.below.fitted)}`, card.fitted)
+    if (card.changed) add(`${card.long} · ${card.labels.changed} · ${card.lineScale}${floor(card, card.below.changed)}`, card.changed)
+    if (card.derived) add(`${card.long} · ${card.labels.derived} · ${card.scale}`, card.derived)
   }
   const rows = [...times].sort((a, b) => a - b).map((t) => Object.fromEntries(cols.map((col) => [col, col === timeCol ? t : (values.get(col)!.get(t) ?? null)])))
   // toCsv quotes values but not the names: a name with a comma ("measured, replicate r1") is quoted here

@@ -6,8 +6,10 @@ import type { Knobs, ModelHandle, Parity, SimResult } from '../../src/lib/engine
 import { buildGraph } from '../../src/lib/explore/graph'
 import { DEFAULT_STATE, readState, writeState, type ExploreState } from '../../src/lib/explore/url'
 import { clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } from '../../src/lib/explore/panels'
-import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, storedResult, type CardContext } from '../../src/lib/explore/cards'
-import { simulateHeld } from '../../src/lib/explore/model'
+import { cardCurves, cardNodes, curvesCsv, modelEntities, resolveEntity, solverAtol, storedResult, type CardContext } from '../../src/lib/explore/cards'
+import { openSafely, simulateHeld } from '../../src/lib/explore/model'
+import { IntegrityError } from '../../src/lib/data/snapshot'
+import { WasmRefused } from '../../src/lib/wasm/load'
 
 // ------------------------------------------------------------------ url.ts
 describe('the page state in the URL', () => {
@@ -270,7 +272,36 @@ describe('the curve cards', () => {
     expect(s5.fitted!.map((p) => p.y)).toEqual([0, 1, 2])
   })
 
-  it('the CSV: one column per curve named as the legend names it, times in the run’s unit, an empty cell for missing', () => {
+  it("a model amount at or below the solver's tolerance has no log2: the line breaks there and the card says from when", () => {
+    // your change falls to 1e-12 (an invented knockout): its log2 would be about -39, the solver's noise
+    const c = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 1e-12, 1e-12] }) }))
+    expect(c.changed).toEqual([{ t: 0, y: 0 }, { t: 30, y: null }, { t: 60, y: null }])
+    expect(c.below).toEqual({ fitted: null, changed: 30 })
+    expect(c.atol).toBe(1e-8)
+    expect(c.floorNotes).toEqual(["your change falls below the solver's tolerance (atol 1e-8) from t ≈ 30 min: no log2 drawn"])
+    // as fitted the same way, when it happens
+    const f = cardCurves(node('site:P1_S_5'), ctx({ fitted: sim({ X_P1_S_5: [0.5, 1, 5e-9] }) }))
+    expect(f.fitted).toEqual([{ t: 0, y: 0 }, { t: 30, y: 1 }, { t: 60, y: null }])
+    expect(f.floorNotes).toEqual(["as fitted falls below the solver's tolerance (atol 1e-8) from t ≈ 60 min: no log2 drawn"])
+    // on the model's own scale (no measured values, no log2) a small amount is drawn as it is
+    const t9 = cardCurves(node('site:P1_T_9'), ctx({ changed: sim({ X_P1_T_9: [2, 1e-12, 1e-12] }) }))
+    expect(t9.changed!.map((p) => p.y)).toEqual([1, 5e-13, 5e-13])
+    expect(t9.floorNotes).toEqual([])
+    expect(t9.below).toEqual({ fitted: null, changed: null })
+    // the CSV: the cells are empty there and the column's name says so
+    const lines = curvesCsv([c], { timeUnit: 'min', header: [] }).trimEnd().split('\n')
+    expect(lines[1]).toContain(`"GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0) · log2 of fold change over t = 0, computed by the atlas · empty from t ≈ 30 min: at or below the solver's tolerance (atol 1e-8)"`)
+    expect(lines.slice(2).map((l) => l.split(',').at(-1))).toEqual(['0', '', ''])
+  })
+
+  it("the solver's atol is parity.json's setting the engine runs with, else knobs.json's", () => {
+    expect(solverAtol({ ...PARITY, settings: { absolute_tolerance: { scalar: 1e-6 } } } as unknown as Parity, KNOBS)).toBe(1e-6)
+    expect(solverAtol({ ...PARITY, settings: { absolute_tolerance: 2e-7 } } as unknown as Parity, KNOBS)).toBe(2e-7)
+    expect(solverAtol(PARITY, KNOBS)).toBe(1e-8)
+    expect(solverAtol(null, { ...KNOBS, solver: { ...KNOBS.solver, atol: null } })).toBeNull()
+  })
+
+  it('the CSV: one column per curve named as the legend names it with its scale, times in the run’s unit, an empty cell for missing', () => {
     const a = cardCurves(node('site:P1_S_5'), ctx({ changed: sim({ X_P1_S_5: [0.5, 0, 4] }) }))
     const b = cardCurves(node('site:P1_T_9'), ctx())
     const derived = { ...b, derived: [{ t: 15, y: 0.25 }, { t: 45, y: null }] }
@@ -279,12 +310,15 @@ describe('the curve cards', () => {
     expect(lines.slice(0, 3)).toEqual(['# chronosptm atlas export: curves', '# INVENTED DATA', '# empty field = null (missing value, never zero)'])
     // a name with a comma is quoted
     const fields = (line: string) => [...line.matchAll(/"((?:[^"]|"")*)"|([^,]*)/g)].filter((m, i, all) => m.index !== all[i - 1]?.index || i === 0).map((m) => m[1] ?? m[2])
-    expect(lines[3]).toContain('"GENEA S5 phospho · measured, replicate r1"')
+    expect(lines[3]).toContain('"GENEA S5 phospho · measured, replicate r1 · log2_fc"')
+    // each column says its scale; a model line the atlas put on the measured scale says the atlas computed it
+    const log2 = 'log2 of fold change over t = 0, computed by the atlas'
     expect(fields(lines[3]).filter((f) => f !== '')).toEqual([
       'time (min)',
-      'GENEA S5 phospho · measured, replicate r1', 'GENEA S5 phospho · measured, replicate r2',
-      'GENEA S5 phospho · as fitted, simulated by the atlas (sbmlsim-core 0.106.0)', 'GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0)',
-      'GENEA T9 phospho · as fitted, simulated by the atlas (sbmlsim-core 0.106.0)', 'GENEA T9 phospho · derived (ptmcurve)',
+      'GENEA S5 phospho · measured, replicate r1 · log2_fc', 'GENEA S5 phospho · measured, replicate r2 · log2_fc',
+      `GENEA S5 phospho · as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · ${log2}`,
+      `GENEA S5 phospho · your change, simulated by the atlas (sbmlsim-core 0.106.0) · ${log2} · empty from t ≈ 30 min: at or below the solver's tolerance (atol 1e-8)`,
+      'GENEA T9 phospho · as fitted, simulated by the atlas (sbmlsim-core 0.106.0) · fold change over t = 0', 'GENEA T9 phospho · derived (ptmcurve) · fold change over t = 0',
     ])
     expect(lines.slice(4)).toEqual([
       '0,0,,0,0,1,',
@@ -297,6 +331,28 @@ describe('the curve cards', () => {
 })
 
 // ------------------------------------------------------------------ model.ts
+describe('opening a model', () => {
+  const handle = { runId: 'r1', knobs: KNOBS, parity: PARITY } as unknown as ModelHandle
+  const atlas = {} as never
+
+  it("an engine that fails to start is a model that does not run here, with the reason in one sentence", async () => {
+    const r = await openSafely('r1', atlas, async () => {
+      throw new Error('the worker failed')
+    })
+    expect(r).toEqual({ reason: 'engine', detail: "This browser could not start the model's engine (sbmlsim-core 0.106.0), so it is not run: the worker failed." })
+    expect(await openSafely('r1', atlas, async () => handle)).toBe(handle)
+    const no = { reason: 'no-simd', detail: 'This browser cannot run the model.' } as const
+    expect(await openSafely('r1', atlas, async () => no)).toBe(no)
+  })
+
+  it('a refused file stays loud: the snapshot or the site is not what it says', async () => {
+    const refused = new IntegrityError('runs/r1/engine/model.wasm', 'aa', 'bb')
+    await expect(openSafely('r1', atlas, async () => { throw refused })).rejects.toBe(refused)
+    const wasm = new WasmRefused('wasm/sbmlsim/engine.wasm was refused: its sha256 is bb, wasm/manifest.json lists aa.')
+    await expect(openSafely('r1', atlas, async () => { throw wasm })).rejects.toBe(wasm)
+  })
+})
+
 describe('a held model the engine closed', () => {
   const handle = (id: string) => ({ runId: 'r1', knobs: KNOBS, parity: PARITY, id }) as unknown as ModelHandle
   const result = sim({ X_P1_S_5: [1, 1, 1] })

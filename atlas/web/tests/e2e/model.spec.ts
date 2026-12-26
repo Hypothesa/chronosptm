@@ -258,6 +258,30 @@ test.describe('a model that cannot run here', () => {
     await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
   })
 
+  // A browser with wasm SIMD whose worker does not start (Firefox before 114 has no module workers): the page keeps
+  // its header and the stored curves, and says why, as for any model that does not run here.
+  for (const [how, answer] of [
+    ['is missing (HTTP 404)', { status: 404, contentType: 'text/plain', body: 'not found' }],
+    ['fails as it starts', { status: 200, contentType: 'text/javascript', body: 'throw new Error("an invented failure of the worker")' }],
+  ] as const)
+    test(`an engine whose worker ${how} leaves the stored curves and says why`, async ({ page, go, pageErrors }) => {
+      await page.route('**/wasm/sbmlsim/worker.mjs', (route) => route.fulfill(answer))
+      await go(MODEL)
+      await expect(page.getByTestId('unavailable')).toHaveText(/^This browser could not start the model's engine \(sbmlsim-core 0\.106\.0\), so it is not run: .+\.$/)
+      await expect(page.locator('main h1')).toHaveText('run-open-1')
+      await expect(page.getByTestId('failed')).toHaveCount(0)
+      const card = page.getByTestId('card').first()
+      await expect(card.getByTestId('legend')).toContainText('as fitted, stored trajectories')
+      await expect(card.locator('path.fitted')).toHaveAttribute('d', /^M.+L/)
+      await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
+      await expect(page.getByTestId('knobs')).toContainText('No knobs')
+      await expect(page.getByTestId('engine-status')).toHaveText('stored curves only')
+      // the browser's own report of the script it could not run is expected here; any other error still fails
+      const expected = (e: string) => /worker\.mjs|status of 404|invented failure of the worker/.test(e)
+      const rest = pageErrors.filter((e) => !expected(e))
+      pageErrors.splice(0, pageErrors.length, ...rest)
+    })
+
   test('a solver stop keeps the last good curve and names the time', async ({ page, go }) => {
     // 40 steps between outputs: enough for the fit and for D5, not for an inhibition that starts at t = 30 (the
     // solver is the same wasm in every browser, so it stops at the same time in each)
@@ -388,9 +412,12 @@ test.describe('the network band', () => {
   })
 })
 
-test('export downloads the cards’ curves as CSV, each column named in words', async ({ page, go }) => {
+test('export downloads the cards’ curves as CSV, each column named in words with its scale', async ({ page, go }) => {
   await go(`${MODEL}?x=${KNOCKOUT}`)
-  await expect(page.getByTestId('card').first().locator('path.changed')).toHaveAttribute('d', /^M/)
+  const card = page.getByTestId('card').first()
+  await expect(card.locator('path.changed')).toHaveAttribute('d', /^M/)
+  // the knockout drives the site's amount to the solver's noise: no log2 is drawn from there, and the card says so
+  await expect(card.getByTestId('card-note')).toContainText(/your change falls below the solver's tolerance \(atol 1e-8\) from t ≈ [0-9.]+ min: no log2 drawn/)
   const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
   expect(csv.suggestedFilename()).toBe('run-open-1-P10001-curves.csv')
   const text = readFileSync(await csv.path(), 'utf8')
@@ -399,8 +426,10 @@ test('export downloads the cards’ curves as CSV, each column named in words', 
   expect(lines[1]).toMatch(/^# INVENTED DATA: /)
   expect(text).toContain('# empty field = null (missing value, never zero)')
   const header = lines.find((l) => l.startsWith('time (min),'))!
-  for (const name of ['GENEP1 S5 phospho · measured, replicate r1', `GENEP1 S5 phospho · as fitted, ${LABEL}`, `GENEP1 S5 phospho · your change, ${LABEL}`, `GENEP1 Protein · as fitted, ${LABEL}`])
+  const log2 = 'log2 of fold change over t = 0, computed by the atlas'
+  for (const name of ['GENEP1 S5 phospho · measured, replicate r1 · log2_fc', `GENEP1 S5 phospho · as fitted, ${LABEL} · ${log2}`, `GENEP1 Protein · as fitted, ${LABEL} · ${log2}`])
     expect(header).toContain(`"${name}"`)
+  expect(header).toMatch(new RegExp(`"GENEP1 S5 phospho · your change, simulated by the atlas \\(sbmlsim-core 0\\.106\\.0\\) · ${log2} · empty from t ≈ [0-9.]+ min: at or below the solver's tolerance \\(atol 1e-8\\)"`))
   const rows = lines.slice(lines.indexOf(header) + 1)
   expect(rows.length).toBeGreaterThan(200)
   for (const row of rows) expect(row).toMatch(/^[0-9.e+-]+(,[0-9.e+-]*)+$/)

@@ -119,7 +119,8 @@ export interface ModelHandle {
 
 /** Why a run's model cannot run in this browser; `detail` is one sentence in words. */
 export interface Unavailable {
-  reason: 'no-simd' | 'no-model' | 'parity' | 'compile'
+  /** engine: the browser could not start sbmlsim-core's pool (its worker, or a model in it); the Model page's own */
+  reason: 'no-simd' | 'no-model' | 'parity' | 'compile' | 'engine'
   detail: string
 }
 

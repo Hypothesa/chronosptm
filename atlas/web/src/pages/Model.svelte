@@ -15,7 +15,7 @@
   import { evidenceLookup } from '../lib/explore/evidence'
   import ExploreHeader from '../lib/explore/ExploreHeader.svelte'
   import { buildGraph } from '../lib/explore/graph'
-  import { isAbort, isHandle, isResult, loadModel, simulateHeld, type ModelData } from '../lib/explore/model'
+  import { engineDown, isAbort, isHandle, isResult, loadModel, simulateHeld, type ModelData } from '../lib/explore/model'
   import NetBand from '../lib/explore/NetBand.svelte'
   import { bandLimits, clampSizes, DEFAULT_SIZES, loadSizes, PANEL, saveSizes, shownPanels } from '../lib/explore/panels'
   import { decode, type Scenario } from '../lib/explore/scenario'
@@ -56,8 +56,6 @@
   /** why the model does not run here; null while it does (or before it is known) */
   let unavailable = $state<string | null>(null)
   let fittedSim = $state.raw<SimResult | null>(null)
-  /** the fitted model was simulated, or is known not to run */
-  let ready = $state(false)
   let changedSim = $state.raw<SimResult | null>(null)
   let simFailure = $state<string | null>(null)
   let simMs = $state<number | null>(null)
@@ -80,11 +78,10 @@
             simMs = performance.now() - start
           } else unavailable = sentence(`The fitted model could not be simulated here: ${r.message}`)
         } catch (e) {
-          unavailable = sentence((e as Error).message)
+          unavailable = engineDown(e, 'start').detail
         }
       })
       .catch((e) => (loadError = (e as Error).message))
-      .finally(() => (ready = true))
   }
   open()
 
@@ -92,7 +89,9 @@
   const graph = $derived(knobs ? buildGraph(knobs) : null)
   const decoded = $derived(knobs && xText ? decode(xText, knobs) : { scenario: FIT, dropped: [] as string[] })
   const changes = $derived(decoded.scenario.experiments.length + Object.keys(decoded.scenario.params).length)
-  const simulates = $derived(ready && held !== null && unavailable === null && fittedSim !== null)
+  /** opening (the model is read and its fitted curve simulated), runs, or unavailable (the stored curves only) */
+  const phase = $derived<'opening' | 'runs' | 'unavailable'>(unavailable !== null ? 'unavailable' : fittedSim !== null ? 'runs' : 'opening')
+  const simulates = $derived(phase === 'runs')
 
   // your change: a newer change aborts the older; a solver stop keeps the last curve it finished
   $effect(() => {
@@ -116,7 +115,7 @@
       })
       .catch((e) => {
         if (isAbort(e) || ac.signal.aborted) return
-        unavailable = sentence((e as Error).message)
+        unavailable = engineDown(e, 'run').detail
       })
     return () => ac.abort()
   })
@@ -124,8 +123,8 @@
   // ---------------------------------------------------------------- what is drawn
   const stored = $derived(data && knobs ? storedResult(data.stored, data.parity, knobs) : null)
   const units = $derived(data && knobs ? storedUnits(data.stored, data.parity, knobs) : {})
-  const fitted = $derived(simulates ? fittedSim : unavailable !== null ? stored : null)
-  const fittedFrom = $derived<'simulated' | 'stored'>(simulates ? 'simulated' : 'stored')
+  const fitted = $derived(phase === 'runs' ? fittedSim : phase === 'unavailable' ? stored : null)
+  const fittedFrom = $derived<'simulated' | 'stored'>(phase === 'unavailable' ? 'stored' : 'simulated')
   const changed = $derived(simulates ? changedSim : null)
   /** the engine's comparison tolerance; without parity.json nothing is simulated, so nothing is compared */
   const tolerance = $derived(data?.parity ?? { atol: 0, rtol: 0, factor: 0 })
@@ -150,7 +149,7 @@
     return () => (gone = true)
   })
   const cards = $derived(
-    data && knobs && graph
+    data && knobs && graph && phase !== 'opening'
       ? nodes.map((n) =>
           cardCurves(n, {
             knobs, parity: data!.parity, graph, entities: data!.entities, studyKey: data!.run.study_key, measured: data!.measured,
@@ -214,8 +213,8 @@
   }
 
   const notices = $derived([...parsed.dropped, ...decoded.dropped.map((d) => `x: ${d}`), ...(chosen.notice ? [chosen.notice] : [])])
-  const status = $derived(simulates ? `${ENGINE_LABEL}${simMs === null ? '' : ` · ${Math.round(simMs)} ms`}` : unavailable !== null ? 'stored curves only' : 'opening the model…')
-  const waiting = $derived(!ready ? 'Opening the model…' : unavailable !== null ? 'The run stores no trajectory the band can draw.' : 'Simulating the fitted model…')
+  const status = $derived(phase === 'runs' ? `${ENGINE_LABEL}${simMs === null ? '' : ` · ${Math.round(simMs)} ms`}` : phase === 'unavailable' ? 'stored curves only' : 'opening the model…')
+  const waiting = $derived(phase === 'opening' ? 'Opening the model and simulating its fitted curve…' : 'The run stores no trajectory the band can draw.')
 </script>
 
 {#if loadError}
@@ -246,7 +245,7 @@
       {/if}
       <Curves
         open={s.plots === 'open'} ontoggle={() => togglePanel('plots')} {entities} entity={chosen.entity} onentity={(entity) => setState({ entity })}
-        {view} onview={(v) => (view = v)} {cards} empty={emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => (derivedOn = on)} {simulates}
+        {view} onview={(v) => (view = v)} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => (derivedOn = on)} {phase}
       />
     </div>
     {#if s.knobs === 'open'}
@@ -260,7 +259,7 @@
         <span class="vertical">Knobs</span>
       {:else}
         <div class="knobs-head">
-          {#if simulates || (!ready && unavailable === null)}
+          {#if phase !== 'unavailable'}
             <div class="tabs" role="tablist" aria-label="Knobs">
               <button type="button" role="tab" class="on" aria-selected="true">Experiments</button>
               <button type="button" role="tab" aria-selected="false" disabled>Parameters</button>
@@ -272,7 +271,7 @@
           <button type="button" class="ghost fold" aria-expanded="true" aria-controls="explore-knobs" aria-label="Hide the knobs" title="Hide the knobs" data-testid="knobs-toggle" onclick={() => setState({ knobs: 'closed' })}>»</button>
         </div>
         <div class="knobs-body" data-scroll-panel>
-          {#if simulates || (!ready && unavailable === null)}
+          {#if phase !== 'unavailable'}
             <!-- F6: the experiments, parameters and changes -->
             <div class="muted" role="tabpanel" aria-label="Experiments">{changes === 0 ? 'No change: the model as fitted.' : `${changes} change${changes === 1 ? '' : 's'} from the link.`} Changing the model here is not available yet.</div>
           {:else}

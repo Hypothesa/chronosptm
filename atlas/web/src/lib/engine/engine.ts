@@ -19,7 +19,7 @@ import { WasmRefused, wasmBytes, wasmManifest, type Fetcher } from '../wasm/load
 import type { Knobs, ModelHandle, Parity, SimFailure, SimResult, Unavailable } from './types'
 
 /** The engine as parity.json names the one that checked a model. */
-const ENGINE = 'sbmlsim-core 0.106.0'
+export const ENGINE = 'sbmlsim-core 0.106.0'
 export const ENGINE_LABEL = 'simulated by the atlas (sbmlsim-core 0.106.0)'
 /** The points of a run's output grid from 0 to t_end, to which its measured times are added. */
 export const GRID_POINTS = 241

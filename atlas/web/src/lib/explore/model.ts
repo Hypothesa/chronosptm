@@ -3,8 +3,10 @@
 // and the stored curves can still be drawn), its stored trajectories and its study's measured values. And a held
 // model's simulation that survives the engine closing it.
 import { P, type Atlas } from '../data/atlas'
+import { IntegrityError } from '../data/snapshot'
 import type { Entity, Measurement, RunEntry, Trajectory } from '../data/types'
-import { openModel, simulate } from '../engine/engine'
+import { ENGINE, openModel, simulate } from '../engine/engine'
+import { WasmRefused } from '../wasm/load'
 import type { Knobs, ModelHandle, Parity, SimFailure, SimResult, Unavailable } from '../engine/types'
 import type { Scenario } from './scenario'
 
@@ -32,7 +34,7 @@ export async function loadModel(atlas: Atlas, runId: string): Promise<ModelData 
   const run = runs.find((r) => r.run_id === runId)
   if (!run) return null
   const [opened, stored, measured, entities] = await Promise.all([
-    openModel(runId, atlas),
+    openSafely(runId, atlas),
     atlas.snap.has(P.trajectories) ? atlas.trajectoriesOfRun(runId) : Promise.resolve([]),
     atlas.snap.has(P.measurements) ? atlas.measurementsOfStudy(run.study_key) : Promise.resolve([]),
     atlas.snap.has(P.entities) ? atlas.entities() : Promise.resolve([]),
@@ -48,6 +50,31 @@ export async function loadModel(atlas: Atlas, runId: string): Promise<ModelData 
     ])
   }
   return { run, siblings: runs.filter((r) => r.study_key === run.study_key), opened, knobs, parity, stored, measured, entities }
+}
+
+/** Why the engine stopped, as one sentence: it did not start (its worker, or the model in it), or it stopped later. */
+export function engineDown(e: unknown, stage: 'start' | 'run'): Unavailable {
+  const why = String((e as { message?: unknown } | null)?.message ?? e).trim().replace(/[.!?]+$/, '') || 'no reason was given'
+  return {
+    reason: 'engine',
+    detail: stage === 'start' ? `This browser could not start the model's engine (${ENGINE}), so it is not run: ${why}.` : `The model's engine (${ENGINE}) stopped in this browser, so it is no longer run: ${why}.`,
+  }
+}
+
+/**
+ * openModel, with a failure of the engine itself (a worker that does not start: a browser with wasm SIMD but no module
+ * workers, such as Firefox before 114; a model the pool does not take) as a model that does not run here, so the page
+ * keeps its stored curves and says why. A refused file (IntegrityError of the snapshot, WasmRefused of the site's own
+ * modules) is not the browser's limit: it is thrown, loud. (In Chromium and Firefox a worker that fails rejects at
+ * once; work dispatched to a worker that never answers is bounded by the pool's 30-second deadline.)
+ */
+export async function openSafely(runId: string, atlas: Atlas, open: (runId: string, atlas: Atlas) => Promise<ModelHandle | Unavailable> = openModel): Promise<ModelHandle | Unavailable> {
+  try {
+    return await open(runId, atlas)
+  } catch (e) {
+    if (e instanceof IntegrityError || e instanceof WasmRefused) throw e
+    return engineDown(e, 'start')
+  }
 }
 
 export interface EngineCalls {

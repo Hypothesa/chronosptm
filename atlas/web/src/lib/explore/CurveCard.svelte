@@ -80,9 +80,9 @@
     {#if card.changed}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="changed" /></svg>{card.labels.changed}</li>{/if}
     {#if card.derived}<li><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="derived" /></svg>{card.labels.derived}</li>{/if}
   </ul>
-  {#if card.note || card.derivedWhy || card.measuredLeftOut.length}
-    <p class="note">
-      {[card.note, card.derivedWhy, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`)].filter(Boolean).join(' · ')}
+  {#if card.note || card.derivedWhy || card.floorNotes.length || card.measuredLeftOut.length}
+    <p class="note" data-testid="card-note">
+      {[card.note, card.derivedWhy, ...card.floorNotes, ...card.measuredLeftOut.map((l) => `${l.count} measured value${l.count === 1 ? '' : 's'} not drawn: ${l.reason}`)].filter(Boolean).join(' · ')}
     </p>
   {/if}
   <div class="plot" bind:clientWidth={width} bind:clientHeight={boxH}>
@@ -114,7 +114,7 @@
   .scale { color: var(--atlas-ink-3); font-size: var(--pkv-text-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .legend { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 4px 0 0; padding: 0; list-style: none; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
   .legend li { display: inline-flex; align-items: center; gap: 4px; }
-  .note { margin: 2px 0 0; font-size: 0.7rem; color: var(--atlas-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .note { margin: 2px 0 0; font-size: 0.7rem; line-height: 1.3; color: var(--atlas-ink-3); }
   .plot { flex: 1; min-height: 0; overflow: hidden; }
   .empty-card { margin: 12px 0; color: var(--atlas-ink-3); font-size: var(--pkv-text-sm); }
   svg { display: block; overflow: visible; }
