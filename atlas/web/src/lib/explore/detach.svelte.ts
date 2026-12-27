@@ -27,8 +27,24 @@ const search = typeof location === 'undefined' ? new URLSearchParams() : new URL
 const soloParam = search.get('solo')
 /** this window's panel, where it is a panel's window; null in the Explorer itself */
 export const SOLO: Solo | null = (SOLOS as readonly string[]).includes(soloParam ?? '') ? (soloParam as Solo) : null
+const PAIR_KEY = 'atlas.explore.pair'
+/** the Explorer's pair. An Explorer reloaded (the service worker's reload on a first visit, which can come after the
+ *  page looks ready, or F5) keeps it, so that the windows it opened stay its own: it leaves its pair in this tab's
+ *  session as it goes and takes it back, once, on its next load (a tab duplicated later does not get it) */
+function explorerPair(): string {
+  let kept: string | null = null
+  try {
+    kept = sessionStorage.getItem(PAIR_KEY)
+    sessionStorage.removeItem(PAIR_KEY)
+  } catch { /* no session storage: a new pair */ }
+  return kept || Math.random().toString(36).slice(2, 10)
+}
 /** the pair of windows this one belongs to (its Explorer's, for a panel's window) */
-export const PAIR: string = (SOLO && search.get('pair')) || Math.random().toString(36).slice(2, 10)
+export const PAIR: string = (SOLO && search.get('pair')) || explorerPair()
+if (!SOLO && typeof window !== 'undefined')
+  window.addEventListener('pagehide', () => {
+    try { sessionStorage.setItem(PAIR_KEY, PAIR) } catch { /* the windows open now will not be this tab's again */ }
+  })
 /** this browser can keep windows in step */
 export const CAN_DETACH = typeof BroadcastChannel !== 'undefined' && typeof window !== 'undefined'
 
@@ -55,6 +71,8 @@ export class Detach {
   #poll: ReturnType<typeof setInterval> | null = null
   /** when each panel's window was last heard from (or opened) */
   #heard = new Map<Solo, number>()
+  /** when each panel last docked back */
+  #dockedAt = new Map<Solo, number>()
 
   constructor(onmsg: (m: DetachMsg) => void) {
     if (!CAN_DETACH) return
@@ -62,8 +80,17 @@ export class Detach {
     this.#ch.onmessage = (e: MessageEvent<DetachMsg>) => {
       const m = e.data
       if (!SOLO && (m.type === 'hello' || m.type === 'alive')) this.#heard.set(m.panel, Date.now())
+      if (!SOLO && m.type === 'hello') this.#watch(m.panel)
       if (!SOLO && m.type === 'dock') this.#docked(m.panel)
       if (SOLO && m.type === 'close' && m.panel === SOLO) window.close()
+      // a window of this pair this Explorer did not open (it opened it before a reload): its panel is in that window,
+      // and the window is told this Explorer's view, as on its hello. Not a window just docked back, whose last
+      // 'alive' may come after its Dock back
+      if (!SOLO && m.type === 'alive' && !this.detached[m.panel] && Date.now() - (this.#dockedAt.get(m.panel) ?? -Infinity) > SILENT_MS) {
+        this.#watch(m.panel)
+        onmsg({ type: 'hello', panel: m.panel })
+        return
+      }
       onmsg(m)
     }
     if (SOLO) {
@@ -85,16 +112,26 @@ export class Detach {
     const w = window.open(soloUrl(panel, hash, location), `atlas-${PAIR}-${panel}`, 'popup,width=960,height=680')
     if (!w) return false
     this.#wins.set(panel, w)
+    this.#watch(panel)
+    return true
+  }
+
+  /** the panel in a window: watched until it docks back */
+  #watch(panel: Solo): void {
     this.#heard.set(panel, Date.now())
     this.detached[panel] = true
     // a window gone without its pagehide (killed, crashed) docks back too. Its handle's `closed` alone is not trusted:
     // WebKit, cross-origin isolated, reports a popup closed while it is open (the handle of a window that changed
-    // process), so a panel docks only once its window is also silent for SILENT_MS
+    // process), so a panel docks only once its window is also silent for SILENT_MS; a window this Explorer has no
+    // handle of (one it opened before a reload) docks on its silence alone
     this.#poll ??= setInterval(() => {
       const now = Date.now()
-      for (const [p, win] of this.#wins) if (win.closed && now - (this.#heard.get(p) ?? 0) > SILENT_MS) this.#docked(p)
+      for (const p of SOLOS) {
+        if (!this.detached[p]) continue
+        const win = this.#wins.get(p)
+        if ((win ? win.closed : true) && now - (this.#heard.get(p) ?? 0) > SILENT_MS) this.#docked(p)
+      }
     }, 1000)
-    return true
   }
 
   /** the panel back in the Explorer, its window closed */
@@ -107,8 +144,9 @@ export class Detach {
   #docked(panel: Solo): void {
     this.#wins.delete(panel)
     this.#heard.delete(panel)
+    this.#dockedAt.set(panel, Date.now())
     this.detached[panel] = false
-    if (!this.#wins.size && this.#poll) {
+    if (!SOLOS.some((p) => this.detached[p]) && this.#poll) {
       clearInterval(this.#poll)
       this.#poll = null
     }
@@ -116,7 +154,7 @@ export class Detach {
 
   /** the Explorer leaving: its panels' windows close with it */
   destroy(): void {
-    for (const p of [...this.#wins.keys()]) this.dock(p)
+    for (const p of SOLOS) if (this.detached[p]) this.dock(p)
     this.#ch?.close()
     this.#ch = null
   }

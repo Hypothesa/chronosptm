@@ -2466,6 +2466,28 @@ test.describe('a panel in its own window', () => {
     expect(await at()).toBe(t)
   })
 
+  test('the Explorer reloaded keeps the windows it opened: in step, docked away, and Dock back closes them', async ({ page, go }) => {
+    // the service worker reloads a first visit once, which can come after the page looks ready; F5 the same
+    await go(MODEL)
+    await answered(page)
+    const [win] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('detach-curves').click()])
+    await win.waitForLoadState()
+    await expect(win.getByTestId('solo-curves')).toBeVisible()
+    await page.reload()
+    await answered(page)
+    await expect(page.getByTestId('docked-curves')).toBeVisible()
+    await expect(page.getByTestId('curves')).toHaveCount(0)
+    // the Explorer's change reaches the window
+    await knobGroup(page, 'knockout')
+    await page.getByTestId('knobs').locator('[data-row="knockout:K10001"]').getByRole('switch').click()
+    await expect.poll(() => decodeURIComponent(new URL(win.url()).hash)).toContain('knockout')
+    const closed = win.waitForEvent('close')
+    await page.getByTestId('dock-curves').click()
+    await closed
+    await expect(page.getByTestId('docked-curves')).toHaveCount(0)
+    await expect(page.getByTestId('card').first()).toBeVisible()
+  })
+
   test('the knobs and the curves detached; Dock back closes their windows', async ({ page, go }) => {
     await go(MODEL)
     await answered(page)
