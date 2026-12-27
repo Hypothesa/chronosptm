@@ -346,7 +346,10 @@
     <div class="head-text">
       <h3 id="card-{card.key}">{card.title}</h3>
     </div>
-    {#if !dview && chip?.fitted}
+    {#if !dview && !chip?.fitted && card.measured.length}
+      <!-- the distance's place, kept while it is computed: the header does not grow (nor the plot shrink) when it comes -->
+      <span class="chip pending" aria-hidden="true"><span class="dw">distance</span> 0.00</span>
+    {:else if !dview && chip?.fitted}
       <span class="chip" data-testid="distance" title={chipTitle}><span class="dw">distance</span> {rss(chip.fitted)}{chip.changed ? ' → ' : ''}{#if chip.changed}<b class:moved={rss(chip.changed) !== rss(chip.fitted)}>{rss(chip.changed)}</b>{/if}</span>
     {/if}
     <!-- what each line is in full, how the card is drawn, and its notes: in the page, shown on demand -->
@@ -499,6 +502,7 @@
   .chip { margin-left: auto; flex: none; padding: 0 2px; color: var(--atlas-ink-2); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .chip b { color: var(--atlas-ink); }
   .chip .dw { color: var(--atlas-ink-3); font-size: 11px; }
+  .chip.pending { visibility: hidden; }
   .chip b.moved { color: var(--atlas-up); }
   .meas { fill: var(--atlas-surface); stroke: var(--atlas-meas); stroke-width: 1.4; }
   /* change points, each in its curve's style: as fitted solid ink, your change dashed in the change colour, measured a
