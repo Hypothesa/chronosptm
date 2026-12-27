@@ -2399,6 +2399,73 @@ test.describe('a panel in its own window', () => {
     await expect(page.getByTestId('docked-net')).toHaveCount(0)
   })
 
+  test('two panels in windows: a window never sends back what it was told, and the playhead only moves forward', async ({ page, go }) => {
+    // every window counts the playheads it sends; with three windows, a playhead told back circled between them
+    // (thousands a second) and pulled the one that played back to where it was
+    await page.context().addInitScript(() => {
+      const BC = BroadcastChannel
+      const w = window as unknown as { tSent: number }
+      w.tSent = 0
+      window.BroadcastChannel = class extends BC {
+        override postMessage(m: { type?: string }) { if (m?.type === 't') w.tSent++; super.postMessage(m) }
+      }
+    })
+    await go(MODEL)
+    await answered(page)
+    const wins: Page[] = []
+    for (const panel of ['curves', 'knobs'] as const) {
+      const [win] = await Promise.all([page.waitForEvent('popup'), page.getByTestId(`detach-${panel}`).click()])
+      await win.waitForLoadState()
+      await expect(win.getByTestId(`solo-${panel}`)).toBeVisible()
+      wins.push(win)
+    }
+    const sent = (p: Page) => p.evaluate(() => (window as unknown as { tSent: number }).tSent)
+    const scrub = () => page.getByTestId('transport').locator('input[type=range]').first().evaluate((e) => +(e as HTMLInputElement).value)
+    // still: nobody sends a playhead
+    await page.waitForTimeout(500)
+    const still = await Promise.all([page, ...wins].map(sent))
+    await page.waitForTimeout(1500)
+    expect(await Promise.all([page, ...wins].map(sent))).toEqual(still)
+    // playing in the Explorer: the Explorer sends, the panels' windows send nothing, and its playhead never goes back
+    const before = await Promise.all(wins.map(sent))
+    await page.getByTestId('play').click()
+    const seen: number[] = []
+    for (let i = 0; i < 12; i++) { seen.push(await scrub()); await page.waitForTimeout(100) }
+    await page.getByTestId('play').click()
+    for (let i = 1; i < seen.length; i++) expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1])
+    expect(seen.at(-1)!).toBeGreaterThan(seen[0])
+    expect(await Promise.all(wins.map(sent))).toEqual(before)
+    for (const win of wins) await win.close()
+  })
+
+  test("a panel's window, opening, keeps the Explorer's playhead and pick, and takes them", async ({ page, go }) => {
+    // a window says nothing of its own as it opens: before its model is read, its time range is empty (its playhead
+    // 0) and its pick none, and those sent threw the Explorer's playhead to 0 and cleared its pick
+    await go(`${MODEL}?net=open`)
+    await answered(page)
+    const scrub = page.getByTestId('transport').locator('input[type=range]').first()
+    const at = () => scrub.evaluate((e) => +(e as HTMLInputElement).value)
+    const b = (await scrub.boundingBox())!
+    await page.mouse.click(b.x + b.width * 0.4, b.y + b.height / 2)
+    const t = await at()
+    expect(t).toBeGreaterThan(0.2)
+    await page.locator('[data-testid=net-cascade] g.net-node[aria-label="K10001, kinase"]').click()
+    await expect(page.getByTestId('picked')).toContainText('from the network: K10001')
+    const seen = new Set<number>()
+    const watch = setInterval(() => { void at().then((v) => seen.add(v), () => {}) }, 25)
+    const [win] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('detach-curves').click()])
+    await win.waitForLoadState()
+    await expect(win.getByTestId('solo-curves')).toBeVisible()
+    await expect(win.getByTestId('picked')).toContainText('from the network: K10001')
+    await page.waitForTimeout(1500)
+    clearInterval(watch)
+    expect([...seen]).toEqual([t])
+    await expect(page.getByTestId('docked-curves')).toBeVisible()
+    await page.getByTestId('dock-curves').click()
+    await expect(page.getByTestId('picked')).toContainText('from the network: K10001')
+    expect(await at()).toBe(t)
+  })
+
   test('the knobs and the curves detached; Dock back closes their windows', async ({ page, go }) => {
     await go(MODEL)
     await answered(page)
