@@ -7,7 +7,7 @@ import type { Locator, Page } from '@playwright/test'
 import { DISTANCE_WORDS } from '../../src/lib/data/words'
 import { PANEL } from '../../src/lib/explore/panels'
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, settled, settledWithoutExpect, clean, menuItem, curveOption } from './fixtures'
+import { test, expect, settled, settledWithoutExpect, clean, menuItem, curveOption, knobGroup } from './fixtures'
 
 const MODEL = '/model/run-open-1'
 const LABEL = 'simulated by the atlas (sbmlsim-core 0.106.0)'
@@ -464,6 +464,7 @@ test.describe('the knobs', () => {
     await answered(page)
     const knobs = page.getByTestId('knobs')
     await expect(knobs.getByRole('tab', { name: 'Experiments' })).toHaveAttribute('aria-selected', 'true')
+    await knobGroup(page, 'inhibit')
     await expect(status(page, 'inhibit:K10001')).toHaveText('no change')
     const card = page.getByTestId('card').first()
     await expect(card.getByTestId('distance')).toHaveText(/^distance [0-9.]+$/)
@@ -492,7 +493,7 @@ test.describe('the knobs', () => {
       await expect(row.locator('td').nth(2)).toHaveText(left ? new RegExp(`^\\d+ · ${left} left out$`) : /^\d+$/)
     }
     await expect(knobs.getByTestId('distance-words')).toContainText(DISTANCE_WORDS)
-    await expect(knobs.getByRole('button', { name: 'Copy link' })).toBeEnabled()
+    await expect(knobs.getByRole('button', { name: 'Share this change' })).toBeEnabled()
     // the sliders say their value, and what each control opens is named
     const grp = knobs.locator('section.grp').first()
     await knobs.getByRole('tab', { name: /Parameters/ }).click()
@@ -551,6 +552,7 @@ test.describe('the knobs', () => {
     const card = page.getByTestId('card').first()
     const asFitted = await card.locator('path.fitted').getAttribute('d')
     const knobs = page.getByTestId('knobs')
+    await knobGroup(page, 'inhibit')
     await knobs.getByRole('slider', { name: 'Inhibit K10001' }).fill('80')
     await knobs.getByRole('slider', { name: 'Knock down GENEP1' }).fill('50')
     await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
@@ -568,6 +570,7 @@ test.describe('the knobs', () => {
     await expect(card.locator('path.changed')).toHaveAttribute('d', '')
     await expect(card.locator('path.fitted')).toHaveAttribute('d', asFitted!)
     await knobs.getByRole('tab', { name: 'Experiments' }).click()
+    await knobGroup(page, 'inhibit')
     await expect(status(page, 'inhibit:K10001')).toHaveText('no change')
   })
 
@@ -575,6 +578,7 @@ test.describe('the knobs', () => {
     await go(`${MODEL}?x=${x(['inhibit', 'K10001', 0.8])}`)
     await answered(page)
     const knobs = page.getByTestId('knobs')
+    await knobGroup(page, 'inhibit')
     await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
     const options = knobs.getByTestId('knob-options')
     await expect(options).toContainText('Time window')
@@ -639,6 +643,7 @@ test.describe('the knobs', () => {
     await go(`${MODEL}?x=${x(['dose', ['inhibit', 'K10001', 0.8]])}`)
     await answered(page)
     const knobs = page.getByTestId('knobs')
+    await knobGroup(page, 'inhibit')
     await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
     const options = knobs.getByTestId('knob-options')
     const dd = options.getByRole('checkbox', { name: 'Δ: each dose as its change from the model as fitted' })
@@ -718,6 +723,7 @@ test.describe('the knobs', () => {
     expect(await card.locator('path.dose').evaluateAll((els) => els.map((e) => e.getAttribute('d')))).toEqual(before)
     // the row's window: they are
     await knobs.getByRole('tab', { name: 'Experiments' }).click()
+    await knobGroup(page, 'inhibit')
     await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
     const to = knobs.getByTestId('knob-options').getByRole('spinbutton', { name: 'Inhibit K10001: to t' })
     await to.fill('120')
@@ -781,6 +787,7 @@ test.describe('the knobs, with a slow solver', () => {
       new MutationObserver(() => w.drawn.push(curves.getAttribute('data-drawn') ?? '')).observe(curves, { attributes: true, attributeFilter: ['data-drawn'] })
     })
     const jobs = () => page.evaluate(() => (window as unknown as { jobs: { posted: number[]; answered: number[] } }).jobs)
+    await knobGroup(page, 'inhibit')
     const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
     const before = (await jobs()).posted.length
     await slider.fill('100')
@@ -1264,6 +1271,7 @@ test.describe('the transport', () => {
   test('the keys leave the knobs, the entity picker and text fields alone', async ({ page, go }) => {
     await go(`${MODEL}?t=1`)
     await answered(page)
+    await knobGroup(page, 'inhibit')
     const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
     await slider.focus()
     await page.keyboard.press('ArrowRight')
@@ -1395,6 +1403,7 @@ test.describe('the transport', () => {
     const status = page.getByTestId('engine-status')
     const measured = new RegExp(`^${LABEL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · (<1|[1-9]\\d*) ms$`)
     await expect(status).toHaveText(measured)
+    await knobGroup(page, 'inhibit')
     const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
     const card = page.getByTestId('card').first()
     await slider.fill('80')
@@ -2102,6 +2111,8 @@ test.describe('similar curves, top k', () => {
   test('the controls turn top k on and off, step k and pick the pool; the link keeps them', async ({ page, go }) => {
     await go(MODEL)
     await answered(page)
+    // Design A: off and top k in Curve options (k and the pool in the header too while it is closed)
+    await page.getByTestId('curve-options').click()
     const sim = page.getByTestId('sim')
     await expect(sim.getByRole('button', { name: 'off', exact: true })).toHaveAttribute('aria-pressed', 'true')
     // k and the pool only while top k is on
@@ -2111,8 +2122,6 @@ test.describe('similar curves, top k', () => {
     await sim.getByRole('button', { name: 'top k', exact: true }).click()
     await expect.poll(() => link(page)).toContain('sim=5')
     await expect.poll(() => counts(page)).toEqual(['S5 phospho: 4 model, 0 measured', 'T9 phospho: 4 model, 0 measured', 'mRNA: 2 model, 0 measured', 'Protein: 2 model, 0 measured'])
-    // Design A: off and top k in Curve options (k and the pool in the header too while it is closed)
-    await page.getByTestId('curve-options').click()
     await sim.getByRole('button', { name: 'Fewer similar curves (k − 1)' }).click()
     await expect(page.getByTestId('sim-k')).toHaveText('4')
     await expect.poll(() => link(page)).toMatch(/sim=4(&|$)/)
@@ -2376,6 +2385,7 @@ test.describe('a panel in its own window', () => {
     await win.getByRole('button', { name: 'SBGN', exact: true }).click()
     await expect.poll(() => link(page)).toContain('style=sbgn')
     // the Explorer's change reaches the window
+    await knobGroup(page, 'knockout')
     await page.getByTestId('knobs').locator('[data-row="knockout:K10001"]').getByRole('switch').click()
     await expect.poll(() => decodeURIComponent(new URL(win.url()).hash)).toContain('knockout')
     await expect(win.getByTestId('net-changes')).toHaveText('1 change')

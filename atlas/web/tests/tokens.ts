@@ -2,7 +2,7 @@
 // declares each as --atlas-<name>; tests/unit/theme.test.ts checks the two against each other. The pages read atlas.css
 // alone, so this is the tests' copy (the e2e tests read it too).
 export type TokenName =
-  | 'bg' | 'surface' | 'surface-2' | 'border' | 'border-strong' | 'ink' | 'ink-2' | 'ink-3' | 'accent' | 'accent-ink' | 'accent-soft' | 'change' | 'change-soft' | 'up' | 'down' | 'net-bg' | 'glyph' | 'level-1' | 'level-2' | 'ring' | 'halo-up' | 'halo-down' | 'grid' | 'scrim' | 'meas' | 'fit' | 'axis' | 'mint' | 'lane-kinase' | 'lane-site' | 'lane-tf' | 'lane-mrna' | 'lane-protein' | 'popover' | 'popover-border'
+  | 'bg' | 'surface' | 'surface-2' | 'border' | 'border-strong' | 'ink' | 'ink-2' | 'ink-3' | 'accent' | 'accent-ink' | 'accent-soft' | 'change' | 'change-soft' | 'change-border' | 'up' | 'down' | 'net-bg' | 'glyph' | 'level-1' | 'level-2' | 'ring' | 'halo-up' | 'halo-down' | 'grid' | 'scrim' | 'meas' | 'fit' | 'axis' | 'mint' | 'lane-kinase' | 'lane-site' | 'lane-tf' | 'lane-mrna' | 'lane-protein' | 'popover' | 'popover-border'
 
 export const PASTEL: Record<TokenName, string> = {
   bg: '#282828',
@@ -18,6 +18,7 @@ export const PASTEL: Record<TokenName, string> = {
   'accent-soft': '#3d3745',
   change: '#ffadad',
   'change-soft': '#3f362b',
+  'change-border': '#6b5a44',
   up: '#ffd6a5',
   down: '#a0c4ff',
   'net-bg': '#282828',

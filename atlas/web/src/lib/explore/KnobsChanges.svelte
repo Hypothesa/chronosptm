@@ -8,7 +8,7 @@
   import { changeItems } from './knobrows'
   import type { Scenario } from './scenario'
 
-  let { knobs, scenario, name, entityName, fitted, changed, why = null, onscenario, onshare }: {
+  let { knobs, scenario, name, entityName, fitted, changed, why = null, onscenario, onshare, cards = false }: {
     knobs: Knobs
     scenario: Scenario
     name: (id: string) => string
@@ -22,6 +22,9 @@
     onscenario: (next: Scenario, commit: boolean) => void
     /** copy the link of this view (the page's Share) */
     onshare: () => void
+    /** Design A's look (the Explorer only; Zen never passes it): each change a warm card with its ×, Share this change
+     *  and Reset, the distances as a list */
+    cards?: boolean
   } = $props()
 
   const NONE: Scenario = { experiments: [], params: {} }
@@ -31,8 +34,18 @@
   const reasons = $derived(fitted?.total.reasons ?? [])
 </script>
 
-<div class="changes">
-  {#if items.length}
+<div class="changes" class:cards>
+  {#if cards}<h4 class="yours">Your change{items.length === 1 ? '' : 's'}</h4>{/if}
+  {#if items.length && cards}
+    <ol class="list">
+      {#each items as it (it.key)}
+        <li class="pill">
+          <span data-testid="change-text">{it.text}</span>
+          <button type="button" class="ghost x" aria-label="Reset: {it.text}" title="Reset this change" onclick={() => onscenario(it.without, true)}>×</button>
+        </li>
+      {/each}
+    </ol>
+  {:else if items.length}
     <ol class="list">
       {#each items as it (it.key)}
         <li>
@@ -44,14 +57,22 @@
   {:else}
     <p class="muted">No change: the model as fitted.</p>
   {/if}
+  {#if cards}
+    <div class="acts">
+      <button type="button" class="primary share" title="Copy the link of this view: your changes are in it" onclick={onshare}>Share this change{items.length === 1 ? '' : 's'}</button>
+      <button type="button" class="tonal" aria-label="Reset all" disabled={!items.length} onclick={() => onscenario(NONE, true)}>Reset</button>
+    </div>
+  {:else}
   <div class="acts">
     <button type="button" class="tonal" disabled={!items.length} onclick={() => onscenario(NONE, true)}>Reset all</button>
     <button type="button" class="tonal" title="Copy the link of this view: your changes are in it" onclick={onshare}>Copy link</button>
   </div>
+  {/if}
 
   <section class="dist" data-testid="distances" aria-label="Distance to the measured data">
     <h4>Distance to the measured data</h4>
-    <p class="how" data-testid="distance-words">{DISTANCE_WORDS}, in this browser from the curves drawn: nothing is interpolated; a null or a value that is not finite is left out and counted.</p>
+    {#snippet how()}<p class="how" data-testid="distance-words">{DISTANCE_WORDS}, in this browser from the curves drawn: nothing is interpolated; a null or a value that is not finite is left out and counted.</p>{/snippet}
+    {#if cards}<details class="def"><summary>How it is measured (computed by the atlas)</summary>{@render how()}</details>{:else}{@render how()}{/if}
     {#if fitted}
       <table>
         <thead><tr><th scope="col">entity</th><th scope="col">as fitted</th><th scope="col">your change</th><th scope="col">n</th></tr></thead>
@@ -110,6 +131,22 @@
   thead th { font-weight: 700; color: var(--atlas-ink-3); }
   tfoot th, tfoot td { font-weight: 700; color: var(--atlas-ink); border-bottom: 0; }
   td.on { color: var(--atlas-change); }
+  /* Design A (cards): the change a warm card, the actions a row, the distances a quiet list, moved values warm */
+  .yours { margin: 0; font-size: 14px; }
+  .cards .pill { padding: 10px 8px 10px 14px; border-radius: 12px; background: var(--atlas-change-soft); border: 1px solid var(--atlas-change-border); font-size: 13.5px; font-weight: 700; color: var(--atlas-up); }
+  .cards .x { padding: 0 8px; font-size: 16px; line-height: 1.2; color: var(--atlas-up); }
+  .cards .acts { gap: 8px; }
+  .cards .acts button { padding: 7px 14px; }
+  .cards .acts .share { flex: 1; }
+  .cards .dist { margin: 4px -12px 0; padding: 10px 12px 0; }
+  .cards h4 { font-weight: 400; color: var(--atlas-ink-3); font-size: 13px; }
+  .cards table { font-size: 13px; }
+  .cards th, .cards td { padding: 8px 4px; }
+  .cards thead th { font-weight: 400; font-size: 11.5px; white-space: nowrap; }
+  .cards td small { display: block; }
+  .def { margin: 0 0 6px; }
+  .def summary { cursor: pointer; color: var(--atlas-ink-3); }
+  .cards td.on { color: var(--atlas-up); }
   details { font-size: 11px; color: var(--atlas-ink-2); margin-top: 4px; }
   details ul { margin: 4px 0 0; padding-left: 16px; }
 </style>

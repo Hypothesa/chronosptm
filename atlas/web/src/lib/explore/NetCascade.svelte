@@ -107,7 +107,7 @@
   .net-stage { z-index: 1; }
   .net-bg { fill: transparent; }
   .tile { fill: var(--atlas-surface); stroke: var(--atlas-border-strong); stroke-width: 1.5; }
-  .tile.ko { stroke: #6b5a44; }
+  .tile.ko { stroke: var(--atlas-change-border); }
   .tile.sel { fill: color-mix(in srgb, var(--atlas-accent) 12%, var(--atlas-surface)); stroke: var(--atlas-accent); }
   .glow { fill: none; stroke-width: 4; pointer-events: none; }
   .glow.ko { stroke: color-mix(in srgb, var(--atlas-up) 22%, transparent); }

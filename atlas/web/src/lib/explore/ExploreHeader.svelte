@@ -138,7 +138,7 @@
   h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; white-space: nowrap; }
   .div { width: 1px; height: 22px; background: var(--atlas-border-strong); flex: none; }
   .pills { display: flex; align-items: center; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 0; overflow: hidden; }
-  .pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; box-sizing: border-box; padding: 0 4px 0 12px; border-radius: 999px; background: var(--atlas-change-soft); border: 1px solid #6b5a44; color: var(--atlas-up); font-weight: 700; font-size: 13px; white-space: nowrap; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; box-sizing: border-box; padding: 0 4px 0 12px; border-radius: 999px; background: var(--atlas-change-soft); border: 1px solid var(--atlas-change-border); color: var(--atlas-up); font-weight: 700; font-size: 13px; white-space: nowrap; }
   .pill .x { width: 22px; height: 22px; padding: 0; border-radius: 999px; background: #4d4234; color: var(--atlas-up); font-size: 14px; line-height: 1; font-weight: 400; }
   .pill .x:hover { box-shadow: inset 0 0 0 1px var(--atlas-up); }
   .add { height: 30px; padding: 0 12px; border-radius: 999px; background: transparent; border: 1px dashed var(--atlas-border-strong); color: var(--atlas-ink-2); font-weight: 400; font-size: 13px; white-space: nowrap; }

@@ -438,3 +438,12 @@ export function changeItems(s: Scenario, k: Knobs, name: (id: string) => string)
   const experiments = s.experiments.map((e, i): ChangeItem => ({ key: `${i}:${keyOf(e)}`, text: words(e), without: { experiments: s.experiments.filter((_, j) => j !== i), params: s.params } }))
   return [...params, ...experiments]
 }
+
+/** The rows of an entity's own experiments (Design A's selected entity in the Experiments tab): a kinase's inhibition,
+ *  knockout and withdrawal, a gene's knockdown, and the removal of each interaction from or to it (or to one of its
+ *  sites, `<gene>_…`), in the groups' order. The same rows, the same ids: each stays in its group as well. */
+export function ownRows(groups: KnobGroup[], k: Knobs, id: string): KnobRow[] {
+  const mine = new Set([`inhibit:${id}`, `knockout:${id}`, `knockdown:${id}`, `withdraw-at:${id}`, `withdraw-tau:${id}`])
+  for (const e of k.edges) if (e.from === id || e.to === id || e.to.startsWith(`${id}_`)) mine.add(`remove:${e.param}`)
+  return groups.flatMap((g) => g.rows.filter((r) => mine.has(r.id)))
+}

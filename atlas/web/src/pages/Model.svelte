@@ -263,6 +263,14 @@
     const of = keys.length ? entities.filter((e) => keys.some((k) => e.nodes.includes(k))) : []
     return of.length === 1 ? of[0] : null
   })
+  /** the knobs' selected entity: the pick's, else the chosen entity (none for a pick of several); its own experiments
+   *  first in the Experiments tab */
+  const knobFocus = $derived.by(() => {
+    const e = pickedEntity ?? (picked?.length ? null : chosen.entity)
+    if (!e) return null
+    const where = pickedEntity ? 'picked in the network' : e.accession ? `accession ${e.accession}` : 'no accession'
+    return { id: e.id, kind: e.kind, name: e.name, line: `${where} · what you can change here` }
+  })
   const pickedNodes = $derived(graph && picked ? picked.map((k) => graph!.nodes.find((n) => n.key === k)).filter((n): n is NonNullable<typeof n> => !!n) : null)
   const pickedWords = $derived(pickedNodes?.length ? pickedNodes.map((n) => n.label ?? n.id).join(' → ') : null)
   /** a second pick of the same thing clears it */
@@ -741,11 +749,11 @@
             {#if !knobs}
               <p class="muted">The run has no knobs.json, so nothing can be changed.</p>
             {:else if tab === 'experiments'}
-              <KnobsExperiments {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} {delta} ondelta={(on) => setState({ dd: on })} zen={glass} />
+              <KnobsExperiments {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} {delta} ondelta={(on) => setState({ dd: on })} zen={glass} focus={glass ? undefined : knobFocus} />
             {:else if tab === 'parameters'}
               <KnobsParameters {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} />
             {:else}
-              <KnobsChanges {knobs} {scenario} name={nameOf} {entityName} fitted={fittedDist} changed={changedDist} why={distWhy} {onscenario} onshare={share} />
+              <KnobsChanges {knobs} {scenario} name={nameOf} {entityName} fitted={fittedDist} changed={changedDist} why={distWhy} {onscenario} onshare={share} cards={!glass} />
             {/if}
           </div>
         {:else}

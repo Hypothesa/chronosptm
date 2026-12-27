@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Knobs, KnobParameter } from '../../src/lib/engine/types'
 import {
-  changeItems, doseOf, doseRowWords, doseRunKey, doseRuns, editExperiment, editParameter, experimentGroups, filterGroups, FOLD_AT, parameterGroups, startsFolded, windowRefusal, withDose, withWindow,
+  changeItems, doseOf, doseRowWords, doseRunKey, doseRuns, editExperiment, editParameter, experimentGroups, filterGroups, ownRows, FOLD_AT, parameterGroups, startsFolded, windowRefusal, withDose, withWindow,
   type KnobGroup, type KnobRow,
 } from '../../src/lib/explore/knobrows'
 import { d5Misses, decode, encode, NEVER, toValues, type Experiment, type Scenario } from '../../src/lib/explore/scenario'
@@ -283,5 +283,27 @@ describe('a slider’s words for a screen reader', () => {
     const p = KNOBS.parameters.find((x) => x.sbml_id !== null)!
     const rows = parameterGroups(KNOBS, { experiments: [], params: { [p.sbml_id!]: 0.25 } }, (id) => id).flatMap((g) => g.rows)
     expect(rows.find((r) => r.id === `param:${p.id}`)!.valueText).toBe('0.25')
+  })
+})
+
+describe('an entity’s own experiments (Design A)', () => {
+  const none: Scenario = { experiments: [], params: {} }
+  const groups = experimentGroups(KNOBS, none, name)
+  it('a gene: its knockdown and the removal of each interaction to its sites', () => {
+    const ids = ownRows(groups, KNOBS, 'P1').map((r) => r.id)
+    expect(ids[0]).toBe('knockdown:P1')
+    expect(ids).toContain('remove:atlas_w_K1__P1_S_5')
+    expect(ids.every((id) => id === 'knockdown:P1' || id.startsWith('remove:'))).toBe(true)
+    expect(ids.some((id) => id.includes('K1') && !id.includes('P1'))).toBe(false)
+  })
+  it('a kinase: its inhibition, knockout and every interaction from it; never a gene with a longer id', () => {
+    const ids = ownRows(groups, KNOBS, 'K1').map((r) => r.id)
+    expect(ids.slice(0, 2)).toEqual(['inhibit:K1', 'knockout:K1'])
+    expect(ids).toContain('remove:atlas_w_K1__P1_S_5')
+    expect(ownRows(groups, KNOBS, 'P').map((r) => r.id)).toEqual([])
+  })
+  it('the rows are the groups’ own (one control, one id)', () => {
+    const row = ownRows(groups, KNOBS, 'P1')[0]
+    expect(groups.some((g) => g.rows.includes(row))).toBe(true)
   })
 })
