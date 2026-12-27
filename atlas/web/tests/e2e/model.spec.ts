@@ -7,7 +7,7 @@ import type { Locator, Page } from '@playwright/test'
 import { DISTANCE_WORDS } from '../../src/lib/data/words'
 import { PANEL } from '../../src/lib/explore/panels'
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, settled, settledWithoutExpect, clean, menuItem } from './fixtures'
+import { test, expect, settled, settledWithoutExpect, clean, menuItem, curveOption } from './fixtures'
 
 const MODEL = '/model/run-open-1'
 const LABEL = 'simulated by the atlas (sbmlsim-core 0.106.0)'
@@ -85,9 +85,12 @@ test.describe('the Explorer', () => {
     await expect(page.getByTestId('entity-name')).toHaveText('GENEP1')
     await expect(page.getByTestId('card').locator('h3')).toHaveText(['S5 phospho', 'T9 phospho', 'mRNA', 'Protein'])
     await expect(page.getByTestId('engine-status')).toContainText(LABEL)
-    // the legend in short words, each line named; in full under the card's ⓘ
+    // Design A: measured, as fitted and your change are named once, in the band's legend; a card's short key holds
+    // only the lines that legend does not name (none here); each card's lines in full under its ⓘ
     const card = page.getByTestId('card').first()
-    await expect(card.getByTestId('legend').locator('li')).toHaveText(['measured', 'as fitted (model)'])
+    await expect(card.getByTestId('legend')).toBeHidden()
+    await expect(page.getByTestId('net-key')).toContainText('measured')
+    await expect(page.getByTestId('net-key')).toContainText('as fitted')
     const legend = card.getByTestId('legend-full')
     await expect(legend).toContainText('measured')
     await expect(legend).toContainText(`as fitted, ${LABEL}`)
@@ -808,7 +811,7 @@ test.describe('the knobs, with a slow solver', () => {
       const w = window as unknown as { seen: { phase: string; line: number; d: string }[] }
       w.seen = []
       const look = () => {
-        const line = document.querySelector('[data-testid=curves] .line')
+        const line = document.querySelector('[data-testid=entity-strip]')
         if (line) {
           const now = {
             phase: document.querySelector('[data-testid=engine-status]')?.textContent ?? '',
@@ -1356,7 +1359,7 @@ test.describe('the transport', () => {
     await answered(page)
     const strip = page.getByTestId('curves')
     await strip.getByRole('button', { name: 'All', exact: true }).click()
-    await page.getByTestId('derived-toggle').check()
+    await (await curveOption(page, 'derived-toggle')).check()
     await expect.poll(() => link(page)).toContain('view=all')
     expect(link(page)).toContain('derived=1')
     // playing: the link's t is the last let go (none: the end); Share takes the playhead's
@@ -1378,12 +1381,12 @@ test.describe('the transport', () => {
     await settled(page)
     await answered(page)
     await expect(strip.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('derived-toggle')).toBeChecked()
+    await expect(await curveOption(page, 'derived-toggle')).toBeChecked()
     await expect(time(page)).toHaveText(String(+at.toPrecision(4)))
     // a link without them keeps the defaults
     await go(MODEL)
     await expect(strip.getByRole('button', { name: 'Chosen', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('derived-toggle')).not.toBeChecked()
+    await expect(await curveOption(page, 'derived-toggle')).not.toBeChecked()
   })
 
   test('the engine status never reads a 0 ms that was not measured', async ({ page, go }) => {
@@ -1741,7 +1744,10 @@ test.describe('the cards at 1024 and 1280 px', () => {
     await atWidestKnobs(page)
     /** go from one view to the next and read every card in the same task, once the next view is in the page (`gone`
      *  matches nothing): the page's own hashchange handler runs first and its DOM update follows in microtasks */
-    const change = (to: string, gone: string) => page.evaluate(({ h, gone }) => new Promise<string[]>((res) => {
+    // gap: the change must leave some card read in the gap (its drawing computed for a taller box than its plot now).
+    // Design A (one 46 px header row, no short legend on a card) leaves every card here shorter than its row, so neither
+    // change shrinks a card at 1024 × 768 any more: what is still checked is that no drawing ends outside its plot
+    const change = (to: string, gone: string, gap = true) => page.evaluate(({ h, gone, needGap }) => new Promise<string[]>((res) => {
       const read = () => {
         const cards = [...document.querySelectorAll('[data-testid=card]')]
         const out = cards.flatMap((c) => {
@@ -1759,7 +1765,7 @@ test.describe('the cards at 1024 and 1280 px', () => {
           const el = c.querySelector<SVGSVGElement>('.plot svg')
           return !!el && el.height.baseVal.value > c.querySelector('.plot')!.getBoundingClientRect().height + 0.5
         })
-        return gap ? out : [...out, 'no card was read in the gap: every drawing was already computed for its plot as it is now']
+        return gap || !needGap ? out : [...out, 'no card was read in the gap: every drawing was already computed for its plot as it is now']
       }
       addEventListener('hashchange', () => {
         const wait = (n: number): void => {
@@ -1770,17 +1776,17 @@ test.describe('the cards at 1024 and 1280 px', () => {
         queueMicrotask(() => wait(100))
       }, { once: true })
       location.hash = h
-    }), { h: `#${MODEL}${to}`, gone })
+    }), { h: `#${MODEL}${to}`, gone, needGap: gap })
     // from Δ to fold change: the Δ note goes, the Protein card's box shrinks by 41 px
     await expect(page.getByTestId('card').first().getByTestId('delta-axis')).toBeAttached()
     await frames(page)
-    expect(await change('', '[data-testid=delta-axis]'), 'fold change after Δ').toEqual([])
+    expect(await change('', '[data-testid=delta-axis]', false), 'fold change after Δ').toEqual([])
     await readable(page, '1024, widest knobs, fold change after Δ')
     // change points off: measured's spans and the rows they took under the time axis go
     await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&x=${KNOCKOUT}`)
     await expect(page.locator('[data-testid=card] line.cp-span').first()).toBeAttached()
     await frames(page)
-    expect(await change(`?x=${KNOCKOUT}`, '[data-testid=card] line.cp-span'), 'change points off').toEqual([])
+    expect(await change(`?x=${KNOCKOUT}`, '[data-testid=card] line.cp-span', false), 'change points off').toEqual([])
     await readable(page, '1024, widest knobs, change points off')
   })
 
@@ -1809,7 +1815,8 @@ test.describe('change points', () => {
     await expect(page.getByTestId('cp-mark')).toHaveCount(0)
     await expect(page.getByTestId('cp-legend')).toHaveCount(0)
     await expect(page.getByTestId('cp-tick')).toHaveCount(0)
-    const tick = page.getByTestId('curves').getByRole('checkbox', { name: 'Show where the dynamics change' })
+    const tick = await curveOption(page, 'cp-toggle')
+    await expect(tick).toHaveAccessibleName('Show where the dynamics change')
     await tick.check()
     await expect.poll(() => link(page)).toContain('cp=1')
     // every card of the measured gene: marks on as fitted, your change and measured
@@ -1897,7 +1904,7 @@ test.describe('change points', () => {
     await expect(card.locator('header .scale')).toContainText('log2')
     await expect.poll(() => placed(page)).toEqual(before)
     // off: off everywhere, the band too, and cp leaves the link
-    await tick.uncheck()
+    await (await curveOption(page, 'cp-toggle')).uncheck()
     await expect.poll(() => link(page)).not.toContain('cp=1')
     await expect(tick).not.toBeChecked()
     await expect(page.getByTestId('cp-mark')).toHaveCount(0)
@@ -2006,7 +2013,7 @@ test.describe('change points', () => {
     await expect(card.getByTestId('delta-axis')).toBeAttached()
     await expect(card.locator('path.dose')).toHaveCount(4)
     await expect(card.getByTestId('card-note')).toContainText('change points are not shown')
-    await expect(page.getByTestId('curves').getByRole('checkbox', { name: 'Show where the dynamics change' })).toBeChecked()
+    await expect(await curveOption(page, 'cp-toggle')).toBeChecked()
     await expect(page.getByTestId('cp-mark')).toHaveCount(0)
     await expect(page.getByTestId('cp-legend')).toHaveCount(0)
     await expect(page.getByTestId('cp-tick')).toHaveCount(0)
@@ -2104,6 +2111,8 @@ test.describe('similar curves, top k', () => {
     await sim.getByRole('button', { name: 'top k', exact: true }).click()
     await expect.poll(() => link(page)).toContain('sim=5')
     await expect.poll(() => counts(page)).toEqual(['S5 phospho: 4 model, 0 measured', 'T9 phospho: 4 model, 0 measured', 'mRNA: 2 model, 0 measured', 'Protein: 2 model, 0 measured'])
+    // Design A: off and top k in Curve options (k and the pool in the header too while it is closed)
+    await page.getByTestId('curve-options').click()
     await sim.getByRole('button', { name: 'Fewer similar curves (k − 1)' }).click()
     await expect(page.getByTestId('sim-k')).toHaveText('4')
     await expect.poll(() => link(page)).toMatch(/sim=4(&|$)/)

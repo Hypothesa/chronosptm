@@ -347,7 +347,7 @@
       <h3 id="card-{card.key}">{card.title}</h3>
     </div>
     {#if !dview && chip?.fitted}
-      <span class="chip" data-testid="distance" title={chipTitle}>distance {rss(chip.fitted)}{chip.changed ? ' → ' : ''}{#if chip.changed}<b>{rss(chip.changed)}</b>{/if}</span>
+      <span class="chip" data-testid="distance" title={chipTitle}><span class="dw">distance</span> {rss(chip.fitted)}{chip.changed ? ' → ' : ''}{#if chip.changed}<b class:moved={rss(chip.changed) !== rss(chip.fitted)}>{rss(chip.changed)}</b>{/if}</span>
     {/if}
     <!-- what each line is in full, how the card is drawn, and its notes: in the page, shown on demand -->
     <Info label="About {card.long}" mark={notes.length > 0 || simUnseen.length > 0} testid="card-info">
@@ -369,15 +369,14 @@
       {#if simUnseen.length}<p data-testid="card-unseen">{simUnseen.join(' · ')}</p>{/if}
     </Info>
   </header>
-  <!-- the legend in short words, each line named (never told apart by colour alone); in full under ⓘ -->
-  <ul class="legend" data-testid="legend">
+  <!-- the lines the band's legend does not name (the Δ view, doses, derived, similar), in short words; all in full
+       under ⓘ -->
+  <ul class="legend" data-testid="legend" hidden={!dview && !card.doses && !card.derived && !sims.length}>
     {#if dview}
       {#if card.fitted}<li title={card.labels.fitted}><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg><span>as fitted (model): 0</span></li>{/if}
       <li title={card.labels.doses ?? ''}><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>Δ dose {doseRange} (model)</span></li>
     {:else}
-      {#if card.measured.length}<li title={card.labels.measured}><svg width="14" height="10" aria-hidden="true"><circle cx="7" cy="5" r="3" class="meas" /></svg><span>measured</span></li>{/if}
-      {#if card.fitted}<li title={card.labels.fitted}><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="fitted" /></svg><span>as fitted <i>(model)</i></span></li>{/if}
-      {#if card.changed}<li title={card.labels.changed}><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="changed" /></svg><span>your change <i>(model)</i></span></li>{/if}
+      <!-- measured, as fitted and your change: the band's one legend names them (Design A), and ⓘ in full -->
       {#if card.doses}<li title={card.labels.doses ?? ''}><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="dose" /></svg><span>dose {doseRange} <i>(model)</i></span></li>{/if}
       {#if card.derived}<li title={card.labels.derived}><svg width="18" height="10" aria-hidden="true"><line x1="1" x2="17" y1="5" y2="5" class="derived" /></svg><span>derived (ptmcurve)</span></li>{/if}
       {#if sims.length}
@@ -463,7 +462,7 @@
 </article>
 
 <style>
-  .card { position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; padding: 8px 12px 4px; }
+  .card { position: relative; box-sizing: border-box; display: flex; flex-direction: column; min-width: 0; background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; padding: 10px 12px 4px; }
   /* where the card is narrow the chip goes under the title, never over it; a title too long for the card breaks
      between its words */
   header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
@@ -497,8 +496,10 @@
   .dose-label { font-size: 9.5px; fill: var(--atlas-ink-2); font-variant-numeric: tabular-nums; }
   .dnote { color: var(--atlas-ink-3); }
   .nb { white-space: nowrap; }
-  .chip { margin-left: auto; flex: none; padding: 0 8px; border-radius: 999px; background: var(--atlas-surface-2); color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .chip b { color: var(--atlas-up); }
+  .chip { margin-left: auto; flex: none; padding: 0 2px; color: var(--atlas-ink-2); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .chip b { color: var(--atlas-ink); }
+  .chip .dw { color: var(--atlas-ink-3); font-size: 11px; }
+  .chip b.moved { color: var(--atlas-up); }
   .meas { fill: var(--atlas-surface); stroke: var(--atlas-meas); stroke-width: 1.4; }
   /* change points, each in its curve's style: as fitted solid ink, your change dashed in the change colour, measured a
      dotted span with a cap at each end; an unseen box around each takes the pointer */

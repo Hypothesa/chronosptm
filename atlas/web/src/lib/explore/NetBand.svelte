@@ -163,8 +163,8 @@
     <span class="count" class:some={changes > 0} class:visually-hidden={open} data-testid="net-changes">{count}</span>
     <!-- one tickbox for the page (the curves' line holds it); here only while the curves are hidden -->
     {#if fill}<label class="cp-toggle"><input type="checkbox" checked={cp} onchange={(e) => oncp(e.currentTarget.checked)} data-testid="net-cp-toggle" /> Show where the dynamics change</label>{/if}
-    {#if open}
-      <!-- the legend in short on the bar (each line named); in full, with the engine, the scale and the marks, under ⓘ -->
+      <!-- the legend in short on the bar (each line named), folded or open: it names the curves' lines too; in full, with
+           the engine, the scale and the marks, under ⓘ -->
       <span class="key" data-testid="net-key">
         <!-- one legend for the band and the curves' cards (Design A): measured, as fitted, your change, what it moved -->
         <span><svg width="10" height="10" aria-hidden="true"><circle cx="5" cy="5" r="3" class="l-meas" /></svg>measured</span>
@@ -192,7 +192,6 @@
     </span>
         </Info>
       </span>
-    {/if}
   </div>
   {#if open}
     <!-- the drawing, fitted and centred; wheel or pinch zooms, a drag pans, + − 0 on the keyboard; the buttons at its foot -->

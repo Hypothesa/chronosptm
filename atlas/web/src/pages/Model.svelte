@@ -257,6 +257,12 @@
   /** what the network's pick shows in the curves (a node, or an edge's two ends), over the view until it is cleared;
    *  this page's alone (not in the link): clearing it gives back the cards there were */
   let picked = $state.raw<readonly string[] | null>(null)
+  /** Design A: the entity the network's pick is of, where it is one (a node, or an edge whose two ends are of one) */
+  const pickedEntity = $derived.by(() => {
+    const keys = picked ?? []
+    const of = keys.length ? entities.filter((e) => keys.some((k) => e.nodes.includes(k))) : []
+    return of.length === 1 ? of[0] : null
+  })
   const pickedNodes = $derived(graph && picked ? picked.map((k) => graph!.nodes.find((n) => n.key === k)).filter((n): n is NonNullable<typeof n> => !!n) : null)
   const pickedWords = $derived(pickedNodes?.length ? pickedNodes.map((n) => n.label ?? n.id).join(' → ') : null)
   /** a second pick of the same thing clears it */
@@ -697,7 +703,7 @@
 
 {#snippet curves(open: boolean)}
   <Curves
-    open={open} ontoggle={() => togglePanel('plots')} ondetach={SOLO || !CAN_DETACH ? undefined : () => detachPanel('curves')} {entities} entity={chosen.entity} onentity={(entity) => { picked = null; setState({ entity }) }}
+    open={open} ontoggle={() => togglePanel('plots')} ondetach={SOLO || !CAN_DETACH ? undefined : () => detachPanel('curves')} oncsv={cards.length > 0 ? exportCsv : undefined} pickedEntity={pickedEntity ? { name: pickedEntity.name, kind: pickedEntity.kind } : null} {entities} entity={chosen.entity} onentity={(entity) => { picked = null; setState({ entity }) }}
     {view} onview={(v) => { picked = null; setState({ view: v }) }} picked={pickedWords} onunpick={() => (picked = null)} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => setState({ derived: on })} {phase}
     chips={chipOf} drawn={changed ? changedKey : ''} {cp} oncp={(on) => setState({ cp: on })} {marks} {delta} {cpWhy} {similar}
     logUnit={s.lx ? logUnit : null} logy={s.ly && scale === 'fc'}

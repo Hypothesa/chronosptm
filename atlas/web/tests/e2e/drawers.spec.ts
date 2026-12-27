@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import AxeBuilder from '@axe-core/playwright'
 import { DISTANCE_WORDS } from '../../src/lib/data/words'
-import { test, expect, settledWithoutExpect, clean } from './fixtures'
+import { test, expect, settledWithoutExpect, clean, curveOption } from './fixtures'
 import { PASTEL } from '../tokens'
 
 const MODEL = '/model/run-open-1'
@@ -389,7 +389,7 @@ test('the derived (ptmcurve) curves a page draws have their licence record in it
   await expect(drawer.getByTestId('licence-record').first()).toBeVisible()
   await expect(drawer.getByTestId('derived-record')).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await page.getByTestId('derived-toggle').check()
+  await (await curveOption(page, 'derived-toggle')).check()
   await expect(page.getByTestId('card').first().getByTestId('legend-full')).toContainText('derived (ptmcurve)')
   await open.click()
   const record = drawer.getByTestId('derived-record')

@@ -93,3 +93,18 @@ export async function menuItem(page: Page, testid: string) {
   if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click()
   return page.getByTestId('header-menu').getByTestId(testid)
 }
+
+/** a control in the curves' Curve options ▾ (Design A: derived, Similar, Show where the dynamics change, the CSV),
+ *  the menu opened first where it is closed */
+export async function curveOption(page: Page, testid: string) {
+  const button = page.getByTestId('curve-options')
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()
+  return page.getByTestId('curve-options-menu').getByTestId(testid)
+}
+
+/** Design A: in the Explorer's Experiments tab every group starts folded to one row; open one (by its data-group:
+ *  inhibit, knockout, knockdown, remove, withdraw, preset) where it is folded */
+export async function knobGroup(page: Page, group: string) {
+  const head = page.getByTestId('knobs').locator(`section.grp[data-group="${group}"] > button.grp-h`)
+  if ((await head.getAttribute('aria-expanded')) === 'false') await head.click()
+}
