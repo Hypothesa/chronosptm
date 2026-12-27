@@ -10,7 +10,7 @@ All notable changes to this project are documented here.
   shook, the bar lagged its pointer and moved on after it was let go; a window opening threw the Explorer's playhead
   to 0 and cleared its pick. A window now never sends back what it was told, and a new one takes the Explorer's view.
 - The Explorer reloaded (the first visit's reload, or F5) keeps the windows it opened; before, they fell out of step
-  and the panel showed in both places. In WebKit, cross-origin isolated, a detached panel no longer docks back at once.
+  and the panel showed in both places.
 
 ## [0.2.0] - 2026-12-27
 
