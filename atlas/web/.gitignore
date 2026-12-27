@@ -3,6 +3,7 @@ dist/
 public/data/
 public/wasm/
 test-results/
+serve-logs/
 playwright-report/
 src/vendor/pkv/lib/contracts/generated/
 measurements/raw/
