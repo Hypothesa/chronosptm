@@ -216,19 +216,19 @@ describe('a band too small', () => {
 
   it('a lane longer than the band reports overflow', () => {
     const l = cascadeLayout(g, BAND)
-    expect(l.overflow.get('site')).toBe(80 * 56 + 79 * 8)
-    expect(l.overflow.get('tf')).toBe(10 * 56 + 9 * 8)
-    expect(l.height).toBe(80 * 56 + 79 * 8)
-    expect(cascadeLayout(g, { width: 1200, height: 6000 }).overflow.size).toBe(0)
+    expect(l.overflow.get('site')).toBe(80 * 62 + 79 * 18)
+    expect(l.overflow.get('tf')).toBe(10 * 62 + 9 * 18)
+    expect(l.height).toBe(80 * 62 + 79 * 18)
+    expect(cascadeLayout(g, { width: 1200, height: 7000 }).overflow.size).toBe(0)
   })
 
   it('keeps the order of a lane that overflows, one tile under the other', () => {
     const order = (height: number) => [...cascadeLayout(g, { width: 1200, height }).nodes]
       .filter(([k]) => k.startsWith('kinase:')).sort((a, b) => a[1].y - b[1].y).map(([k]) => k)
     expect(order(320)).toHaveLength(20)
-    expect(order(320)).toEqual(order(6000))
+    expect(order(320)).toEqual(order(7000))
     const l = cascadeLayout(g, BAND)
-    expect(order(320).map((k) => l.nodes.get(k)!.y)).toEqual(order(320).map((_, i) => i * 64))
+    expect(order(320).map((k) => l.nodes.get(k)!.y)).toEqual(order(320).map((_, i) => i * 80))
   })
 
   it('SBGN reports its vertical extent', () => {

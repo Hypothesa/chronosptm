@@ -7,6 +7,7 @@
   // here and simulated at each move; it is written to the link when the slider is let go. Zen mode (zen=1, H2:
   // lib/zen/Zen.svelte) shows livegraph's orbital network in place of the band, the curves and the transport, with the
   // same knobs panel; leaving it restores the view as it was (the rest of the link is kept as it is).
+  import { enterZen } from '../lib/ui/zenEnter'
   import { untrack } from 'svelte'
   import type { Atlas } from '../lib/data/atlas'
   import { P } from '../lib/data/atlas'
@@ -40,6 +41,7 @@
   import { atlasProvenanceLines } from '../vendor/pkv/lib/export/settings'
   import { app } from '../vendor/pkv/lib/ui/state.svelte'
   import { keepTopBar } from '../lib/state.svelte'
+  import { CAN_DETACH, Detach, SOLO, SOLO_WORDS, type DetachMsg, type Solo } from '../lib/explore/detach.svelte'
 
   let { atlas, id, params }: { atlas: Atlas; id: string; params: Record<string, string> } = $props()
 
@@ -252,7 +254,35 @@
   const view = $derived<CurveView>(s.view)
   const derivedOn = $derived(s.derived)
   let ptm = $state.raw<{ rows: CurveRow[]; sources: DerivedSource[] } | null>(null)
-  const nodes = $derived(graph && !zen ? cardNodes(view, chosen.entity, chosen.focus, graph, fitted, changed, tolerance) : [])
+  /** what the network's pick shows in the curves (a node, or an edge's two ends), over the view until it is cleared;
+   *  this page's alone (not in the link): clearing it gives back the cards there were */
+  let picked = $state.raw<readonly string[] | null>(null)
+  /** Design A: the entity the network's pick is of, where it is one (a node, or an edge whose two ends are of one) */
+  const pickedEntity = $derived.by(() => {
+    const keys = picked ?? []
+    const of = keys.length ? entities.filter((e) => keys.some((k) => e.nodes.includes(k))) : []
+    return of.length === 1 ? of[0] : null
+  })
+  /** the knobs' selected entity: the pick's, else the chosen entity (none for a pick of several); its own experiments
+   *  first in the Experiments tab */
+  const knobFocus = $derived.by(() => {
+    const e = pickedEntity ?? (picked?.length ? null : chosen.entity)
+    if (!e) return null
+    const where = pickedEntity ? 'picked in the network' : e.accession ? `accession ${e.accession}` : 'no accession'
+    return { id: e.id, kind: e.kind, name: e.name, line: `${where} · what you can change here` }
+  })
+  const pickedNodes = $derived(graph && picked ? picked.map((k) => graph!.nodes.find((n) => n.key === k)).filter((n): n is NonNullable<typeof n> => !!n) : null)
+  const pickedWords = $derived(pickedNodes?.length ? pickedNodes.map((n) => n.label ?? n.id).join(' → ') : null)
+  /** a second pick of the same thing clears it */
+  function pick(keys: readonly string[]) {
+    picked = picked && picked.length === keys.length && picked.every((k, i) => k === keys[i]) ? null : keys
+    if (picked && s.plots !== 'open') setState({ plots: 'open' })
+  }
+  const nodes = $derived(graph && !zen ? (pickedNodes?.length ? pickedNodes : cardNodes(view, chosen.entity, chosen.focus, graph, fitted, changed, tolerance)) : [])
+  /** the band's selection: the pick, else the chosen entity's nodes (none in Changed and All) */
+  const selectedNodes = $derived(new Set((pickedNodes?.length ? pickedNodes : view === 'chosen' ? nodes : []).map((n) => n.key)))
+  /** the kinases your change knocks out, as node keys */
+  const knockedNodes = $derived(new Set(scenario.experiments.flatMap((e) => (e.kind === 'knockout' ? [`kinase:${e.kinase}`] : []))))
   // the derived (ptmcurve) rows of the cards' entities, read when the chip is on
   $effect(() => {
     if (!derivedOn || !graph || !knobs || !atlas.snap.has(P.curves)) {
@@ -405,6 +435,46 @@
   /** the playhead: the link's time, else the end of the run; the transport moves it */
   let t = $derived(tUrl === null ? t1 : Math.min(Math.max(tUrl, t0), t1))
   const commitT = (v: number) => setState({ t: v === t1 ? null : +v.toPrecision(6) })
+
+  // ---------------------------------------------------------------- panels in their own windows (detach.svelte.ts)
+  function ondetachmsg(m: DetachMsg) {
+    if (m.type === 'hash') {
+      // another window of this Explorer shows another view of this model: this one takes it
+      if (m.hash !== location.hash && m.hash.startsWith(`#/model/${encodeURIComponent(id)}`)) {
+        history.replaceState(history.state, '', m.hash)
+        router.route = parseHash(location.hash)
+      }
+    } else if (m.type === 't') {
+      if (t !== m.t) t = m.t
+    } else if (m.type === 'picked') {
+      picked = m.keys
+    } else if (m.type === 'hello' && !SOLO) {
+      detach.detached[m.panel] = true
+      detach.post({ type: 'hash', hash: location.hash })
+      detach.post({ type: 't', t })
+      detach.post({ type: 'picked', keys: picked })
+    }
+  }
+  const detach = new Detach(ondetachmsg)
+  $effect(() => () => detach.destroy())
+  /** another window shares this view: this one says what it shows */
+  const paired = $derived(SOLO !== null || detach.detached.net || detach.detached.curves || detach.detached.knobs)
+  $effect(() => {
+    void params
+    if (paired) detach.post({ type: 'hash', hash: location.hash })
+  })
+  $effect(() => {
+    const v = t
+    if (paired) detach.post({ type: 't', t: v })
+  })
+  $effect(() => {
+    const keys = picked
+    if (paired) detach.post({ type: 'picked', keys })
+  })
+  /** a panel to its own window; where the browser refuses a window, said */
+  function detachPanel(panel: Solo) {
+    if (!detach.open(panel, location.hash)) app.toast = `This browser did not open a window for ${SOLO_WORDS[panel]}: allow pop-ups for this site to detach a panel.`
+  }
   const timeUnit = $derived(knobs?.time_unit ?? null)
   const measuredTimes = $derived(measuredTimesOf(knobs, data?.measured ?? [], t0, t1))
   const logUnit = $derived(firstPositive(measuredTimes, fitted?.times ?? null))
@@ -522,6 +592,13 @@
   // ---------------------------------------------------------------- Zen mode
   /** your change in words, as the Changes tab names it, or that there is none: at once as a knob moves (Zen gives the
    *  viewer these words alone until the change's result comes, setMeta) */
+  /** the model bar's pills: your changes in words */
+  const changeList = $derived(knobs && changes ? changeItems(scenario, knobs, nameOf) : [])
+  /** "+ Change": the knobs open, at Experiments */
+  function addChange() {
+    tab = 'experiments'
+    if (s.knobs !== 'open') setState({ knobs: 'open' })
+  }
   const zenSubtitle = $derived(knobs && changes ? changeItems(scenario, knobs, nameOf).map((c) => c.text).join('; ') : 'no change: the model as fitted')
   /** why the fill is as fitted while there is a change: nothing runs here, or it is being simulated; null while a
    *  change is drawn */
@@ -558,6 +635,11 @@
     <h1>Model not found</h1>
     <p>The snapshot has no run <code>{id}</code>.</p>
   </div>
+{:else if SOLO}
+  <!-- a panel in its own window (detach.svelte.ts): that panel alone, in step with its Explorer -->
+  <div class="solo" data-testid="solo-{SOLO}">
+    {#if SOLO === 'net'}{@render netBand(true, true)}{:else if SOLO === 'curves'}{@render curves(true)}{:else}{@render knobsPanel(true, () => {}, false)}{/if}
+  </div>
 {:else if zen}
   {#await import('../lib/zen/Zen.svelte') then { default: Zen }}
     <Zen
@@ -576,43 +658,72 @@
     </div>
   {/await}
 {:else}
-  <div class="explore" style:grid-template-columns="minmax(0, 1fr) auto {s.knobs === 'open' ? knobsW : PANEL.rail}px">
+  <div class="explore" style:grid-template-columns="minmax(0, 1fr) auto {s.knobs === 'open' && !detach.detached.knobs ? knobsW : PANEL.rail}px">
     <div class="hd">
       <ExploreHeader
         {atlas} run={data.run} siblings={data.siblings} {absolute} onshare={share} onexport={exportCsv} canExport={cards.length > 0}
-        {opensAt} {linkOf} onchoose={choose} oncard={() => (drawer = 'card')} cardOpen={drawer === 'card'} onzen={() => setState({ zen: true })} bind:zenButton
+        {opensAt} {linkOf} onchoose={choose} oncard={() => (drawer = 'card')} cardOpen={drawer === 'card'} onzen={() => enterZen(() => setState({ zen: true }))} bind:zenButton
+        onsources={() => (drawer = 'sources')} changes={changeList} onundo={(without) => onscenario(without, true)} onaddchange={addChange}
       />
       {@render headNotes()}
     </div>
     <div class="col" bind:clientHeight={colH}>
-      <NetBand
-        open={s.net === 'open'} height={bandShown} fill={s.plots === 'closed'} style={s.style} {changes}
-        {graph} {fitted} {fittedFrom} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {waiting}
-        ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })} {cp} oncp={(on) => setState({ cp: on })} changepoints={marks}
-        dim={simDim} dimWords={simDimWords}
-      />
-      {#if s.net === 'open' && s.plots === 'open'}
+      {#if detach.detached.net}
+        {@render docked('net')}
+      {:else}
+        {@render netBand(s.net === 'open', s.plots === 'closed' || detach.detached.curves)}
+      {/if}
+      {#if s.net === 'open' && s.plots === 'open' && !detach.detached.net && !detach.detached.curves}
         <Splitter orientation="horizontal" bind:value={() => bandShown, (v) => (band = v)} min={limits.min} max={limits.max} initial={DEFAULT_SIZES.bandHeight} label="Network band height" testid="split-band" controls="explore-band" oncommit={keepSizes} />
       {/if}
-      <Curves
-        open={s.plots === 'open'} ontoggle={() => togglePanel('plots')} {entities} entity={chosen.entity} onentity={(entity) => setState({ entity })}
-        {view} onview={(v) => setState({ view: v })} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => setState({ derived: on })} {phase}
-        chips={chipOf} drawn={changed ? changedKey : ''} {cp} oncp={(on) => setState({ cp: on })} {marks} {delta} {cpWhy} {similar}
-      />
+      {#if detach.detached.curves}
+        {@render docked('curves')}
+      {:else}
+        {@render curves(s.plots === 'open')}
+      {/if}
     </div>
-    {#if s.knobs === 'open'}
+    {#if s.knobs === 'open' && !detach.detached.knobs}
       <div class="split">
         <Splitter orientation="vertical" bind:value={knobsW} min={PANEL.knobsMin} max={PANEL.knobsMax} initial={DEFAULT_SIZES.knobsWidth} label="Knobs panel width" invert testid="split-knobs" controls="explore-knobs" oncommit={keepSizes} />
       </div>
     {/if}
-    {@render knobsPanel(s.knobs === 'open', (open) => setState({ knobs: open ? 'open' : 'closed' }), false)}
+    {#if detach.detached.knobs}
+      <aside class="knobs rail" data-testid="knobs" aria-label="Knobs">{@render docked('knobs')}</aside>
+    {:else}
+      {@render knobsPanel(s.knobs === 'open', (open) => setState({ knobs: open ? 'open' : 'closed' }), false)}
+    {/if}
     <div class="tr">
-      <Transport bind:t {t0} {t1} {timeUnit} measured={measuredTimes} {logUnit} {status} oncommit={commitT} changes={scrubCps} onsources={() => (drawer = 'sources')} />
+      <Transport bind:t {t0} {t1} {timeUnit} measured={measuredTimes} {logUnit} log={s.lx} {status} oncommit={commitT} changes={scrubCps} onsources={() => (drawer = 'sources')} />
     </div>
   </div>
   <ModelCard {atlas} run={data.run} parity={data.parity} {knobs} {phase} why={unavailable} bind:open={() => drawer === 'card', (v) => (v ? (drawer = 'card') : shut('card'))} />
   <DataSources {atlas} sub="model {id}" studies={listed('study', data.run.study_key)} runs={listed('run', id)} curveSources={derivedShown} similar={simSources} bind:open={() => drawer === 'sources', (v) => (v ? (drawer = 'sources') : shut('sources'))} />
 {/if}
+
+{#snippet netBand(open: boolean, fill: boolean)}
+  <NetBand
+    {open} height={bandShown} {fill} style={s.style} {changes}
+    {graph} {fitted} {fittedFrom} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {waiting}
+    ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })} {cp} oncp={(on) => setState({ cp: on })} changepoints={marks}
+    dim={simDim} dimWords={simDimWords} onpick={pick} selected={selectedNodes} knocked={knockedNodes} ondetach={SOLO || !CAN_DETACH ? undefined : () => detachPanel('net')}
+  />
+{/snippet}
+
+{#snippet curves(open: boolean)}
+  <Curves
+    open={open} ontoggle={() => togglePanel('plots')} ondetach={SOLO || !CAN_DETACH ? undefined : () => detachPanel('curves')} oncsv={cards.length > 0 ? exportCsv : undefined} pickedEntity={pickedEntity ? { name: pickedEntity.name, kind: pickedEntity.kind } : null} {entities} entity={chosen.entity} onentity={(entity) => { picked = null; setState({ entity }) }}
+    {view} onview={(v) => { picked = null; setState({ view: v }) }} picked={pickedWords} onunpick={() => (picked = null)} {cards} empty={phase === 'opening' ? waiting : emptyCards} {t} {t0} {t1} {timeUnit} ptm={derivedOn} onptm={(on) => setState({ derived: on })} {phase}
+    chips={chipOf} drawn={changed ? changedKey : ''} {cp} oncp={(on) => setState({ cp: on })} {marks} {delta} {cpWhy} {similar}
+    logUnit={s.lx ? logUnit : null} logy={s.ly && scale === 'fc'}
+  />
+{/snippet}
+
+{#snippet docked(panel: Solo)}
+  <div class="docked" class:vertical-dock={panel === 'knobs'} data-testid="docked-{panel}" role="status">
+    <span>{SOLO_WORDS[panel]}: in its own window</span>
+    <button type="button" class="tonal" data-testid="dock-{panel}" onclick={() => detach.dock(panel)}>Dock back</button>
+  </div>
+{/snippet}
 
 {#snippet knobsPanel(open: boolean, fold: (open: boolean) => void, glass: boolean)}
   <aside class="knobs" class:rail={!open} class:lg-glass={glass} data-testid="knobs" id="explore-knobs" aria-label="Knobs">
@@ -630,7 +741,7 @@
         {:else}
           <b>Knobs</b>
         {/if}
-        <button type="button" class="ghost fold" aria-expanded="true" aria-controls="explore-knobs" aria-label="Hide the knobs" title="Hide the knobs" data-testid="knobs-toggle" onclick={() => fold(false)}>»</button>
+        {#if !SOLO}<button type="button" class="ghost fold" aria-expanded="true" aria-controls="explore-knobs" aria-label="Hide the knobs" title="Hide the knobs" data-testid="knobs-toggle" onclick={() => fold(false)}>»</button>{/if}
       </div>
       <div class="knobs-body" data-scroll-panel>
         {#if phase !== 'unavailable'}
@@ -638,11 +749,11 @@
             {#if !knobs}
               <p class="muted">The run has no knobs.json, so nothing can be changed.</p>
             {:else if tab === 'experiments'}
-              <KnobsExperiments {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} {delta} ondelta={(on) => setState({ dd: on })} zen={glass} />
+              <KnobsExperiments {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} {delta} ondelta={(on) => setState({ dd: on })} zen={glass} focus={glass ? undefined : knobFocus} />
             {:else if tab === 'parameters'}
               <KnobsParameters {knobs} {scenario} name={nameOf} disabled={knobsBusy} {onscenario} />
             {:else}
-              <KnobsChanges {knobs} {scenario} name={nameOf} {entityName} fitted={fittedDist} changed={changedDist} why={distWhy} {onscenario} onshare={share} />
+              <KnobsChanges {knobs} {scenario} name={nameOf} {entityName} fitted={fittedDist} changed={changedDist} why={distWhy} {onscenario} onshare={share} cards={!glass} />
             {/if}
           </div>
         {:else}
@@ -656,8 +767,14 @@
         <span class="foot-label" id="scale-label">Scale</span>
         <div class="seg" role="group" aria-labelledby="scale-label">
           {#each SCALES as [v, label] (v)}
-            <button type="button" aria-pressed={scale === v} data-scale={v} onclick={() => setState({ scale: v })}>{label}</button>
+            <button type="button" aria-pressed={scale === v} data-scale={v} onclick={() => setState({ scale: v, ly: v === 'log2' ? false : s.ly })}>{label}</button>
           {/each}
+        </div>
+        <div class="logs" role="group" aria-label="Log axes">
+          <label title={logUnit === null ? 'The run has no positive time to scale log time by' : 'Time on a log axis: log(1 + t / t₁), t₁ the first measured time'}><input type="checkbox" data-testid="log-x" checked={s.lx && logUnit !== null} disabled={logUnit === null} onchange={(e) => setState({ lx: e.currentTarget.checked })} /> log x</label>
+          <label title={scale === 'log2' ? 'log2 fold change is already on a log scale' : delta ? 'Not in the Δ view: its lines are changes around 0' : 'Values on a log10 axis; a value ≤ 0 is not drawn'}><input type="checkbox" data-testid="log-y" checked={s.ly && scale === 'fc'} disabled={scale === 'log2'} onchange={(e) => setState({ ly: e.currentTarget.checked })} /> log y</label>
+          <!-- the knobs to a window of their own (detach.svelte.ts): here, as the head's tabs take its width -->
+          {#if !SOLO && !glass && CAN_DETACH}<button type="button" class="ghost detach" aria-label="Open the knobs in their own window" title="Open in its own window" data-testid="detach-knobs" onclick={() => detachPanel('knobs')}>⧉</button>{/if}
         </div>
       </div>
       {/if}
@@ -673,6 +790,11 @@
 {/snippet}
 
 <style>
+  .solo { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--atlas-bg); }
+  .solo > :global(*) { flex: 1; min-height: 0; }
+  .docked { display: flex; align-items: center; gap: 10px; padding: 8px 12px; font-size: var(--pkv-text-sm); color: var(--atlas-ink-2); background: var(--atlas-surface); border-bottom: 1px solid var(--atlas-border); }
+  .docked.vertical-dock { flex-direction: column; align-items: center; border: 0; padding: 10px 4px; writing-mode: vertical-rl; }
+  .docked.vertical-dock button { writing-mode: horizontal-tb; }
   .pad { padding: var(--pkv-space-4) var(--pkv-space-5); }
   .explore { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; grid-template-areas: 'hd hd hd' 'col split knobs' 'tr tr tr'; background: var(--atlas-bg); }
   .hd { grid-area: hd; }
@@ -692,6 +814,9 @@
   .knobs-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 8px 10px; border-top: 1px solid var(--atlas-border); font-size: var(--pkv-text-sm); }
   .foot-label { color: var(--atlas-ink-2); font-weight: 700; }
   .knobs-foot .seg > button { padding: 4px 9px; white-space: nowrap; }
+  .logs { flex-basis: 100%; display: flex; gap: 14px; padding-left: 2px; }
+  .logs .detach { margin-left: auto; padding: 0 6px; font-size: 0.95rem; line-height: 1.2; color: var(--atlas-ink-3); }
+  .logs label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; color: var(--atlas-ink-2); }
   .tr { grid-area: tr; }
   .split { grid-area: split; display: flex; }
 </style>

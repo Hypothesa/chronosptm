@@ -143,6 +143,12 @@
     ].filter((x): x is string => !!x).join(' · ')
   }
 
+  /** a study's row under its key: its name (without the key it may start with), then line() */
+  function summary(s: Study): string {
+    const name = !s.name ? '' : s.name.startsWith(s.study_key) ? s.name.slice(s.study_key.length).replace(/^[\s:·-]+/, '') : s.name
+    return [name, line(s)].filter(Boolean).join(' · ')
+  }
+
   // ---------------------------------------------------------------- cite this snapshot
   const cited = $derived(cff ? citation(cff) : '')
   const cffUrl = $derived(atlas.snap.has('CITATION.cff') ? atlas.snap.url('CITATION.cff') : null)
@@ -169,146 +175,149 @@
 <svelte:window onpointerdown={outside} />
 
 <div class="home">
-  <header class="hero">
-    <h1>Public PTM time courses, and the models fitted to them</h1>
-    <p>Measured values from public studies, the curves ptmcurve derived from them, and PhosKinTime models you can open and move.</p>
-    <p class="sub">Snapshot <code>{a.snapshot}</code> · {a.files.length} files, {(a.bytes / 1e6).toFixed(1)} MB · each file checked against its sha256 in your browser when it is downloaded</p>
-  </header>
+  <div class="content">
+    <header class="hero">
+      <h1>Public PTM time courses, and the models fitted to them</h1>
+      <p>Measured values from public studies, the curves ptmcurve derived from them, and PhosKinTime models you can open and move.</p>
+    </header>
 
-  {#each errors as e, i (i)}<div class="alert" role="alert">{e}</div>{/each}
+    {#each errors as e, i (i)}<div class="alert" role="alert">{e}</div>{/each}
 
-  <!-- svelte-ignore a11y_no_static_element_interactions (the box and its results share the arrow keys and Escape; the input and the links take the keyboard) -->
-  <div class="search" bind:this={box} {onkeydown} {onfocusout}>
-    <form role="search" {onsubmit}>
-      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" /></svg>
-      <input id="search" bind:this={input} type="search" bind:value={q} oninput={() => (shown = true)} onclick={() => (shown = true)} placeholder="Search studies, models and entities" aria-label="Search studies, models and entities" aria-controls={showing ? 'search-results' : undefined} autocomplete="off" spellcheck="false" data-testid="search" />
-      <kbd aria-hidden="true">/</kbd>
-    </form>
-    {#if showing}
-      <div id="search-results" class="results" role="region" aria-label="Search results" data-testid="search-results">
-        {#if searchFailed}
-          <p class="state">The search could not be read (see above).</p>
-        {:else if !index}
-          <p class="state">Reading the search…</p>
-        {:else if total === 0}
-          <p class="state">No study, model or entity matches “{q.trim()}”.</p>
-        {:else}
-          {#each groups as g (g.group)}
-            {#if g.hits.length}
-              <section data-testid="hits-{g.group}" aria-labelledby="hits-{g.group}-h">
-                <h3 class="mh" id="hits-{g.group}-h">{HEAD[g.group]}</h3>
-                <ul>
-                  {#each g.hits as h (h.item.id)}
-                    <li data-testid="hit">
-                      {#if h.item.href}
-                        <a class="r" href={h.item.href}>
-                          <b>{h.item.label}</b>
-                          {#if g.group === 'model'}
-                            <span class="kind">{h.item.what} · fits {h.fits.length ? fits(h.fits.map((f) => f.label)) : plural(h.item.holds.length, 'entity', 'entities')}</span>
-                          {:else if h.item.what}<span class="kind">{h.item.what}</span>{/if}
-                          {#if g.group === 'entity'}<span class="go">Explore in {h.item.model} →</span>{/if}
-                        </a>
-                      {:else}
-                        <span class="r none"><b>{h.item.label}</b> {#if h.item.what}<span class="kind">{h.item.what}</span>{/if} <span class="go">{h.item.nowhere}</span></span>
-                      {/if}
-                    </li>
-                  {/each}
-                </ul>
-                {#if g.total > g.hits.length}<p class="more">{g.total - g.hits.length} more: type more of the name</p>{/if}
-              </section>
-            {/if}
-          {/each}
-        {/if}
-      </div>
-    {/if}
-    <p class="visually-hidden" role="status" data-testid="search-status">{live}</p>
-  </div>
-
-  <section class="block" aria-labelledby="h-holds">
-    <div class="head">
-      <h2 id="h-holds">What this snapshot holds</h2>
-      <button type="button" aria-haspopup="dialog" onclick={() => (sources = true)} data-testid="data-sources-open">Data sources</button>
+    <!-- svelte-ignore a11y_no_static_element_interactions (the box and its results share the arrow keys and Escape; the input and the links take the keyboard) -->
+    <div class="search" bind:this={box} {onkeydown} {onfocusout}>
+      <form role="search" {onsubmit}>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.6-3.6" /></svg>
+        <input id="search" bind:this={input} type="search" bind:value={q} oninput={() => (shown = true)} onclick={() => (shown = true)} placeholder="Search studies, models and entities" aria-label="Search studies, models and entities" aria-controls={showing ? 'search-results' : undefined} autocomplete="off" spellcheck="false" data-testid="search" />
+        <kbd aria-hidden="true">/</kbd>
+      </form>
+      {#if showing}
+        <div id="search-results" class="results" role="region" aria-label="Search results" data-testid="search-results">
+          {#if searchFailed}
+            <p class="state">The search could not be read (see above).</p>
+          {:else if !index}
+            <p class="state">Reading the search…</p>
+          {:else if total === 0}
+            <p class="state">No study, model or entity matches “{q.trim()}”.</p>
+          {:else}
+            {#each groups as g (g.group)}
+              {#if g.hits.length}
+                <section data-testid="hits-{g.group}" aria-labelledby="hits-{g.group}-h">
+                  <h3 class="mh" id="hits-{g.group}-h">{HEAD[g.group]}</h3>
+                  <ul>
+                    {#each g.hits as h (h.item.id)}
+                      <li data-testid="hit">
+                        {#if h.item.href}
+                          <a class="r" href={h.item.href}>
+                            <b>{h.item.label}</b>
+                            {#if g.group === 'model'}
+                              <span class="kind">{h.item.what} · fits {h.fits.length ? fits(h.fits.map((f) => f.label)) : plural(h.item.holds.length, 'entity', 'entities')}</span>
+                            {:else if h.item.what}<span class="kind">{h.item.what}</span>{/if}
+                            {#if g.group === 'entity'}<span class="go">Explore in {h.item.model} →</span>{/if}
+                          </a>
+                        {:else}
+                          <span class="r none"><b>{h.item.label}</b> {#if h.item.what}<span class="kind">{h.item.what}</span>{/if} <span class="go">{h.item.nowhere}</span></span>
+                        {/if}
+                      </li>
+                    {/each}
+                  </ul>
+                  {#if g.total > g.hits.length}<p class="more">{g.total - g.hits.length} more: type more of the name</p>{/if}
+                </section>
+              {/if}
+            {/each}
+          {/if}
+        </div>
+      {/if}
+      <p class="visually-hidden" role="status" data-testid="search-status">{live}</p>
     </div>
-    <div class="tiles">
-      <div class="tile" data-testid="count">
-        <b data-count="studies">{num(count('export', 'studies'))}</b> <span>studies</span>
-        {#if withModel !== null}<small>{withModel} with a model</small>{/if}
-      </div>
-      <div class="tile" data-testid="count">
-        <b data-count="models">{num(count('runs', 'runs'))}</b> <span>models</span>
-        {#if fittedWith.length}<small>fitted with PhosKinTime {fittedWith.join(', ')}</small>{/if}
-      </div>
-      <div class="tile" data-testid="count">
-        <b data-count="entities">{num(count('export', 'entities'))}</b> <span>entities</span>
-        {#if entityKinds}<small>{entityKinds}</small>{/if}
-      </div>
-      <div class="tile" data-testid="count">
-        <b data-count="measured">{num(count('export', 'measurements'))}</b> <span>measured values</span>
-        <small>from ChronosPTM’s public export</small>
-      </div>
-    </div>
-    {#if section('export')?.note || section('runs')?.note}<p class="lede">{[section('export')?.note, section('runs')?.note].filter(Boolean).join(' ')}</p>{/if}
-    {#if also.length}<p class="lede also" data-testid="also">Also in this snapshot: {also.join(' · ')}.</p>{/if}
-  </section>
 
-  <section class="block" aria-labelledby="h-studies">
-    <h2 id="h-studies">Studies</h2>
-    {#if !studies}
-      {#if !errors.length}<p class="muted" role="status">Reading the studies…</p>{/if}
-    {:else if !studies.length}
-      <p class="empty">{section('export')?.note ?? 'This snapshot holds no study.'}</p>
-    {:else}
-      <div class="scards">
+    <section class="studies" aria-labelledby="h-studies">
+      <h2 id="h-studies">Studies</h2>
+      {#if !studies}
+        {#if !errors.length}<p class="muted" role="status">Reading the studies…</p>{/if}
+      {:else if !studies.length}
+        <p class="empty">{section('export')?.note ?? 'This snapshot holds no study.'}</p>
+      {:else}
         {#each studies as s (s.study_key)}
           {@const m = modelsOf(s.study_key)}
-          <article class="scard" data-testid="study-card" aria-labelledby="study-{s.study_key}">
-            <div class="k">{s.study_key}</div>
-            <h3 id="study-{s.study_key}">{s.name ?? s.study_key}</h3>
-            {#if line(s)}<p class="line">{line(s)}</p>{/if}
-            <div class="foot">
-              <span class="chip">{s.license ?? 'licence not stated'}</span>
-              <span class="muted">{m ? plural(m, 'model', 'models') : 'no model'}</span>
-              <a class="button" href={href('study', s.study_key)}>Open study <span aria-hidden="true">→</span></a>
+          {@const what = summary(s)}
+          <article class="srow" data-testid="study-card" aria-labelledby="study-{s.study_key}">
+            <div class="who">
+              <h3 id="study-{s.study_key}">{s.study_key}</h3>
+              {#if what}<p class="what">{what}</p>{/if}
             </div>
+            <span><span class="chip">{s.license ?? 'licence not stated'}</span></span>
+            <span class="models">{m ? plural(m, 'model', 'models') : 'no model'}</span>
+            <a class="button" href={href('study', s.study_key)}>Open study</a>
           </article>
         {/each}
-      </div>
-    {/if}
-  </section>
+      {/if}
+    </section>
+  </div>
 
-  <section class="block" id="cite" tabindex="-1" bind:this={citeEl} aria-labelledby="h-cite">
-    <h2 id="h-cite">Cite this snapshot</h2>
-    <div class="box cite" data-testid="cite">
-      {#if cff === undefined}
-        <p class="muted" role="status">Reading CITATION.cff…</p>
-      {:else if cff}
-        <div class="row">
+  <aside class="aside">
+    <section class="card" aria-labelledby="h-holds">
+      <div class="head">
+        <h2 id="h-holds">Snapshot {a.snapshot}</h2>
+        <button type="button" class="small" aria-haspopup="dialog" onclick={() => (sources = true)} data-testid="data-sources-open">Data sources</button>
+      </div>
+      <div class="tiles">
+        <div class="tile" data-testid="count">
+          <b data-count="studies">{num(count('export', 'studies'))}</b> <span>studies</span>
+          {#if withModel !== null}<small>{withModel} with a model</small>{/if}
+        </div>
+        <div class="tile" data-testid="count">
+          <b data-count="models">{num(count('runs', 'runs'))}</b> <span>models</span>
+          {#if fittedWith.length}<small>fitted with PhosKinTime {fittedWith.join(', ')}</small>{/if}
+        </div>
+        <div class="tile" data-testid="count">
+          <b data-count="entities">{num(count('export', 'entities'))}</b> <span>entities</span>
+          {#if entityKinds}<small>{entityKinds}</small>{/if}
+        </div>
+        <div class="tile" data-testid="count">
+          <b data-count="measured">{num(count('export', 'measurements'))}</b> <span>measured values</span>
+          <small>from ChronosPTM’s public export</small>
+        </div>
+      </div>
+      {#if section('export')?.note || section('runs')?.note}<p class="note">{[section('export')?.note, section('runs')?.note].filter(Boolean).join(' ')}</p>{/if}
+      <p class="note" data-testid="also-info">
+        {#if also.length}<span data-testid="also">Also in this snapshot: {also.join(' · ')}.</span>{/if}
+        {plural(a.files.length, 'file', 'files')}, {(a.bytes / 1e6).toFixed(1)} MB, each checked against its sha256 in your browser when it is downloaded.
+      </p>
+    </section>
+
+    <section class="card" id="cite" tabindex="-1" bind:this={citeEl} aria-labelledby="h-cite">
+      <h2 id="h-cite">Cite this snapshot</h2>
+      <div class="cite" data-testid="cite">
+        {#if cff === undefined}
+          <p class="muted" role="status">Reading CITATION.cff…</p>
+        {:else if cff}
           <p class="citation" data-testid="citation">{cited}</p>
           <div class="actions">
             <button type="button" onclick={() => copy(cited, 'The citation')}>Copy citation</button>
-            {#if cffUrl}<a class="button" href={cffUrl} download="CITATION.cff">CITATION.cff</a>{/if}
-            <button type="button" onclick={() => copy(bibtex(cff!), 'BibTeX')}>Copy BibTeX</button>
+            <button type="button" class="outline" aria-label="Copy BibTeX" onclick={() => copy(bibtex(cff!), 'BibTeX')}>BibTeX</button>
+            {#if cffUrl}<a class="button outline" href={cffUrl} download="CITATION.cff">CITATION.cff</a>{/if}
           </div>
-        </div>
-        <p class="how">
-          Cite the snapshot and every study whose data you use{#if dois.length}:
-            {#each dois as d, i (d.value)}{i ? ', ' : ''}<a href="https://doi.org/{d.value}" rel="noopener noreferrer" target="_blank">doi:{d.value}</a>{d.description ? ` (${d.description})` : ''}{/each}{/if}.
-          The snapshot is a compilation: each study, run, network and figure keeps its own licence (Data sources){cff.license ? `; the snapshot’s CITATION.cff states ${cff.license}` : ''}.
-        </p>
-      {:else}
-        <p class="empty">The snapshot has no CITATION.cff: cite every study whose data you use (Data sources lists them).</p>
-      {/if}
-    </div>
-  </section>
+          <p class="how">
+            Cite the snapshot and every study whose data you use{#if dois.length}:
+              {#each dois as d, i (d.value)}{i ? ', ' : ''}<a href="https://doi.org/{d.value}" rel="noopener noreferrer" target="_blank">doi:{d.value}</a>{d.description ? ` (${d.description})` : ''}{/each}{/if}.
+            The snapshot is a compilation: each study, run, network and figure keeps its own licence (Data sources){cff.license ? `; the snapshot’s CITATION.cff states ${cff.license}` : ''}.
+          </p>
+        {:else}
+          <p class="empty">The snapshot has no CITATION.cff: cite every study whose data you use (Data sources lists them).</p>
+        {/if}
+      </div>
+    </section>
+  </aside>
 </div>
 
 <footer class="foot-bar" data-testid="site-footer">
-  <span>chronosptm atlas {__APP_VERSION__} · snapshot <code>{a.snapshot}</code></span>
-  <span class="grow"></span>
-  <button type="button" class="link" onclick={toCite}>Cite this snapshot</button>
-  {#if cffUrl}<a href={cffUrl} download="CITATION.cff">CITATION.cff</a>{/if}
-  <button type="button" class="link" aria-haspopup="dialog" onclick={() => (sources = true)}>Data sources</button>
-  <span>Licences: the site MIT · <a href="./THIRD_PARTY-LICENSES.txt">Third-party licences</a> · each study, run and network its own (Data sources)</span>
+  <div class="links">
+    <button type="button" class="link" onclick={toCite}>Cite this snapshot</button>
+    {#if cffUrl}<a href={cffUrl} download="CITATION.cff">CITATION.cff</a>{/if}
+    <button type="button" class="link" aria-haspopup="dialog" onclick={() => (sources = true)}>Data sources</button>
+    <a href="./THIRD_PARTY-LICENSES.txt">Third-party licences</a>
+  </div>
+  <p>Licences: the site MIT · each study, run and network its own (Data sources) · chronosptm atlas {__APP_VERSION__} · snapshot <code>{a.snapshot}</code></p>
 </footer>
 
 <DataSources {atlas} bind:open={sources} sub="snapshot {a.snapshot}" studies={(studies ?? []).map((s) => s.study_key)} runs={(runs ?? []).map((r) => r.run_id)}>
@@ -350,18 +359,21 @@
 </DataSources>
 
 <style>
-  .home { max-width: 1180px; margin: 0 auto; }
-  .hero h1 { font-size: 1.65rem; margin: 6px 0 6px; letter-spacing: -0.01em; }
-  .hero p { margin: 0; color: var(--atlas-ink-2); }
-  .hero .sub { margin-top: 4px; font-size: var(--pkv-text-sm); color: var(--atlas-ink-3); }
+  /* Design A, Home: the content and a 380 px aside; the aside goes under the content where the two do not fit */
+  .home, .foot-bar { --field-edge: color-mix(in srgb, var(--atlas-ink-3) 36%, var(--atlas-surface)); max-width: 1440px; margin: 0 auto; padding: 44px 72px 0; }
+  .home { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 56px; align-items: start; font-size: 13px; }
+  .content { display: flex; flex-direction: column; gap: 30px; min-width: 0; }
+  .content > .alert { margin: 0; }
+  .hero h1 { margin: 0; max-width: 640px; font-size: 38px; line-height: 1.18; font-weight: 700; letter-spacing: -0.6px; }
+  .hero p { margin: 14px 0 0; max-width: 600px; color: var(--atlas-ink-2); font-size: 15px; line-height: 1.6; }
 
   /* the search: a box under the heading; its results open below it, over the page */
-  .search { position: relative; max-width: 680px; margin: var(--pkv-space-4) 0 var(--pkv-space-5); }
-  .search form { display: flex; align-items: center; gap: 8px; background: var(--atlas-surface); border-radius: 11px; padding: 0 12px; box-shadow: inset 0 0 0 1px var(--atlas-border-strong); }
+  .search { position: relative; max-width: 640px; }
+  .search form { display: flex; align-items: center; gap: 12px; height: 52px; background: var(--atlas-surface); border-radius: 12px; padding: 0 16px; box-shadow: inset 0 0 0 1px var(--field-edge); }
   .search form:focus-within { box-shadow: inset 0 0 0 2px var(--atlas-accent); }
   .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: var(--atlas-ink-3); stroke-width: 2; stroke-linecap: round; }
-  #search { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--atlas-ink); font-size: 1rem; padding: 11px 0; outline: none; }
-  kbd { font: inherit; font-size: var(--pkv-text-xs); color: var(--atlas-ink-3); background: var(--atlas-surface-2); border-radius: 5px; padding: 0 6px; box-shadow: inset 0 0 0 1px var(--atlas-border); }
+  #search { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--atlas-ink); font-size: 15px; padding: 0; height: 100%; outline: none; }
+  kbd { font: inherit; font-size: 13px; color: var(--atlas-ink-3); background: transparent; border-radius: 5px; padding: 0 6px; box-shadow: inset 0 0 0 1px var(--field-edge); }
   .results { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 6px); background: var(--atlas-surface); border: 1px solid var(--atlas-border-strong); border-radius: 12px; box-shadow: 0 10px 30px color-mix(in srgb, var(--atlas-ink) 18%, transparent); padding: 8px; }
   .results ul { list-style: none; margin: 0; padding: 0; }
   .mh { margin: 0; padding: 6px 8px 4px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--atlas-ink-3); }
@@ -374,39 +386,57 @@
   .state, .more { margin: 0; padding: 6px 8px; font-size: var(--pkv-text-sm); color: var(--atlas-ink-2); }
   .more { font-size: var(--pkv-text-xs); color: var(--atlas-ink-3); }
 
-  .head { display: flex; align-items: center; gap: var(--pkv-space-3); margin: 0 0 var(--pkv-space-2); }
-  .head h2 { font-size: 1.1rem; margin: 0; }
-  .head button { margin-left: auto; }
-  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 var(--pkv-space-2); }
-  .tile { background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; padding: 12px 16px; min-width: 0; }
-  .tile b { display: block; font-size: 1.6rem; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
-  .tile span { color: var(--atlas-ink-2); font-size: var(--pkv-text-sm); }
-  .tile small { display: block; color: var(--atlas-ink-3); font-size: var(--pkv-text-xs); margin-top: 2px; }
-  .also { margin-top: var(--pkv-space-2); }
 
-  .scards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-  .scard { background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; padding: 13px 16px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-  .scard .k { font-size: var(--pkv-text-xs); color: var(--atlas-ink-3); overflow-wrap: anywhere; }
-  .scard h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
-  .scard .line { margin: 0; color: var(--atlas-ink-2); font-size: var(--pkv-text-sm); }
-  .scard .foot { display: flex; align-items: center; gap: 8px; margin-top: 2px; }
-  .scard .foot .muted { font-size: var(--pkv-text-sm); }
-  .scard .foot .button { margin-left: auto; }
+  /* the studies, one row each: key and summary, licence, models, Open study */
+  .studies h2 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+  .srow { display: grid; grid-template-columns: minmax(0, 1fr) 92px 96px 120px; align-items: center; gap: 16px; padding: 16px 0; border-top: 1px solid var(--atlas-border); }
+  .srow h3 { margin: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+  .srow .what { margin: 2px 0 0; color: var(--atlas-ink-3); overflow-wrap: anywhere; }
+  .srow .chip { font-weight: 400; font-size: 12px; padding: 2px 8px; }
+  .srow .models { color: var(--atlas-ink-2); }
+  .srow .button { border-radius: 8px; padding: 9px 12px; font-size: 13px; font-weight: 600; text-align: center; }
 
+  /* the aside: what the snapshot holds, and how to cite it */
+  .aside { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+  .card { background: var(--atlas-surface); border-radius: 12px; padding: 20px 22px; }
+  .card .head { display: flex; align-items: center; gap: 8px; }
+  .card .head h2 { margin: 0; font-size: 12px; font-weight: 400; color: var(--atlas-ink-3); overflow-wrap: anywhere; }
+  .card .head .small { margin-left: auto; border-radius: 8px; padding: 2px 10px; font-size: 12px; font-weight: 600; }
+  .tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 12px; margin-top: 14px; }
+  .tile { min-width: 0; }
+  .tile b { display: block; font-size: 28px; font-weight: 700; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .tile span { color: var(--atlas-ink-2); }
+  .tile small { display: block; margin-top: 2px; color: var(--atlas-ink-3); font-size: 12px; line-height: 1.4; }
+  .note { margin: 16px 0 0; color: var(--atlas-ink-3); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+
+  #cite { padding-top: 18px; padding-bottom: 18px; }
   #cite:focus { outline: none; }
-  .cite { display: flex; flex-direction: column; gap: 8px; }
-  .cite .row { display: flex; align-items: center; gap: var(--pkv-space-4); }
-  .citation { margin: 0; flex: 1; min-width: 0; color: var(--atlas-ink-2); font-size: var(--pkv-text-sm); overflow-wrap: anywhere; }
-  .cite .actions { display: flex; gap: 8px; flex: none; }
-  .how { margin: 0; color: var(--atlas-ink-3); font-size: var(--pkv-text-xs); line-height: 1.45; overflow-wrap: anywhere; }
-  .how a, .foot-bar span a { text-decoration: underline; text-underline-offset: 2px; }
+  #cite:focus-visible { box-shadow: inset 0 0 0 2px var(--atlas-accent); }
+  #cite h2 { margin: 0; font-size: 13px; font-weight: 600; }
+  .citation { margin: 8px 0 12px; color: var(--atlas-ink-2); font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+  .cite .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .cite .actions > * { border-radius: 8px; padding: 6px 10px; font-size: 13px; font-weight: 600; line-height: 1.35; }
+  .cite .actions .outline { background: transparent; border: 1px solid var(--atlas-border-strong); color: var(--atlas-ink-2); font-weight: 400; }
+  .cite .actions .outline:hover { box-shadow: none; border-color: var(--atlas-ink-3); color: var(--atlas-ink); }
+  .cite .empty { margin: 8px 0 0; }
+  .how { margin: 12px 0 0; color: var(--atlas-ink-3); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+  .how a { text-decoration: underline; text-underline-offset: 2px; }
 
-  /* in the content's column, as wide as it */
-  .foot-bar { max-width: 1180px; margin-left: auto; margin-right: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: var(--pkv-space-5); padding-top: var(--pkv-space-3); border-top: 1px solid var(--atlas-border); color: var(--atlas-ink-2); font-size: var(--pkv-text-sm); }
-  .foot-bar .grow { flex: 1; }
-  /* its links and buttons that stand alone read alike: accent, bold, underlined on hover */
-  .foot-bar .link, .foot-bar > a { padding: 0; background: transparent; color: var(--atlas-accent); font-weight: 700; border-radius: 4px; text-decoration: none; }
-  .foot-bar .link:hover, .foot-bar > a:hover { box-shadow: none; text-decoration: underline; text-underline-offset: 2px; }
+  /* the footer: as wide as the page; its links under the aside */
+  .foot-bar { display: grid; grid-template-columns: minmax(0, 1fr) 380px; column-gap: 56px; padding-top: 32px; color: var(--atlas-ink-3); font-size: 12px; }
+  .foot-bar > * { grid-column: 2; }
+  .foot-bar .links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+  .foot-bar p { margin: 6px 0 0; line-height: 1.5; overflow-wrap: anywhere; }
+  .foot-bar .link, .foot-bar .links a { padding: 0; border: 0; background: transparent; color: var(--atlas-ink-2); font-size: 12px; font-weight: 400; border-radius: 4px; text-decoration: none; }
+  .foot-bar .link:hover, .foot-bar .links a:hover { box-shadow: none; color: var(--atlas-ink); text-decoration: underline; text-underline-offset: 2px; }
+
+  @media (max-width: 1279.98px) {
+    .home, .foot-bar { padding: 28px 24px 0; }
+    .home, .foot-bar { grid-template-columns: minmax(0, 1fr); }
+    .foot-bar { padding-top: 40px; }
+    .foot-bar > * { grid-column: 1; }
+    .aside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  }
 
   /* Home's own sections of its Data sources drawer, as the drawer's own look */
   .ds { display: flex; flex-direction: column; gap: 6px; }

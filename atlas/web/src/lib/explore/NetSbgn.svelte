@@ -40,19 +40,21 @@
           {@const cx = box.x + box.w / 2}
           {@const cy = box.y + box.h / 2}
           {@const bar = levelBar(box)}
+          {@const sel = props.selected?.has(n.key) ?? false}
+          {@const ko = props.knocked?.has(n.key) ?? false}
           <NetNode {view} {n} {i} {box}>
             {#if n.kind === 'site'}
               <ellipse id={nodeId(view.p, i, 'halo')} class="net-halo" {cx} {cy} rx={box.w / 2 + 5} ry={box.h / 2 + 5} visibility="hidden" />
-              <ellipse class="glyph" {cx} {cy} rx={box.w / 2} ry={box.h / 2} />
+              <ellipse class="glyph" class:sel class:ko {cx} {cy} rx={box.w / 2} ry={box.h / 2} />
               <path id={nodeId(view.p, i, 'track')} class="ring-track" d={ringPath(box)} visibility="hidden" />
               <path id={nodeId(view.p, i, 'level')} class="ring" d={ringPath(box)} pathLength="100" stroke-dasharray="0 100" visibility="hidden" />
               <text class="net-label centred" x={cx} y={cy + 4}>{box.text}</text>
             {:else}
               <rect id={nodeId(view.p, i, 'halo')} class="net-halo" x={box.x - 4} y={box.y - 4} width={box.w + 8} height={box.h + 8} rx={(RX[n.kind] ?? 3) + 4} visibility="hidden" />
               {#if n.kind === 'mrna'}
-                <path class="glyph" d={nucleic(box)} />
+                <path class="glyph" class:sel class:ko d={nucleic(box)} />
               {:else}
-                <rect class="glyph" x={box.x} y={box.y} width={box.w} height={box.h} rx={RX[n.kind] ?? 3} />
+                <rect class="glyph" class:sel class:ko x={box.x} y={box.y} width={box.w} height={box.h} rx={RX[n.kind] ?? 3} />
               {/if}
               <text class="net-label centred" x={cx} y={cy + 2}>{box.text}</text>
               <rect id={nodeId(view.p, i, 'track')} class="track" x={bar.x} y={bar.y} width={bar.w} height={bar.h} rx="2" visibility="hidden" />
@@ -65,9 +67,10 @@
     {#if view.nodeHover}
       <NetNodeCard card={view.nodeHover.card} place={view.nodeHover.place} id={view.cardId} />
     {/if}
-    {#if view.edgeHover}
-      <NetEdgeCard edge={view.edgeHover.edge} from={view.edgeHover.from} to={view.edgeHover.to} rows={view.edgeHover.rows} place={view.edgeHover.place} />
-    {/if}
+    <!-- the hover held as it was (each, not if): a card being taken away never reads a hover that is gone -->
+    {#each view.edgeHover ? [view.edgeHover] : [] as h (h.edge)}
+      <NetEdgeCard edge={h.edge} from={h.from} to={h.to} rows={h.rows} place={h.place} />
+    {/each}
   </div>
 </div>
 
@@ -76,6 +79,10 @@
   .lv2 { stop-color: var(--atlas-level-2); }
   .glyph { fill: var(--atlas-net-bg); stroke: var(--atlas-glyph); stroke-width: 1.5; }
   :global(.net-node.site) .glyph, :global(.net-node.mrna) .glyph { stroke-width: 1.2; }
+  /* Design A: a kinase your change knocks out outlined warm, a selected node (the chosen entity's, or the pick) in the
+     accent */
+  .glyph.ko { stroke: var(--atlas-up); stroke-width: 2; }
+  .glyph.sel { stroke: var(--atlas-accent); stroke-width: 2.2; fill: color-mix(in srgb, var(--atlas-accent) 12%, var(--atlas-net-bg)); }
   :global(.net-node:hover) .glyph, :global(.net-node:focus-visible) .glyph { stroke: var(--atlas-accent); stroke-width: 2; }
   .centred { text-anchor: middle; }
   /* a track is shown where the node has a value at t: empty on it is a level at its least, no track is no value */

@@ -4,6 +4,7 @@
   // It is no taller than the band has room for (netFrame.ts cardStyle): where its rows do not all fit it shows those
   // that fit whole and ends with "N more" (nodeRowsThatFit), measured once the rows are laid out, never cut without a
   // word; the line naming how the atlas put the measured values on the page's scale stays with any measured row shown.
+  import { portal } from '../ui/portal'
   import { isMeasuredRow, nodeRowsThatFit, type NodeCard } from './netFrame'
 
   let { card, place, id }: { card: NodeCard; place: string; id: string } = $props()
@@ -41,7 +42,7 @@
   })
 </script>
 
-<div class="net-card" role="tooltip" {id} style={place} data-testid="net-node-card" bind:this={el}>
+<div class="net-card" use:portal role="tooltip" {id} style={place} data-testid="net-node-card" bind:this={el}>
   <h5>{card.title} <span class="kind">{card.kind}</span></h5>
   {#if card.scale}<p class="scale" data-testid="net-card-scale">{card.scale}</p>{/if}
   <table>

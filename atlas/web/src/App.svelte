@@ -23,7 +23,9 @@
     if (app.export.open) exportEver = true
   })
   $effect(() => {
-    document.documentElement.dataset.theme = app.theme
+    // one theme (atlas.css): always dark, whatever the system's scheme or a stored choice
+    app.theme = 'dark'
+    document.documentElement.dataset.theme = 'dark'
     document.documentElement.dataset.density = app.density
   })
   $effect(() => {
@@ -103,7 +105,7 @@
   <div class="shell" data-testid="shell">
     {#if !bare}<TopBar />{/if}
     <main id="main" tabindex="-1" bind:this={main} data-page={r.page}>
-      <Banners />
+      <Banners zen={bare} />
       {#if site.loadError}
         <div class="alert" role="alert" data-testid="load-error" {@attach keepTopBar}><b>The snapshot could not be read.</b> {site.loadError}</div>
       {:else if !site.atlas}

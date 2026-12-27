@@ -3,15 +3,15 @@
 // the pair is on; none for a node with no pair), the total, their largest values (the dots' and the heartbeat's
 // scale), and the words of each time and of a node's term. Missing is null, never 0. Pure.
 import type { SigmaView } from '../../vendor/livegraph/livegraph'
-import { SIGMA_LABEL, SIGMA_LEFT_OUT, sigmaNodeWords, sigmaOver, sigmaWords, zenNode, type Sigma } from './sigma'
+import { sigmaNodeWords, sigmaOver, sigmaWords, zenNode, type Sigma } from './sigma'
 
 /** the legend's line for the dots */
-export const DOTS_WORDS = "dots: each node's σ term, on the largest of the run"
+export const DOTS_WORDS = "dots: σ per node"
 
 /** what σ was computed from, in words (the legend's) */
 export const FLOW_FROM = {
-  simulated: 'σ of your change, simulated here (as fitted when nothing is changed)',
-  stored: 'σ as fitted, from engine/sigma.json: the model does not run here',
+  simulated: 'σ of your change (computed by the atlas)',
+  stored: 'σ as fitted (engine/sigma.json, computed by the atlas)',
 } as const
 
 const finite = (v: number) => (Number.isFinite(v) ? v : null)
@@ -61,6 +61,6 @@ export function sigmaView(s: Sigma, nodes: readonly { key: string; sbml_id: stri
       return id === undefined ? null : sigmaNodeWords(s, id, i)
     },
     dots: DOTS_WORDS,
-    legend: [SIGMA_LABEL, SIGMA_LEFT_OUT, FLOW_FROM[from]],
+    legend: [FLOW_FROM[from]],
   }
 }

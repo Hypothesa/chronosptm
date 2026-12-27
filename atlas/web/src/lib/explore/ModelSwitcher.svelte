@@ -12,7 +12,7 @@
   import type { Parity } from '../engine/types'
   import { exploreChoice } from './runnable'
 
-  let { atlas, run, siblings, opensAt, linkOf, onchoose }: {
+  let { atlas, run, siblings, opensAt, linkOf, onchoose, tip = null, describedby = undefined }: {
     atlas: Atlas
     run: RunEntry
     /** the runs of the run's study, in runs.json's order (the run among them) */
@@ -22,6 +22,10 @@
     /** a model's link with the view kept (the page's) */
     linkOf: (runId: string) => string
     onchoose: (runId: string) => void
+    /** the button's tooltip: who fitted the run (the model bar's); null: what the list holds */
+    tip?: string | null
+    /** the id of the words that say the same for a reader */
+    describedby?: string
   } = $props()
 
   let open = $state(false)
@@ -92,7 +96,7 @@
 <svelte:window onpointerdown={outside} onkeydown={keys} />
 
 <div class="switcher" bind:this={root} onfocusout={leave}>
-  <button type="button" class="tonal" bind:this={button} aria-expanded={open} aria-controls="{id}-menu" title="The models of this study, with their distance to the measured data" data-testid="model-switcher" onclick={() => (open = !open)}>Model {nth} of {siblings.length} <span aria-hidden="true">▾</span></button>
+  <button type="button" class="tonal" bind:this={button} aria-expanded={open} aria-controls="{id}-menu" title={tip ?? 'The models of this study, with their distance to the measured data'} aria-describedby={describedby} data-testid="model-switcher" onclick={() => (open = !open)}>Model {nth} of {siblings.length} <span aria-hidden="true">▾</span></button>
   {#if open}
     <div class="menu" id="{id}-menu" data-testid="model-menu">
       <p class="mh" id="{id}-head">Models of {run.study_key}</p>

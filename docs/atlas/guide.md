@@ -49,14 +49,24 @@ offers no knobs.
   both returning you to the button.
   Each card draws **measured** values (points, every replicate), the model **as fitted** and **your change**, with a
   playhead at the time shown. A **derived (ptmcurve)** curve is added by its tickbox. A card also states the distance
-  to the measured data, as fitted and with your change, computed by the atlas.
+  to the measured data, as fitted and with your change, computed by the atlas. Its legend is one short row and its
+  y axis names the scale; the card's **ⓘ** holds the legend in full (what simulated each line), the scale in words
+  and the card's notes (values not drawn and why), and is marked when it holds notes.
 - **Scale.** Fold change by default; **log2 fold change** is an option at the foot of the knobs panel. It applies to
   the curves, the network band and the CSV export, not to the distance to measured, and an edge's weight is the same
   on both. Measured values stored as log2 fold change are drawn as 2^value in the fold-change view, and the card says
   so. A value at or below the solver's tolerance is never shown as a number: the card says "at the solver's floor".
   A missing value is a gap, never zero.
+- **Log axes.** Under Scale, **log x** puts time on a log axis, log(1 + t / t₁) with t₁ the first measured time, for
+  the curves and the scrubber; **log y** puts the values on a log10 axis (fold change only: log2 fold change is a log
+  already, and not in the Δ view). On log y a value ≤ 0 has no place and is not drawn, nor is a value at the solver's
+  floor (below its tolerance the solver returns noise, down to 1e-47 or a little below 0); each card counts both. The
+  simulation's output grid has points evenly spaced on log time as well, so log x has early times.
 - **Network.** A band above the curves, closed to one bar until you open it, drawn as **Cascade** (lanes: Kinases,
-  Sites, TF activity, mRNA, Protein) or **SBGN**. A changed node is marked ▲ or ▼. A node's hover card gives its
+  Sites, TF activity, mRNA, Protein) or **SBGN**. Either is fitted to the band and centred, on opening and on a resize; the wheel or a
+  pinch zooms, a drag pans, and **+**, **−** and **⤢** (fit) sit at its foot (+, − and 0 on the keyboard). A click on a
+  node shows its curves in the cards, a click on an edge its two ends; the cards' **×** (or a second click) gives back
+  the cards there were. A changed node is marked ▲ or ▼. A node's hover card gives its
   values as fitted and with your change, and the measured values nearest in time on the cards' scale, each with its
   replicate (and condition) and its time ("not drawn" with the card's reason where the card draws none); an edge's
   gives its weight and the evidence rows of the snapshot's networks, with source, licence and reference. A hover card
@@ -64,8 +74,11 @@ offers no knobs.
   many more.
 - **Dose response.** On an inhibition or a knockdown, the ⋯ menu draws the model at 25, 50, 75 and 100 % of that row
   alone (0 % is the model as fitted). Its **Δ** tickbox draws each dose as its change from as fitted.
-- **Time.** Play, loop, scrubber with a tick at each measured time, speed, and linear or log time, at the foot.
+- **Time.** Play, loop, scrubber with a tick at each measured time, and speed, at the foot (log time is Scale's log x).
 - The network band, the curves and the knobs panel can each be hidden, and resized with their splitters.
+- **⧉** opens the network band, the curves or the knobs panel in a window of its own. The windows keep one view (a
+  change in either, the playhead, the network's pick); the Explorer shows **Dock back** where the panel was, and closing
+  the panel's window docks it back too. This needs the browser to allow pop-ups for the site.
 
 ### The knobs
 
@@ -94,9 +107,10 @@ the sha256 of each file the values came from.
 
 ### Model card, external viewers and Data sources
 
+- **The header** is one row; who fitted the run, when it was registered and its data are under its **ⓘ**.
 - **Model card**: the fit as the run card states it, provenance, how the model was checked, the run's bundle and
   files with their sha256, and its texts.
-- **sbml4humans** and **petab.de** open the run's fitted SBML and its PEtab problem in those sites. The buttons work
+- **sbml4humans** and **petab.de**, in the header's **⋯**, open the run's fitted SBML and its PEtab problem in those sites. The buttons work
   on the published site; elsewhere they are disabled and say why. The atlas does not draw either itself.
 - **Model 1 of n** switches to the study's other models, each with its distance to the measured data.
 - **Data sources**: the licences of what the page shows, where the snapshot comes from, how to cite it, and every
@@ -170,8 +184,8 @@ view is **Orbit**: the groups drift, and sparks run along the links.
   (Experiments, Parameters, Changes). The panel simulates your change as it does in the Explorer, and it can be
   hidden and resized the same way. Where the model cannot run in this browser, the network draws the run's stored
   trajectories as fitted and there are no knobs.
-- **Always dark.** Zen is drawn in livegraph's midnight palette whatever the site's theme, Slate too. Its header and
-  knobs panel take livegraph's glass panels and type, and the viewer has no theme switch.
+- **Dark, like the site.** The atlas has one theme, Muted Pastels on dark grey; Zen keeps livegraph's layout in it, its
+  lanes in the same pastels. Its header and knobs panel take livegraph's glass panels and type.
 - **The network.** The groups are Kinases, Sites, TF activity, mRNA and Protein, each drawn in its own shape. The
   links are the model's edges (a kinase on a site, a TF on a gene) and each mRNA to its protein, signed
   "+ activates" or "− inhibits". The network is shown once its layout has been computed, by atlas-core's force
@@ -200,7 +214,11 @@ view is **Orbit**: the groups drift, and sparks run along the links.
   the card and the hover say "at the solver's floor (≤ atol …)" in its place, and a layer with no value says
   "no value".
 - **Flow**, the viewer's other view, shows σ: dots around each node by its σ term, a heartbeat by total σ and σ(t)
-  with its readout in a corner. See [σ, the entropy production rate](#the-entropy-production-rate).
+  with its readout in a corner; the readout's **?** says in short what σ is and what it tells. See
+  [σ, the entropy production rate](#the-entropy-production-rate).
+- **The head** names the run once; how the nodes are drawn and from what is under its **ⓘ**. **Legend** hides the
+  legend (this browser remembers), and the knobs panel folds to a rail as in the Explorer. A knob row says nothing
+  while it is as fitted; it names its state once it is changed.
 - **The view.** The whole network is fitted, in any turn of the camera, inside the area the legend, the toolbar and
   the time bar leave free, and refitted when the knobs panel folds or the window is resized.
 - **Not in Zen.** Similar curves, change points and the curve cards are not part of Zen mode.

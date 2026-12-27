@@ -15,8 +15,8 @@
   <marker id="{view.p}-pos" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto" markerUnits="userSpaceOnUse"><path class="net-m-pos" d="M1,1.5 L11,6 L1,10.5 Z" /></marker>
   <marker id="{view.p}-neg" viewBox="0 0 12 12" refX="7" refY="6" markerWidth="12" markerHeight="12" orient="auto" markerUnits="userSpaceOnUse"><path class="net-m-neg" d="M7,0.5 L7,11.5" /></marker>
 </defs>
-<!-- svelte-ignore a11y_no_static_element_interactions (an edge's card is a pointer hover over the drawing; the nodes take the keyboard) -->
-<g class="net-edges" onpointermove={view.edgeMove} onpointerleave={view.leave}>
+<!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events (an edge's card and its pick are the pointer's over the drawing; the nodes take the keyboard, an edge's ends among them) -->
+<g class="net-edges" onpointermove={view.edgeMove} onpointerleave={view.leave} onclick={view.edgeClick}>
   {#each view.edges as { j, d, edge } (j)}
     <g id={edgeId(view.p, j)} class="net-edge" class:hot={view.hoveredEdge === j}>
       <path class="net-line" {d} marker-end={marker(edge?.sign)} />

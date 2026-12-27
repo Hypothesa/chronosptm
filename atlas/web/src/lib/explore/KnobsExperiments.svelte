@@ -7,10 +7,10 @@
   // both are shown as they are, off, with one sentence why.
   import type { Knobs } from '../engine/types'
   import KnobRows from './KnobRows.svelte'
-  import { doseOf, editExperiment, experimentGroups, keyOf, windowRefusal, withDose, withWindow, type KnobRow } from './knobrows'
+  import { doseOf, editExperiment, experimentGroups, keyOf, ownRows, windowRefusal, withDose, withWindow, type KnobRow } from './knobrows'
   import { toValues, type Experiment, type Scenario } from './scenario'
 
-  let { knobs, scenario, name, disabled = null, onscenario, delta = false, ondelta = () => {}, zen = false }: {
+  let { knobs, scenario, name, disabled = null, onscenario, delta = false, ondelta = () => {}, zen = false, focus = undefined }: {
     knobs: Knobs
     scenario: Scenario
     name: (id: string) => string
@@ -21,10 +21,14 @@
     ondelta?: (on: boolean) => void
     /** in Zen mode: the dose response and its Δ are the Explorer's cards', not changed or simulated there */
     zen?: boolean
+    /** the Explorer's Design A list (Zen never passes it): the selected entity or node first, with only its own
+     *  experiments, then every experiment, each group folded to one row; null: nothing selected */
+    focus?: { id: string; kind: string; name: string; line: string } | null
   } = $props()
   const DELTA = 'Δ: each dose as its change from the model as fitted'
 
   const groups = $derived(experimentGroups(knobs, scenario, name))
+  const own = $derived(focus ? ownRows(groups, knobs, focus.id) : [])
   const unit = $derived(knobs.time_unit ? ` ${knobs.time_unit}` : '')
   const end = $derived(knobs.t_end)
   const fittedValues = $derived(toValues({ experiments: [], params: {} }, knobs))
@@ -97,13 +101,42 @@
   {/if}
 {/snippet}
 
+{#if focus !== undefined}
+  {#if focus}
+    <section class="focus" data-testid="knobs-focus" aria-labelledby="knobs-focus-name">
+      <span class="fkind">{focus.kind}</span>
+      <h3 id="knobs-focus-name">{focus.name}</h3>
+      <p class="fline">{focus.line}</p>
+    </section>
+    {#if own.length}
+      <div class="own" data-testid="knobs-own">
+        <KnobRows groups={[{ id: 'own', label: focus.name, rows: own }]} label="experiments of {focus.name}" {disabled} {options} bare
+          onedit={(id, v, commit) => onscenario(editExperiment(scenario, knobs, id, v), commit)} />
+      </div>
+    {:else}
+      <p class="fnone">No experiment of this model changes {focus.name} on its own.</p>
+    {/if}
+  {/if}
+  <KnobRows
+    {groups} label="experiments" {disabled} {options} quiet title="Every experiment"
+    onedit={(id, v, commit) => onscenario(editExperiment(scenario, knobs, id, v), commit)}
+  />
+{:else}
 <KnobRows
   {groups} label="experiments" {disabled} {options}
   hint="the model as fitted"
   onedit={(id, v, commit) => onscenario(editExperiment(scenario, knobs, id, v), commit)}
 />
+{/if}
 
 <style>
+  /* Design A: the selected entity, then its own experiments, then every experiment */
+  .focus { margin: -2px -12px 0; padding: 4px 12px 12px; border-bottom: 1px solid var(--atlas-border); }
+  .fkind { font-size: 12.5px; color: var(--atlas-ink-3); text-transform: capitalize; }
+  .focus h3 { margin: 2px 0 4px; font-size: 18px; letter-spacing: -0.01em; color: var(--atlas-ink); }
+  .fline { margin: 0; font-size: 12.5px; color: var(--atlas-ink-2); }
+  .own { margin: 0 -12px; padding: 10px 12px 12px; border-bottom: 1px solid var(--atlas-border); }
+  .fnone { margin: 0; padding: 10px 0; font-size: 12px; color: var(--atlas-ink-3); border-bottom: 1px solid var(--atlas-border); }
   .orow { --tog-off: var(--atlas-surface); }
   .orow { display: flex; align-items: center; gap: 7px; white-space: nowrap; flex-wrap: wrap; }
   .dd { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; font-weight: 600; cursor: pointer; }

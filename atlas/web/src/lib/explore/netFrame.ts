@@ -82,7 +82,14 @@ export interface NetProps {
    *  converts it */
   measuredAt?: (nodeKey: string, t: number) => MeasuredAt | null
   onhover?: (h: NetHover) => void
-  onpick?: (nodeKey: string) => void
+  /** a node picked (its key), or an edge (its two ends): the curves show them */
+  onpick?: (nodeKeys: readonly string[]) => void
+  /** the band's zoom (zoom.ts): the drawing is shown at this scale, so its cards and the pointer are placed by it */
+  zoom?: number
+  /** node keys drawn selected (the chosen entity's, or the network's pick): an accent ring */
+  selected?: ReadonlySet<string>
+  /** node keys of the kinases your change knocks out: said on the tile, with a warm glow */
+  knocked?: ReadonlySet<string>
 }
 
 export interface FrameOptions {
@@ -198,12 +205,15 @@ export function frameAttrs(layout: Layout, fitted: SimResult, changed: SimResult
   const u = fraction(t, fitted.times[0], fitted.times[fitted.times.length - 1])
   // on the page's scale (the same times): the levels and the playhead's curve
   const sf = o.scaled?.fitted ?? fitted, sc = o.scaled ? o.scaled.changed : changed
+  /** the nodes your change moves now (▲ or ▼): an edge between two of them is drawn warm */
+  const moved = new Set<string>()
   o.graph.nodes.forEach((n, i) => {
     const box = layout.nodes.get(n.key)
     if (!box) return
     const id = (part?: Part) => nodeId(o.prefix, i, part)
     const f = valueAt(fitted, n.sbml_id, fi), c = valueAt(changed, n.sbml_id, ci)
     const dir = direction(f, c, o.tolerance)
+    if (dir) moved.add(n.key)
     const range = curveRange(n, sf, sc)
     frame.set(id(), { opacity: o.dim?.has(n.key) ? DIM : '1' })
     frame.set(id('halo'), dir ? { visibility: 'visible', 'data-dir': dir > 0 ? 'up' : 'down', 'stroke-width': haloWidth(f!, c!) } : HIDDEN)
@@ -223,7 +233,7 @@ export function frameAttrs(layout: Layout, fitted: SimResult, changed: SimResult
       frame.set(id('track'), level === null ? HIDDEN : { visibility: 'visible' })
     }
   })
-  layout.edges.forEach((e, j) => frame.set(edgeId(o.prefix, j), { opacity: o.dim && (o.dim.has(e.from) || o.dim.has(e.to)) ? EDGE_DIM : '1' }))
+  layout.edges.forEach((e, j) => frame.set(edgeId(o.prefix, j), { opacity: o.dim && (o.dim.has(e.from) || o.dim.has(e.to)) ? EDGE_DIM : '1', 'data-moved': moved.has(e.from) && moved.has(e.to) ? '1' : '0' }))
   return frame
 }
 

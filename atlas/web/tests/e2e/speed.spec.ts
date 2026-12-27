@@ -11,7 +11,7 @@ test('the explorer’s parquet decodes off the main thread', async ({ page, go }
   await go('/model/run-open-1')
   await expect(page.getByTestId('engine-status')).toHaveText(/simulated by the atlas/)
   // the cards draw from Parquet: the measured points (export/measurements.parquet) and the run's trajectories
-  const legend = page.getByTestId('card').first().getByTestId('legend')
+  const legend = page.getByTestId('card').first().getByTestId('legend-full')   // Design A: the card's legend in full, under ⓘ
   await expect(legend).toContainText('measured')
   const parquet = workers.filter((u) => /\/assets\/parquet\.worker-[^/]+\.js$/.test(u))
   expect(parquet, `workers: ${workers.join(', ')}`).toHaveLength(1)

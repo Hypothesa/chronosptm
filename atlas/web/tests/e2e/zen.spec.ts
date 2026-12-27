@@ -54,11 +54,36 @@ async function pauseAt(page: Page, at: number) {
 const FLOOR = /^fill · your change at the solver's floor \(≤ atol [0-9.e+-]+\)/
 
 test.describe('Zen mode', () => {
-  test('zen hides the band, the curves and the transport, keeps the knobs, and is dark in slate', async ({ page, go }) => {
+  test('zen shows one title, the drawing note under ⓘ, and a legend hidden stays hidden', async ({ page, go }) => {
+    await go(`${MODEL}?zen=1`)
+    await laidOut(page)
+    // one title: the head's; the viewer's own is not shown
+    await expect(page.getByTestId('zen-head').locator('h1')).toHaveText('run-open-1')
+    await expect(page.locator('.lg-left .lg-title')).toBeHidden()
+    await expect(page.locator('.lg-left .lg-note')).toBeHidden()
+    await expect(page.getByTestId('zen-note-words')).toContainText('Each node against its own as-fitted peak')
+    // the legend: hidden, and still hidden on the next visit (this browser remembers)
+    const toggle = page.getByTestId('zen-legend-toggle')
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.lg-left')).toBeVisible()
+    await toggle.click()
+    await expect(page.locator('.lg-left')).toBeHidden()
+    await page.reload()
+    await laidOut(page)
+    await expect(page.getByTestId('zen-legend-toggle')).toHaveAttribute('aria-pressed', 'false')
+    await expect(page.locator('.lg-left')).toBeHidden()
+    await page.getByTestId('zen-legend-toggle').click()
+    await expect(page.locator('.lg-left')).toBeVisible()
+    // the legend's words, short (the plan's 35 at most: keys and groups, not prose)
+    const words = await page.locator('.lg-left').evaluate((e) => (e as HTMLElement).innerText.split(/\s+/).filter((w) => /[\p{L}]/u.test(w)).length)
+    expect(words).toBeLessThanOrEqual(35)
+  })
+
+  test('zen hides the band, the curves and the transport, keeps the knobs, and is dark', async ({ page, go }) => {
     await page.emulateMedia({ colorScheme: 'light' })
     await go(`${MODEL}?net=open`)
     await expect(page.getByTestId('engine-status')).toHaveText(/simulated by the atlas/)
-    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('light')
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
     // the button, immediately left of Model card
     const actions = page.locator('header .actions > *')
     await expect(actions.nth(0)).toHaveText('Zen mode')
@@ -72,7 +97,7 @@ test.describe('Zen mode', () => {
     await expect(page.getByTestId('zen-head')).toContainText('run-open-1')
     await expect(page.getByTestId('zen-head')).toContainText('Zen mode')
     await laidOut(page)
-    // always dark, in Slate too: livegraph's midnight, light words on a dark ground
+    // dark whatever the system's scheme: livegraph's midnight layout in the atlas's theme, light words on a dark ground
     const look = await page.evaluate(() => {
       const z = document.querySelector('[data-testid=zen]')!
       const rgb = (c: string) => (c.match(/[\d.]+/g) ?? []).slice(0, 3).map(Number)
@@ -81,7 +106,7 @@ test.describe('Zen mode', () => {
     })
     expect(look).toMatchObject({ theme: 'midnight', scheme: 'dark' })
     expect(look.ink).toBeGreaterThan(200)
-    expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=zen]')!).getPropertyValue('--card').trim())).toBe('#0a0f15')
+    expect(await page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=zen]')!).getPropertyValue('--card').trim())).toMatch(/^#333(333)?$/)
     // the legend: the exact line, the groups and the link signs; Zen opens in Orbit, with livegraph's own Orbit | Flow switch
     const legend = page.locator('.lg-left')
     await expect(legend.locator('.lg-key')).toContainText('ring: as fitted · fill: your change · dashed: measured')
@@ -112,9 +137,9 @@ test.describe('Zen mode', () => {
     await expect(page.getByTestId('zen')).toHaveCount(0)
   })
 
-  test('zen\'s header and knobs take livegraph\'s palette, glass panels and font in both themes', async ({ page, go }) => {
+  test('zen\'s header and knobs take livegraph\'s palette, glass panels and font, whatever the system\'s scheme', async ({ page, go }) => {
     for (const scheme of ['light', 'dark'] as const) {
-      // the atlas takes the system's scheme when the page opens (Slate: light, Midnight: dark): opened again for each
+      // one theme: the system's scheme changes nothing (opened again for each)
       await page.emulateMedia({ colorScheme: scheme })
       if (scheme === 'light') await go(`${MODEL}?zen=1`)
       else {
@@ -122,7 +147,7 @@ test.describe('Zen mode', () => {
         await settled(page)
       }
       await laidOut(page)
-      expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(scheme)
+      expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('dark')
       const r = await page.evaluate(() => {
         const lg = document.querySelector('.lg') as HTMLElement
         const z = document.querySelector('[data-testid=zen]') as HTMLElement
@@ -252,14 +277,21 @@ test.describe('Zen mode', () => {
     await expect(pulse.locator('b')).toHaveText(/^σ ≥ [0-9.e+−]+ k_B\/min( \(\d+ terms? missing\))?$/)
     await expect(pulse.locator('small')).toHaveText(/^over \d+ of \d+ pairs$/)
     const key = page.locator('.lg-key')
-    await expect(key).toContainText('σ, opposite reactions paired (computed by the atlas)')
-    await expect(key).toContainText('phospho-decay left out')
-    await expect(key).toContainText('σ of your change, simulated here')
+    await expect(key).toContainText('σ of your change (computed by the atlas)')
+    // the readout's ?: what σ is and tells, phospho-decay's leaving out among it
+    const help = page.getByTestId('sigma-help')
+    await expect(help).toBeVisible()
+    await help.click()
+    await expect(page.getByTestId('sigma-help-words')).toBeVisible()
+    await expect(page.getByTestId('sigma-help-words')).toContainText('σ is the network’s entropy production rate')
+    await expect(page.getByTestId('sigma-help-words')).toContainText('Phospho-decay is one-way and left out.')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('sigma-help-words')).toBeHidden()
     // livegraph's own switch: Orbit is zen=1, Flow zen=flow; Orbit draws nothing of σ
     await page.locator('[data-seg=mode] [data-v=orbit]').click()
     await expect.poll(() => hash(page)).toContain('zen=1')
     await expect(pulse).toBeHidden()
-    await expect(key).not.toContainText('σ, opposite reactions paired')
+    await expect(key).not.toContainText('σ of your change')
     await page.locator('[data-seg=mode] [data-v=flow]').click()
     await expect.poll(() => hash(page)).toContain('zen=flow')
     await expect(pulse.locator('b')).toHaveText(/^σ ≥ /)
@@ -301,7 +333,7 @@ test.describe('Zen mode', () => {
     await patchJson(page, 'runs/run-open-1/engine/parity.json', (p) => Object.assign(p, { reproduces: false, n_failed: 3, reason: 'invented for this test' }))
     await go(`${MODEL}?zen=flow`)
     await laidOut(page)
-    await expect(page.locator('.lg-key')).toContainText('σ as fitted, from engine/sigma.json: the model does not run here')
+    await expect(page.locator('.lg-key')).toContainText('σ as fitted (engine/sigma.json, computed by the atlas)')
     await pauseAt(page, 250)
     await expect(page.locator('.lg-pulse b')).toHaveText(/^(σ [=≥] [0-9.e+−]+ k_B\/min.*|missing)$/)
   })
@@ -557,7 +589,7 @@ test.describe('accessibility (axe) in zen', () => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.goto(`/${String(info.project.metadata.query ?? '')}#${MODEL}?zen=1`)
       await settledWithoutExpect(page)
-      await page.locator(`html[data-theme=${scheme}]`).waitFor()
+      await page.locator(`html[data-theme=dark]`).waitFor()
       await page.locator('[data-testid=zen-net][data-laid=true]').waitFor()
       // a knob changed, so the Changes tab's count and a changed row are on the page too
       await page.getByRole('slider', { name: 'Inhibit K10001' }).fill('60')

@@ -1,29 +1,28 @@
 /* The atlas's own layout, on phoskintime-vis's tokens (src/vendor/pkv/app.css): the same family as the three viewers. */
-/* Slate (light) and Midnight (dark); the values are tests/tokens.ts, checked by tests/unit/theme.test.ts.
-   Midnight is for screens only, so print keeps Slate. The vendored --pkv-* tokens follow, on the same element as
-   data-theme (<html>); .pkv-light (exports) keeps the vendored light values. */
+/* One theme, Muted Pastels on dark grey (the user's choice, 2026-12-26; its greys made Zen's for Design A, 2026-12-27):
+   a data viewer read for a long time, so soft, low-saturation marks that stay apart on #282828 without glowing. #A8DADC measured, #FFC1CC model fits (as fitted),
+   #B39CD0 network edges and highlights; greys #444444, #888888 and #B0B0B0 for borders, axes and controls; further
+   pastels of the same lightness (coral #FFADAD for a change you made, peach #FFD6A5 for what it moved, sky for lower) where three are not
+   enough. The values are tests/tokens.ts, checked by tests/unit/theme.test.ts (contrast too). Print keeps light ink on
+   white (below). The vendored --pkv-* tokens follow, on <html>, whose data-theme is always dark. */
 :root {
-  --atlas-bg: #eef1f5; --atlas-surface: #ffffff; --atlas-surface-2: #f3f5f8; --atlas-border: #dfe4ea;
-  --atlas-border-strong: #c3cbd5; --atlas-ink: #0f172a; --atlas-ink-2: #3d4a5c; --atlas-ink-3: #606f86;
-  --atlas-accent: #0f766e; --atlas-accent-ink: #ffffff; --atlas-accent-soft: #dcf2ef; --atlas-change: #be185d;
-  --atlas-change-soft: #fbe2ee; --atlas-up: #b45309; --atlas-down: #1d4ed8; --atlas-net-bg: #ffffff;
-  --atlas-glyph: #1e293b; --atlas-level-1: #14b8a6; --atlas-level-2: #99e6dc; --atlas-ring: #0d9488;
-  --atlas-halo-up: #f2a541; --atlas-halo-down: #6ea8fe; --atlas-grid: #edf1f5; --atlas-scrim: rgba(15, 23, 42, 0.3);
+  --atlas-bg: #282828; --atlas-surface: #303030; --atlas-surface-2: #393939; --atlas-border: #3b3b3b;
+  --atlas-border-strong: #444444; --atlas-ink: #e4e4e4; --atlas-ink-2: #c4c4c4; --atlas-ink-3: #a4a4a4;
+  --atlas-accent: #b39cd0; --atlas-accent-ink: #282828; --atlas-accent-soft: #3d3745; --atlas-change: #ffadad;
+  --atlas-change-soft: #3f362b; --atlas-change-border: #6b5a44; --atlas-up: #ffd6a5; --atlas-down: #a0c4ff; --atlas-net-bg: #282828;
+  --atlas-glyph: #e4e4e4; --atlas-level-1: #b39cd0; --atlas-level-2: #a8dadc; --atlas-ring: #b39cd0;
+  --atlas-halo-up: #ffd6a5; --atlas-halo-down: #a0c4ff; --atlas-grid: #393939; --atlas-scrim: rgba(0, 0, 0, 0.5);
+  --atlas-meas: #a8dadc; --atlas-fit: #ffc1cc; --atlas-axis: #888888; --atlas-mint: #b9e4c9;
+  /* popovers and menus (Design A): a lighter grey than the panels, a firmer edge */
+  --atlas-popover: #363636; --atlas-popover-border: #555555;
+  /* the network's five lanes, as Zen's legend has them (the logo's mark, the cascade's lane names) */
+  --atlas-lane-kinase: #a0c4ff; --atlas-lane-site: #ffc1cc; --atlas-lane-tf: #ffd6a5; --atlas-lane-mrna: #a8dadc; --atlas-lane-protein: #b39cd0;
   --pkv-bg: var(--atlas-bg); --pkv-surface: var(--atlas-surface); --pkv-surface-2: var(--atlas-surface-2);
   --pkv-border: var(--atlas-border); --pkv-border-strong: var(--atlas-border-strong);
   --pkv-ink: var(--atlas-ink); --pkv-ink-2: var(--atlas-ink-2); --pkv-ink-3: var(--atlas-ink-3);
   --pkv-accent: var(--atlas-accent); --pkv-accent-ink: var(--atlas-accent-ink); --pkv-accent-soft: var(--atlas-accent-soft);
   --pkv-focus: var(--atlas-accent);
-}
-@media screen {
-  [data-theme='dark'] {
-    --atlas-bg: #0b0f1a; --atlas-surface: #121829; --atlas-surface-2: #182036; --atlas-border: #232c45;
-    --atlas-border-strong: #33405f; --atlas-ink: #e7eaf6; --atlas-ink-2: #b4bcd3; --atlas-ink-3: #8e97b2;
-    --atlas-accent: #9d99ff; --atlas-accent-ink: #12113a; --atlas-accent-soft: #25264d; --atlas-change: #ff9e57;
-    --atlas-change-soft: #3d2a1c; --atlas-up: #ffb45c; --atlas-down: #6cc4ff; --atlas-net-bg: #080b14;
-    --atlas-glyph: #c9d1e8; --atlas-level-1: #7f7bff; --atlas-level-2: #5ad1ff; --atlas-ring: #5ad1ff;
-    --atlas-halo-up: #ff9a3c; --atlas-halo-down: #3cb4ff; --atlas-grid: #1a2236; --atlas-scrim: rgba(0, 0, 0, 0.5);
-  }
+  color-scheme: dark;
 }
 
 /* Tonal buttons: no visible border (a transparent one keeps the size), soft accent fill, accent text. The order
@@ -45,7 +44,7 @@ a.button { border: 1px solid transparent; padding: 3px 10px; font-size: var(--pk
 /* segmented control: a sunken track with a raised selected chip */
 .seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--atlas-surface-2); }
 .seg > *, .seg > button:hover { border: 0; border-radius: 8px; background: transparent; color: var(--atlas-ink-2); }
-.seg > .on, .seg > [aria-pressed='true'], .seg > button.on, .seg > button[aria-pressed='true'] { background: var(--atlas-surface); color: var(--atlas-accent); font-weight: 700; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); }
+.seg > .on, .seg > [aria-pressed='true'], .seg > button.on, .seg > button[aria-pressed='true'] { background: var(--atlas-accent-soft); color: var(--atlas-accent); font-weight: 700; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--atlas-accent) 45%, transparent); }
 /* tabs: a soft pill */
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 var(--pkv-space-3); }
 .tabs > button { background: transparent; color: var(--atlas-ink-2); font-weight: 400; border-radius: 9px; padding: 6px 11px; }
@@ -92,6 +91,9 @@ pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border)
 .net-line { fill: none; stroke: var(--atlas-glyph); stroke-opacity: 0.5; stroke-width: 1.2; }
 .net-band.sbgn .net-line { stroke-opacity: 0.7; }
 .net-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; }
+/* an edge whose two ends your change moves (netFrame.ts writes data-moved): warm and wider (Design A) */
+.net-band.cascade .net-line { stroke-opacity: 0.32; }
+.net-edge[data-moved='1'] .net-line { stroke: var(--atlas-up); stroke-opacity: 0.6; stroke-width: 2; }
 .net-edge.hot .net-line { stroke: var(--atlas-accent); stroke-opacity: 1; stroke-width: 2.4; }
 .net-m-pos { fill: var(--atlas-net-bg); stroke: var(--atlas-glyph); stroke-width: 1.3; }
 .net-m-neg { fill: none; stroke: var(--atlas-glyph); stroke-width: 2.4; }
@@ -104,7 +106,7 @@ pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border)
 .net-mark.up { fill: var(--atlas-up); }
 .net-mark.down { fill: var(--atlas-down); }
 /* the network band's hover cards (lib/explore: a node's values in NetNodeCard, an edge's in NetEdgeCard) */
-.net-card { position: fixed; z-index: 30; width: 280px; box-sizing: border-box; overflow: hidden; pointer-events: none; background: var(--atlas-surface); color: var(--atlas-ink); border: 1px solid var(--atlas-border-strong); border-radius: 10px; box-shadow: 0 6px 20px color-mix(in srgb, var(--atlas-ink) 18%, transparent); padding: 8px 12px; font-size: var(--pkv-text-xs); line-height: 1.35; }
+.net-card { position: fixed; z-index: 30; width: 280px; box-sizing: border-box; overflow: hidden; pointer-events: none; background: var(--atlas-popover); color: var(--atlas-ink); border: 1px solid var(--atlas-popover-border); border-radius: 12px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); padding: 10px 14px; font-size: var(--pkv-text-xs); line-height: 1.35; }
 .net-card h5 { margin: 0 0 4px; font-size: var(--pkv-text-sm); overflow-wrap: anywhere; }
 .net-card h5 .kind, .net-card .param { color: var(--atlas-ink-3); font-weight: 400; }
 .net-card .scale { margin: 0 0 4px; color: var(--atlas-ink-3); }
@@ -123,10 +125,36 @@ pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border)
 .net-card .more { margin-top: 4px; color: var(--atlas-ink-2); font-weight: 700; }
 
 @media print {
-  :root, [data-theme='dark'] { --pkv-bg: #fff; --pkv-surface: #fff; --pkv-surface-2: #f1f3f6; --pkv-ink: #1b1f27; --pkv-ink-2: #48505e; --pkv-ink-3: #5f6776; --pkv-border: #dde1e7; color-scheme: light; }
+  :root, [data-theme='dark'] { --atlas-bg: #fff; --atlas-surface: #fff; --atlas-surface-2: #f1f3f6; --atlas-ink: #1b1f27; --atlas-ink-2: #48505e; --atlas-ink-3: #5f6776; --atlas-border: #dde1e7; --atlas-fit: #b0405a; --atlas-meas: #1f6f73; --pkv-bg: #fff; --pkv-surface: #fff; --pkv-surface-2: #f1f3f6; --pkv-ink: #1b1f27; --pkv-ink-2: #48505e; --pkv-ink-3: #5f6776; --pkv-border: #dde1e7; color-scheme: light; }
   .shell { display: block !important; height: auto !important; }
   .top, .banners .dismiss, [data-testid='panel-menu'], .no-print { display: none !important; }
   main { overflow: visible !important; padding: 0 !important; }
   .card, .box { break-inside: avoid; box-shadow: none; }
   a { color: inherit; }
+}
+
+/* a panel in its own window (detach.svelte.ts): the panel alone, no top bar (its Explorer's window has it) */
+html[data-solo] header.top { display: none; }
+
+/* Entering Zen mode (src/lib/ui/zenEnter.ts): one slow, soft cross-fade. The Explorer dims, blurs a little and
+   settles back; Zen rises out of it. Only while that transition runs (html[data-vt='zen-in']); never under reduced
+   motion (zenEnter.ts does not start it there, and this stops it if the preference changes mid-way). */
+html[data-vt='zen-in']::view-transition-group(root) { animation-duration: 0.9s; }
+html[data-vt='zen-in']::view-transition-old(root) {
+  animation: 0.6s cubic-bezier(0.4, 0, 0.2, 1) both atlas-zen-out;
+}
+html[data-vt='zen-in']::view-transition-new(root) {
+  animation: 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) 0.12s both atlas-zen-in;
+}
+@keyframes atlas-zen-out {
+  to { opacity: 0; transform: scale(0.985); filter: blur(6px); }
+}
+@keyframes atlas-zen-in {
+  from { opacity: 0; transform: scale(1.012); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-vt='zen-in']::view-transition-group(root),
+  html[data-vt='zen-in']::view-transition-old(root),
+  html[data-vt='zen-in']::view-transition-new(root) { animation: none; }
 }

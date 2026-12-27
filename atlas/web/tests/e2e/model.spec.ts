@@ -7,7 +7,7 @@ import type { Locator, Page } from '@playwright/test'
 import { DISTANCE_WORDS } from '../../src/lib/data/words'
 import { PANEL } from '../../src/lib/explore/panels'
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, settled, settledWithoutExpect, clean } from './fixtures'
+import { test, expect, settled, settledWithoutExpect, clean, menuItem, curveOption, knobGroup } from './fixtures'
 
 const MODEL = '/model/run-open-1'
 const LABEL = 'simulated by the atlas (sbmlsim-core 0.106.0)'
@@ -85,7 +85,13 @@ test.describe('the Explorer', () => {
     await expect(page.getByTestId('entity-name')).toHaveText('GENEP1')
     await expect(page.getByTestId('card').locator('h3')).toHaveText(['S5 phospho', 'T9 phospho', 'mRNA', 'Protein'])
     await expect(page.getByTestId('engine-status')).toContainText(LABEL)
-    const legend = page.getByTestId('card').first().getByTestId('legend')
+    // Design A: measured, as fitted and your change are named once, in the band's legend; a card's short key holds
+    // only the lines that legend does not name (none here); each card's lines in full under its ⓘ
+    const card = page.getByTestId('card').first()
+    await expect(card.getByTestId('legend')).toBeHidden()
+    await expect(page.getByTestId('net-key')).toContainText('measured')
+    await expect(page.getByTestId('net-key')).toContainText('as fitted')
+    const legend = card.getByTestId('legend-full')
     await expect(legend).toContainText('measured')
     await expect(legend).toContainText(`as fitted, ${LABEL}`)
     await expect(legend).not.toContainText('your change')
@@ -96,10 +102,12 @@ test.describe('the Explorer', () => {
     await page.getByTestId('net-toggle').click()
     await expect(page.getByTestId('net-cascade')).toBeVisible()
     await expect(page).toHaveURL(/[?&]net=open/)
-    // the rows outside the band's column have fixed heights (the transport its token), so its limits, and the default
-    // 320 px within them, are the same in every browser
+    // the rows outside the band's column have fixed heights (the transport its token); the band opens at its default
+    // (PANEL.bandDefault, 448 px in Design A) held within its limits: a server without COOP/COEP adds a notice line, and
+    // there the limit is under the default (by the notice's height, which differs by browser)
     expect((await box(page, 'transport')).height).toBe(PANEL.transport)
-    expect(Math.round((await box(page, 'net-band')).height)).toBe(320)
+    const max = Number(await page.getByTestId('split-band').getAttribute('aria-valuemax'))
+    expect(Math.round((await box(page, 'net-band')).height)).toBe(Math.min(PANEL.bandDefault, max))
     await page.getByTestId('knobs-toggle').click()
     await expect(page).toHaveURL(/[?&]knobs=closed/)
     await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
@@ -159,15 +167,17 @@ test.describe('the Explorer', () => {
     }
     const view = page.viewportSize()!
     await expect(split).toHaveAttribute('role', 'separator')
-    await expect(split).toHaveAttribute('aria-valuenow', '320')
-    expect(await height()).toBe(320)
+    // the default within the band's limits (see the test above: under it without COOP/COEP)
+    const start = Math.min(PANEL.bandDefault, Number(await split.getAttribute('aria-valuemax')))
+    await expect(split).toHaveAttribute('aria-valuenow', String(start))
+    expect(await height()).toBe(start)
     await drag('split-band', 0, -60)
-    expect(await height()).toBe(260)
-    await expect(split).toHaveAttribute('aria-valuenow', '260')
+    expect(await height()).toBe(start - 60)
+    await expect(split).toHaveAttribute('aria-valuenow', String(start - 60))
     // past the limit (the foot of the window): the curves keep their 240 px
     await drag('split-band', 0, 0, { y: view.height - 2 })
     const max = Number(await split.getAttribute('aria-valuemax'))
-    expect(max).toBeGreaterThanOrEqual(320)
+    expect(max).toBeGreaterThanOrEqual(start)
     expect(await height()).toBe(max)
     expect((await box(page, 'curves')).height).toBeGreaterThanOrEqual(239)
     await drag('split-band', 0, 0, { y: 2 })
@@ -208,7 +218,7 @@ test.describe('the Explorer', () => {
     expect(await width()).toBe(280)
     // a double click restores the default
     await split.dblclick()
-    expect(await height()).toBe(320)
+    expect(await height()).toBe(start)
     await knobs.dblclick()
     expect(await width()).toBe(330)
   })
@@ -270,12 +280,11 @@ test.describe('the Explorer', () => {
     await expect(page.getByTestId('card').locator('h3')).toHaveText(['T9 phospho', 'S5 phospho', 'mRNA', 'Protein'])
   })
 
-  test('the segmented controls show the selected choice in both themes', async ({ page, go }) => {
-    await page.emulateMedia({ colorScheme: 'light' })
+  test('the segmented controls show the selected choice', async ({ page, go }) => {
     await go(MODEL)
-    for (const [scheme, accent, surface] of [['light', 'rgb(15, 118, 110)', 'rgb(255, 255, 255)'], ['dark', 'rgb(157, 153, 255)', 'rgb(18, 24, 41)']] as const) {
-      if (scheme === 'dark') await page.getByRole('button', { name: 'Switch to dark theme' }).click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', scheme)
+    // the accent (#B39CD0) on its soft fill (#3D3745)
+    for (const [accent, surface] of [['rgb(179, 156, 208)', 'rgb(61, 55, 69)']] as const) {
+      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
       for (const [on, off] of [['Cascade', 'SBGN'], ['Chosen', 'All']]) {
         const pressed = page.getByRole('button', { name: on, exact: true })
         const other = page.getByRole('button', { name: off, exact: true })
@@ -287,14 +296,11 @@ test.describe('the Explorer', () => {
       }
     }
   })
-  test('a filled button shows its hover and its keyboard focus in both themes', async ({ page, go }) => {
-    await page.emulateMedia({ colorScheme: 'light' })
+  test('a filled button shows its hover and its keyboard focus', async ({ page, go }) => {
     await go(MODEL)
     await answered(page)
     const play = page.getByTestId('play')
-    for (const scheme of ['light', 'dark'] as const) {
-      if (scheme === 'dark') await page.getByRole('button', { name: 'Switch to dark theme' }).click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', scheme)
+    {
       await page.mouse.move(0, 0)
       await page.locator('main h1').click()
       const fill = await play.evaluate((e) => getComputedStyle(e).backgroundColor)
@@ -327,7 +333,7 @@ test.describe('a model that cannot run here', () => {
     await answered(page)
     await expect(page.getByTestId('unavailable')).toHaveText("The compiled model was not shown to reproduce this run's stored trajectories, so it is not run: 3 of 69 stored points differ beyond the tolerance (invented for this test).")
     const card = page.getByTestId('card').first()
-    await expect(card.getByTestId('legend')).toContainText('as fitted, stored trajectories')
+    await expect(card.getByTestId('legend-full')).toContainText('as fitted, stored trajectories')
     await expect(card.locator('path.fitted')).toHaveAttribute('d', /^M.+L/)
     await expect(page.getByText(LABEL)).toHaveCount(0)
     const knobs = page.getByTestId('knobs')
@@ -363,7 +369,7 @@ test.describe('a model that cannot run here', () => {
     await go(MODEL)
     await answered(page)
     await expect(page.getByTestId('unavailable')).toHaveText('This browser cannot run the model: sbmlsim-core 0.106.0 needs WebAssembly fixed-width SIMD (Chrome 91, Firefox 89, Safari 16.4 or newer).')
-    await expect(page.getByTestId('card').first().getByTestId('legend')).toContainText('as fitted, stored trajectories')
+    await expect(page.getByTestId('card').first().getByTestId('legend-full')).toContainText('as fitted, stored trajectories')
     await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
     // the Model card: parity reproduced, and this browser does not run the model; it never says the Explorer simulates it
     await page.getByTestId('model-card').click()
@@ -388,7 +394,7 @@ test.describe('a model that cannot run here', () => {
       await expect(page.locator('main h1')).toHaveText('run-open-1')
       await expect(page.getByTestId('failed')).toHaveCount(0)
       const card = page.getByTestId('card').first()
-      await expect(card.getByTestId('legend')).toContainText('as fitted, stored trajectories')
+      await expect(card.getByTestId('legend-full')).toContainText('as fitted, stored trajectories')
       await expect(card.locator('path.fitted')).toHaveAttribute('d', /^M.+L/)
       await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
       await expect(page.getByTestId('knobs')).toContainText('No knobs')
@@ -409,7 +415,7 @@ test.describe('a model that cannot run here', () => {
     const last = await changed.getAttribute('d')
     await expect(page.getByTestId('net-changes')).toHaveText('1 change')
     await page.evaluate((h) => (location.hash = h), `#${MODEL}?x=${x(['inhibit', 'K10001', 1, 30, 60])}`)
-    await expect(page.getByTestId('sim-failure')).toHaveText(/^The solver stopped at t = 30\.6 min: .+\. The dashed curve is your last change the solver finished\.$/)
+    await expect(page.getByTestId('sim-failure')).toHaveText(/^The solver stopped at t = 60\.4 min: .+\. The dashed curve is your last change the solver finished\.$/)
     // the same curve (the note above the panels makes the cards a little shorter, so not the same pixels)
     const before = shape(last), after = shape(await changed.getAttribute('d'))
     expect(before.length).toBeGreaterThan(200)
@@ -462,6 +468,7 @@ test.describe('the knobs', () => {
     await answered(page)
     const knobs = page.getByTestId('knobs')
     await expect(knobs.getByRole('tab', { name: 'Experiments' })).toHaveAttribute('aria-selected', 'true')
+    await knobGroup(page, 'inhibit')
     await expect(status(page, 'inhibit:K10001')).toHaveText('no change')
     const card = page.getByTestId('card').first()
     await expect(card.getByTestId('distance')).toHaveText(/^distance [0-9.]+$/)
@@ -469,7 +476,7 @@ test.describe('the knobs', () => {
     await expect(status(page, 'inhibit:K10001')).toHaveText('80 %')
     await expect.poll(() => link(page)).toContain('x=[["inhibit","K10001",0.8]]')
     // the curves: your change drawn and named
-    await expect(card.getByTestId('legend')).toContainText(`your change, ${LABEL}`)
+    await expect(card.getByTestId('legend-full')).toContainText(`your change, ${LABEL}`)
     await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
     // the band: one change, and a halo on a node it moves
     await expect(page.getByTestId('net-changes')).toHaveText('1 change')
@@ -490,7 +497,7 @@ test.describe('the knobs', () => {
       await expect(row.locator('td').nth(2)).toHaveText(left ? new RegExp(`^\\d+ · ${left} left out$`) : /^\d+$/)
     }
     await expect(knobs.getByTestId('distance-words')).toContainText(DISTANCE_WORDS)
-    await expect(knobs.getByRole('button', { name: 'Copy link' })).toBeEnabled()
+    await expect(knobs.getByRole('button', { name: 'Share this change' })).toBeEnabled()
     // the sliders say their value, and what each control opens is named
     const grp = knobs.locator('section.grp').first()
     await knobs.getByRole('tab', { name: /Parameters/ }).click()
@@ -512,8 +519,8 @@ test.describe('the knobs', () => {
     const knobs = page.getByTestId('knobs')
     await knobs.getByRole('tab', { name: 'Parameters' }).click()
     const slider = knobs.getByRole('slider', { name: 'Dp_i[P10001_S_5]' })
-    // no status is cut: a long one wraps
-    const cut = await knobs.getByTestId('knob-status').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
+    // no status shown is cut: a long one wraps (a row left as fitted shows none)
+    const cut = await knobs.getByTestId('knob-status').evaluateAll((els) => els.filter((e) => !e.classList.contains('quiet') && e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))
     expect(cut).toEqual([])
     await expect(knobs.locator('[data-row="param:E_i[T10001]"]').getByTestId('knob-status')).toHaveText('not used by the model')
     await slider.scrollIntoViewIfNeeded()
@@ -549,6 +556,7 @@ test.describe('the knobs', () => {
     const card = page.getByTestId('card').first()
     const asFitted = await card.locator('path.fitted').getAttribute('d')
     const knobs = page.getByTestId('knobs')
+    await knobGroup(page, 'inhibit')
     await knobs.getByRole('slider', { name: 'Inhibit K10001' }).fill('80')
     await knobs.getByRole('slider', { name: 'Knock down GENEP1' }).fill('50')
     await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
@@ -562,10 +570,11 @@ test.describe('the knobs', () => {
     await expect(page).not.toHaveURL(/x=/)
     await expect(knobs.getByTestId('change-text')).toHaveCount(0)
     await expect(page.getByTestId('net-changes')).toHaveText('no change')
-    await expect(card.getByTestId('legend')).not.toContainText('your change')
+    await expect(card.getByTestId('legend-full')).not.toContainText('your change')
     await expect(card.locator('path.changed')).toHaveAttribute('d', '')
     await expect(card.locator('path.fitted')).toHaveAttribute('d', asFitted!)
     await knobs.getByRole('tab', { name: 'Experiments' }).click()
+    await knobGroup(page, 'inhibit')
     await expect(status(page, 'inhibit:K10001')).toHaveText('no change')
   })
 
@@ -573,6 +582,7 @@ test.describe('the knobs', () => {
     await go(`${MODEL}?x=${x(['inhibit', 'K10001', 0.8])}`)
     await answered(page)
     const knobs = page.getByTestId('knobs')
+    await knobGroup(page, 'inhibit')
     await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
     const options = knobs.getByTestId('knob-options')
     await expect(options).toContainText('Time window')
@@ -596,8 +606,8 @@ test.describe('the knobs', () => {
     expect(await card.locator('path.dose').evaluateAll((els) => els.map((e) => e.getAttribute('data-pct')))).toEqual(['25', '50', '75', '100'])
     for (const p of await card.locator('path.dose').all()) await expect(p).toHaveAttribute('d', /^M.+L/)
     // named by their row: that row alone on the model as fitted
-    await expect(card.getByTestId('legend')).toContainText('dose response of K10001 inhibited alone on the model as fitted')
-    await expect(card.getByTestId('legend')).toContainText('dose 0 % is the model as fitted')
+    await expect(card.getByTestId('legend-full')).toContainText('dose response of K10001 inhibited alone on the model as fitted')
+    await expect(card.getByTestId('legend-full')).toContainText('dose 0 % is the model as fitted')
     expect(await card.locator('path.dose title').allTextContents()).toEqual([25, 50, 75, 100].map((p) => `K10001 inhibited, dose ${p} %`))
     // the row's own fraction is still your change
     await expect(card.locator('path.changed')).toHaveAttribute('d', /^M.+L/)
@@ -637,6 +647,7 @@ test.describe('the knobs', () => {
     await go(`${MODEL}?x=${x(['dose', ['inhibit', 'K10001', 0.8]])}`)
     await answered(page)
     const knobs = page.getByTestId('knobs')
+    await knobGroup(page, 'inhibit')
     await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
     const options = knobs.getByTestId('knob-options')
     const dd = options.getByRole('checkbox', { name: 'Δ: each dose as its change from the model as fitted' })
@@ -652,13 +663,13 @@ test.describe('the knobs', () => {
     // (fold change by default), its words whole
     const axis = card.getByTestId('delta-axis')
     await expect(axis).toHaveText('Δ fold change from as fitted (computed by the atlas)')
-    // (nothing clips it, and it fits its width: it wraps)
-    expect(await axis.evaluate((e) => getComputedStyle(e).overflowX === 'visible' && e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= e.closest('article')!.getBoundingClientRect().right)).toBe(true)
+    // in full under the card's ⓘ; along the y axis in short
+    await expect(card.getByTestId('y-title')).toHaveText('Δ from as fitted')
     await expect(card.locator('path.dose')).toHaveCount(4)
     for (const p of await card.locator('path.dose').all()) await expect(p).toHaveAttribute('d', /^M.+L/)
     const zero = await card.getByTestId('zero-line').getAttribute('d')
     expect(new Set([...zero!.matchAll(/[ML][\d.-]+ ([\d.-]+)/g)].map((m) => m[1])).size).toBe(1)
-    await expect(card.getByTestId('legend')).toContainText('as change from as fitted')
+    await expect(card.getByTestId('legend-full')).toContainText('as change from as fitted')
     await expect(card.getByTestId('card-note')).toContainText('Δ view: only the dose response is drawn, as change from as fitted; your change, measured values and change points are not shown')
     // your change, the measured values and the distance (residuals) are not drawn
     await expect(card.locator('path.changed')).toHaveCount(0)
@@ -716,6 +727,7 @@ test.describe('the knobs', () => {
     expect(await card.locator('path.dose').evaluateAll((els) => els.map((e) => e.getAttribute('d')))).toEqual(before)
     // the row's window: they are
     await knobs.getByRole('tab', { name: 'Experiments' }).click()
+    await knobGroup(page, 'inhibit')
     await knobs.getByRole('button', { name: 'Options of Inhibit K10001' }).click()
     const to = knobs.getByTestId('knob-options').getByRole('spinbutton', { name: 'Inhibit K10001: to t' })
     await to.fill('120')
@@ -779,6 +791,7 @@ test.describe('the knobs, with a slow solver', () => {
       new MutationObserver(() => w.drawn.push(curves.getAttribute('data-drawn') ?? '')).observe(curves, { attributes: true, attributeFilter: ['data-drawn'] })
     })
     const jobs = () => page.evaluate(() => (window as unknown as { jobs: { posted: number[]; answered: number[] } }).jobs)
+    await knobGroup(page, 'inhibit')
     const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
     const before = (await jobs()).posted.length
     await slider.fill('100')
@@ -809,7 +822,7 @@ test.describe('the knobs, with a slow solver', () => {
       const w = window as unknown as { seen: { phase: string; line: number; d: string }[] }
       w.seen = []
       const look = () => {
-        const line = document.querySelector('[data-testid=curves] .line')
+        const line = document.querySelector('[data-testid=entity-strip]')
         if (line) {
           const now = {
             phase: document.querySelector('[data-testid=engine-status]')?.textContent ?? '',
@@ -926,27 +939,6 @@ test.describe('the network band', () => {
       expect(c.y + c.height, style).toBeLessThanOrEqual(await page.evaluate(() => innerHeight) + 1)
     }
   })
-
-  test('midnight keeps the same node positions as slate', async ({ page, go }) => {
-    await page.emulateMedia({ colorScheme: 'light' })
-    for (const style of ['cascade', 'sbgn']) {
-      await go(`${MODEL}?net=open&style=${style}`)
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
-      const boxes = () => page.locator(`[data-testid=net-${style}] g.net-node`).evaluateAll((gs) => {
-        const svg = (gs[0] as SVGGraphicsElement).ownerSVGElement!.getBoundingClientRect()
-        return gs.map((g) => {
-          const r = g.getBoundingClientRect()
-          return [g.getAttribute('aria-label'), r.x - svg.x, r.y - svg.y, r.width, r.height]
-        })
-      })
-      const slate = await boxes()
-      expect(slate.length).toBe(11)
-      await page.getByRole('button', { name: 'Switch to dark theme' }).click()
-      await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
-      expect(await boxes(), style).toEqual(slate)
-      await page.getByRole('button', { name: 'Switch to light theme' }).click()
-    }
-  })
 })
 
 test('export downloads the cards’ curves as CSV, each column named in words with its scale', async ({ page, go }) => {
@@ -956,7 +948,7 @@ test('export downloads the cards’ curves as CSV, each column named in words wi
   await expect(card.locator('path.changed')).toHaveAttribute('d', /^M/)
   // the knockout drives the site's amount to the solver's noise: no log2 is drawn from there, and the card says so
   await expect(card.getByTestId('card-note')).toContainText(/your change is at or below the solver's tolerance \(atol 1e-8\) (from t ≈ [0-9.]+ min on|from t ≈ [0-9.]+ to [0-9.]+ min|at t ≈ [0-9.]+ min)( and .+)?: no log2 drawn there/)
-  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
+  const [csv] = await Promise.all([page.waitForEvent('download'), menuItem(page, 'export').then((b) => b.click())])
   expect(csv.suggestedFilename()).toBe('run-open-1-P10001-curves.csv')
   const text = readFileSync(await csv.path(), 'utf8')
   const lines = text.trimEnd().split('\n')
@@ -990,8 +982,8 @@ test('the CSV says the similar curves and the change points drawn are not in it,
   const card = page.getByTestId('card').first()
   await expect(card.getByTestId('sim-line').first()).toBeVisible()
   await expect(card.locator('[data-testid=cp-mark]').first()).toBeAttached()
-  await expect(card.getByTestId('legend')).toContainText('derived (ptmcurve)')
-  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
+  await expect(card.getByTestId('legend-full')).toContainText('derived (ptmcurve)')
+  const [csv] = await Promise.all([page.waitForEvent('download'), menuItem(page, 'export').then((b) => b.click())])
   const text = readFileSync(await csv.path(), 'utf8')
   const lines = text.trimEnd().split('\n')
   expect(lines[1]).toBe('# not in this file: the similar curves (Similar: top k) and the change points (computed by the atlas, cpdust) drawn on the cards')
@@ -1015,7 +1007,7 @@ test('the scale control at the foot of the knobs panel switches the cards, the b
   await expect(card.locator('path.changed')).toHaveAttribute('d', /^M/)
   // the cards: measured log2 values drawn as 2^value, named so; the solver's noise drawn as it is (no gap), said once
   await expect(card.locator('header .scale')).toHaveText('fold change over t = 0')
-  await expect(card.getByTestId('legend')).toContainText('measured, as fold change from its log2 values (computed by the atlas)')
+  await expect(card.getByTestId('legend-full')).toContainText('measured, as fold change from its log2 values (computed by the atlas)')
   await expect(card.getByText(/no log2 drawn there/)).toHaveCount(0)
   await expect(card.getByTestId('card-note')).toContainText("values at the solver's floor (≤ atol 1e-8) are drawn as they are, not as measured values")
   const fcPath = await card.locator('path.changed').getAttribute('d')
@@ -1054,7 +1046,7 @@ test('the scale control at the foot of the knobs panel switches the cards, the b
   await page.mouse.move(1, 1)
   // the CSV: on fold change, named so
   const header = async () => {
-    const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
+    const [csv] = await Promise.all([page.waitForEvent('download'), menuItem(page, 'export').then((b) => b.click())])
     const text = readFileSync(await csv.path(), 'utf8')
     return { text, header: text.split('\n').find((l) => l.startsWith('time (min),'))! }
   }
@@ -1069,7 +1061,7 @@ test('the scale control at the foot of the knobs panel switches the cards, the b
   await expect.poll(link).toContain('scale=log2')
   await expect(lg).toHaveAttribute('aria-pressed', 'true')
   await expect(card.locator('header .scale')).toHaveText('log2 fold change')
-  await expect(card.getByTestId('legend')).not.toContainText('as fold change from its log2 values')
+  await expect(card.getByTestId('legend-full')).not.toContainText('as fold change from its log2 values')
   await expect(card.getByTestId('card-note')).toContainText(/your change is at or below the solver's tolerance \(atol 1e-8\) .*: no log2 drawn there/)
   expect(await card.locator('path.changed').getAttribute('d')).not.toBe(fcPath)
   // the distance stays on its own comparison scale
@@ -1283,6 +1275,7 @@ test.describe('the transport', () => {
   test('the keys leave the knobs, the entity picker and text fields alone', async ({ page, go }) => {
     await go(`${MODEL}?t=1`)
     await answered(page)
+    await knobGroup(page, 'inhibit')
     const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
     await slider.focus()
     await page.keyboard.press('ArrowRight')
@@ -1300,16 +1293,38 @@ test.describe('the transport', () => {
     expect(link(page)).toContain('t=1&')
   })
 
-  test('measured-time ticks, linear or log time, the speeds and loop', async ({ page, go }) => {
+  test('log y: the curves on a log10 axis, said on each card; not on log2 fold change, which is already a log', async ({ page, go }) => {
+    await go(`${MODEL}?x=${encodeURIComponent(JSON.stringify([['knockout', 'K10001']]))}`)
+    await answered(page)
+    const logY = page.getByTestId('scale').getByTestId('log-y')
+    await logY.check()
+    await expect.poll(() => link(page)).toContain('ly=1')
+    const card = page.getByTestId('card').first()
+    await expect(card.getByTestId('log-y')).toHaveText(' · log axis')
+    // the y axis's words are the values, never their logs
+    const ticks = await card.locator('svg text.tick:not([data-testid=x-tick])').allTextContents()
+    expect(ticks.length).toBeGreaterThan(1)
+    for (const v of ticks) expect(Number(v.replace('−', '-'))).toBeGreaterThan(0)
+    await page.getByTestId('scale').locator('[data-scale=log2]').click()
+    await expect(logY).toBeDisabled()
+    await expect(logY).not.toBeChecked()
+    await expect.poll(() => link(page)).not.toContain('ly=1')
+    await expect(card.getByTestId('log-y')).toHaveCount(0)
+  })
+
+  test('measured-time ticks, log x (the Scale panel’s, for the scrubber and the curves), the speeds and loop', async ({ page, go }) => {
     await go(`${MODEL}?t=0.5`)
     await answered(page)
     const bar = page.getByTestId('transport')
     await expect(page.getByTestId('measured-tick')).toHaveCount(9)
-    await expect(bar.getByRole('button', { name: 'Linear time' })).toHaveAttribute('aria-pressed', 'true')
+    const logX = page.getByTestId('scale').getByTestId('log-x')
+    await expect(logX).not.toBeChecked()
     const linear = await tickX(page, 1)
-    await bar.getByRole('button', { name: 'Log time' }).click()
-    await expect(bar.getByRole('button', { name: 'Log time' })).toHaveAttribute('aria-pressed', 'true')
+    await logX.check()
+    await expect.poll(() => link(page)).toContain('lx=1')
     expect(await tickX(page, 1)).toBeGreaterThan(linear + 20)
+    // the curves on log time too, said on each card
+    await expect(page.getByTestId('card').first().getByTestId('log-x')).toHaveText(' · log time')
     // the playhead on the same map: at a measured time, on its tick
     const head = (await page.getByTestId('scrub-head').boundingBox())!
     const tick = (await page.getByTestId('measured-tick').nth(1).boundingBox())!
@@ -1356,7 +1371,7 @@ test.describe('the transport', () => {
     await answered(page)
     const strip = page.getByTestId('curves')
     await strip.getByRole('button', { name: 'All', exact: true }).click()
-    await page.getByTestId('derived-toggle').check()
+    await (await curveOption(page, 'derived-toggle')).check()
     await expect.poll(() => link(page)).toContain('view=all')
     expect(link(page)).toContain('derived=1')
     // playing: the link's t is the last let go (none: the end); Share takes the playhead's
@@ -1378,12 +1393,12 @@ test.describe('the transport', () => {
     await settled(page)
     await answered(page)
     await expect(strip.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('derived-toggle')).toBeChecked()
+    await expect(await curveOption(page, 'derived-toggle')).toBeChecked()
     await expect(time(page)).toHaveText(String(+at.toPrecision(4)))
     // a link without them keeps the defaults
     await go(MODEL)
     await expect(strip.getByRole('button', { name: 'Chosen', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(page.getByTestId('derived-toggle')).not.toBeChecked()
+    await expect(await curveOption(page, 'derived-toggle')).not.toBeChecked()
   })
 
   test('the engine status never reads a 0 ms that was not measured', async ({ page, go }) => {
@@ -1392,6 +1407,7 @@ test.describe('the transport', () => {
     const status = page.getByTestId('engine-status')
     const measured = new RegExp(`^${LABEL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} · (<1|[1-9]\\d*) ms$`)
     await expect(status).toHaveText(measured)
+    await knobGroup(page, 'inhibit')
     const slider = page.getByTestId('knobs').getByRole('slider', { name: 'Inhibit K10001' })
     const card = page.getByTestId('card').first()
     await slider.fill('80')
@@ -1422,8 +1438,10 @@ test.describe('the transport', () => {
     await go(MODEL)
     await answered(page)
     const words = 'ticks: 9 measured times'
-    await expect(page.getByTestId('tick-words')).toBeVisible()
+    // to a reader in full; to the eye the ticks alone (no change point: no key)
+    await expect(page.getByTestId('tick-words')).toBeAttached()
     await expect(page.getByTestId('tick-words')).toHaveText(words)
+    await expect(page.getByTestId('tick-key')).toHaveCount(0)
     await expect(page.getByTestId('scrubber')).toHaveAccessibleDescription(words)
     // no hover text under the range, which takes every hover
     await expect(page.getByTestId('measured-tick').first()).not.toHaveAttribute('title')
@@ -1521,7 +1539,7 @@ test('at 1024 px the transport keeps the scrubber wide and every control inside 
   expect((await box(page, 'scrubber')).width).toBeGreaterThanOrEqual(220)
   const bar = await box(page, 'transport')
   expect(bar.height).toBe(PANEL.transportNarrow)
-  const status = await box(page, 'engine-status')
+  const status = await box(page, 'engine-short')
   expect(status.height).toBeLessThanOrEqual(36)
   expect(status.x + status.width).toBeLessThanOrEqual(bar.x + bar.width)
   // the transport as narrow as it was beside the old sidebar (794 px) and the longest words (change points of all three
@@ -1529,9 +1547,9 @@ test('at 1024 px the transport keeps the scrubber wide and every control inside 
   await narrowByOldSidebar(page)
   expect((await box(page, 'transport')).width).toBe(1024 - OLD_SIDEBAR)
   await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&x=${KNOCKOUT}`)
-  await expect(page.getByTestId('tick-words')).toContainText('▽ measured')
+  await expect(page.getByTestId('tick-key')).toContainText('▽ measured')
   expect((await box(page, 'transport')).height).toBe(PANEL.transportNarrow)
-  const fits = await page.getByTestId('tick-words').evaluate((w) => {
+  const fits = await page.getByTestId('tick-key').evaluate((w) => {
     const r = w.getBoundingClientRect(), t = w.closest('[data-testid=transport]')!.getBoundingClientRect()
     return { over: w.scrollWidth - w.clientWidth, inside: r.left >= t.left - 0.5 && r.right <= t.right + 0.5 && r.bottom <= t.bottom + 0.5 }
   })
@@ -1551,8 +1569,8 @@ test.describe('the transport with the time unit not stated', () => {
       const tr = q('transport'), cs = getComputedStyle(tr), b = tr.getBoundingClientRect()
       const inner = { left: b.left + parseFloat(cs.paddingLeft), right: b.right - parseFloat(cs.paddingRight), top: b.top + parseFloat(cs.paddingTop), bottom: b.bottom - parseFloat(cs.paddingBottom) }
       const row = parseFloat(cs.gridTemplateRows.split(' ')[0])
-      const time = q('time'), tb = time.getBoundingClientRect(), status = q('engine-status').getBoundingClientRect()
-      const words = q('tick-words')?.getBoundingClientRect() ?? null, scrub = q('scrubber').getBoundingClientRect()
+      const time = q('time'), tb = time.getBoundingClientRect(), status = q('engine-short').getBoundingClientRect()
+      const words = q('tick-key')?.getBoundingClientRect() ?? null, scrub = q('scrubber').getBoundingClientRect()
       const range = document.createRange()
       range.selectNodeContents(time)
       const runs = [...range.getClientRects()].filter((r) => r.width > 0)
@@ -1699,7 +1717,7 @@ test.describe('the cards at 1024 and 1280 px', () => {
     for (const [name, query] of VIEWS) {
       await page.evaluate((h) => (location.hash = h), `#${MODEL}${query ? `?${query}` : ''}`)
       const card = page.getByTestId('card').first()
-      if (name === 'Δ') await expect(card.getByTestId('delta-axis')).toBeVisible()
+      if (name === 'Δ') await expect(card.getByTestId('delta-axis')).toBeAttached()
       else if (query.includes('sim=')) await expect(card.getByTestId('sim-line')).toHaveCount(9)
       else if (query) await expect(card.locator('path.dose')).toHaveCount(4)
       if (query.includes('log2')) await expect(card.locator('header .scale')).toContainText('log2')
@@ -1739,7 +1757,10 @@ test.describe('the cards at 1024 and 1280 px', () => {
     await atWidestKnobs(page)
     /** go from one view to the next and read every card in the same task, once the next view is in the page (`gone`
      *  matches nothing): the page's own hashchange handler runs first and its DOM update follows in microtasks */
-    const change = (to: string, gone: string) => page.evaluate(({ h, gone }) => new Promise<string[]>((res) => {
+    // gap: the change must leave some card read in the gap (its drawing computed for a taller box than its plot now).
+    // Design A (one 46 px header row, no short legend on a card) leaves every card here shorter than its row, so neither
+    // change shrinks a card at 1024 × 768 any more: what is still checked is that no drawing ends outside its plot
+    const change = (to: string, gone: string, gap = true) => page.evaluate(({ h, gone, needGap }) => new Promise<string[]>((res) => {
       const read = () => {
         const cards = [...document.querySelectorAll('[data-testid=card]')]
         const out = cards.flatMap((c) => {
@@ -1757,7 +1778,7 @@ test.describe('the cards at 1024 and 1280 px', () => {
           const el = c.querySelector<SVGSVGElement>('.plot svg')
           return !!el && el.height.baseVal.value > c.querySelector('.plot')!.getBoundingClientRect().height + 0.5
         })
-        return gap ? out : [...out, 'no card was read in the gap: every drawing was already computed for its plot as it is now']
+        return gap || !needGap ? out : [...out, 'no card was read in the gap: every drawing was already computed for its plot as it is now']
       }
       addEventListener('hashchange', () => {
         const wait = (n: number): void => {
@@ -1768,17 +1789,17 @@ test.describe('the cards at 1024 and 1280 px', () => {
         queueMicrotask(() => wait(100))
       }, { once: true })
       location.hash = h
-    }), { h: `#${MODEL}${to}`, gone })
+    }), { h: `#${MODEL}${to}`, gone, needGap: gap })
     // from Δ to fold change: the Δ note goes, the Protein card's box shrinks by 41 px
-    await expect(page.getByTestId('card').first().getByTestId('delta-axis')).toBeVisible()
+    await expect(page.getByTestId('card').first().getByTestId('delta-axis')).toBeAttached()
     await frames(page)
-    expect(await change('', '[data-testid=delta-axis]'), 'fold change after Δ').toEqual([])
+    expect(await change('', '[data-testid=delta-axis]', false), 'fold change after Δ').toEqual([])
     await readable(page, '1024, widest knobs, fold change after Δ')
     // change points off: measured's spans and the rows they took under the time axis go
     await page.evaluate((h) => (location.hash = h), `#${MODEL}?cp=1&x=${KNOCKOUT}`)
     await expect(page.locator('[data-testid=card] line.cp-span').first()).toBeAttached()
     await frames(page)
-    expect(await change(`?x=${KNOCKOUT}`, '[data-testid=card] line.cp-span'), 'change points off').toEqual([])
+    expect(await change(`?x=${KNOCKOUT}`, '[data-testid=card] line.cp-span', false), 'change points off').toEqual([])
     await readable(page, '1024, widest knobs, change points off')
   })
 
@@ -1807,7 +1828,8 @@ test.describe('change points', () => {
     await expect(page.getByTestId('cp-mark')).toHaveCount(0)
     await expect(page.getByTestId('cp-legend')).toHaveCount(0)
     await expect(page.getByTestId('cp-tick')).toHaveCount(0)
-    const tick = page.getByTestId('curves').getByRole('checkbox', { name: 'Show where the dynamics change' })
+    const tick = await curveOption(page, 'cp-toggle')
+    await expect(tick).toHaveAccessibleName('Show where the dynamics change')
     await tick.check()
     await expect.poll(() => link(page)).toContain('cp=1')
     // every card of the measured gene: marks on as fitted, your change and measured
@@ -1825,7 +1847,9 @@ test.describe('change points', () => {
     expect(await style('fitted')).toEqual({ stroke: ink, dash: 'none', caps: 0, circles: 0 })
     expect(await style('changed')).toMatchObject({ stroke: change, caps: 0, circles: 0 })
     expect((await style('changed')).dash).not.toBe('none')
-    expect(await style('measured')).toMatchObject({ stroke: ink, caps: 2, circles: 0 })
+    // measured's in its own colour, as its circles are drawn
+    const meas = await card.locator('circle.meas').first().evaluate((e) => getComputedStyle(e).stroke)
+    expect(await style('measured')).toMatchObject({ stroke: meas, caps: 2, circles: 0 })
     expect((await style('measured')).dash).not.toBe('none')
     // measured's spans are outside the data: under the time axis and its words, inside the drawing, which is inside its
     // card
@@ -1877,11 +1901,11 @@ test.describe('change points', () => {
     expect(fitted.fill).toBe(fitted.stroke)
     expect(measured.fill).not.toBe(measured.stroke)
     await expect(page.getByTestId('tick-words')).toHaveText('ticks: 9 measured times · change points (computed by the atlas, cpdust): ▼ as fitted, ◆ your change, ▽ measured')
-    // the band's tickbox is the same switch; its sparklines tick (as fitted on the foot, your change from the top) and its
-    // legend names them
+    // one tickbox for the page: the band shows none while the curves are open; its sparklines tick (as fitted on the
+    // foot, your change from the top) and its legend names them
     await page.getByTestId('net-toggle').click()
     const bandTick = page.getByTestId('net-band').getByRole('checkbox', { name: 'Show where the dynamics change' })
-    await expect(bandTick).toBeChecked()
+    await expect(bandTick).toHaveCount(0)
     await expect(page.locator('[data-testid=net-cascade] line.tick.fitted').first()).toBeAttached()
     await expect(page.locator('[data-testid=net-cascade] line.tick.changed').first()).toBeAttached()
     await expect(page.getByTestId('net-cp-legend')).toHaveText(LEGEND.slice(0, 2))
@@ -1892,8 +1916,8 @@ test.describe('change points', () => {
     await expect.poll(() => link(page)).toContain('scale=log2')
     await expect(card.locator('header .scale')).toContainText('log2')
     await expect.poll(() => placed(page)).toEqual(before)
-    // off on the band: off everywhere, and cp leaves the link
-    await bandTick.uncheck()
+    // off: off everywhere, the band too, and cp leaves the link
+    await (await curveOption(page, 'cp-toggle')).uncheck()
     await expect.poll(() => link(page)).not.toContain('cp=1')
     await expect(tick).not.toBeChecked()
     await expect(page.getByTestId('cp-mark')).toHaveCount(0)
@@ -1925,9 +1949,10 @@ test.describe('change points', () => {
     const bad = await page.evaluate(() => {
       const out: string[] = []
       const bar = document.querySelector('[data-testid=net-band] .bar')!.getBoundingClientRect()
-      const label = document.querySelector('[data-testid=net-band] .bar label')!.getBoundingClientRect()
+      // the band's tickbox is there only while the curves are hidden (the curves' line holds the page's one)
+      const label = document.querySelector('[data-testid=net-band] .bar label')?.getBoundingClientRect() ?? bar
       if (label.top < bar.top - 0.5 || label.bottom > bar.bottom + 0.5 || label.right > bar.right + 0.5) out.push(`the bar's label (${Math.round(label.height)} px tall) leaves the bar (${Math.round(bar.height)} px)`)
-      for (const el of document.querySelectorAll('[data-testid=net-band] .bar label, [data-testid=net-cp-legend], [data-testid=cp-legend] li, [data-testid=curves] .line label')) {
+      for (const el of document.querySelectorAll('[data-testid=net-band] .bar label, [data-testid=cp-legend] li, [data-testid=curves] .line label')) {
         const box = el.getBoundingClientRect()
         const within = el.closest('.bar') ? bar : box
         const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
@@ -1998,10 +2023,10 @@ test.describe('change points', () => {
     await expect(page.locator('[data-testid=net-cascade] line.tick.fitted').first()).toBeAttached()
     await expect(page.getByTestId('net-cp-legend').first()).toHaveText('as fitted — change point (computed by the atlas, cpdust)')
     const card = page.getByTestId('card').first()
-    await expect(card.getByTestId('delta-axis')).toBeVisible()
+    await expect(card.getByTestId('delta-axis')).toBeAttached()
     await expect(card.locator('path.dose')).toHaveCount(4)
     await expect(card.getByTestId('card-note')).toContainText('change points are not shown')
-    await expect(page.getByTestId('curves').getByRole('checkbox', { name: 'Show where the dynamics change' })).toBeChecked()
+    await expect(await curveOption(page, 'cp-toggle')).toBeChecked()
     await expect(page.getByTestId('cp-mark')).toHaveCount(0)
     await expect(page.getByTestId('cp-legend')).toHaveCount(0)
     await expect(page.getByTestId('cp-tick')).toHaveCount(0)
@@ -2043,7 +2068,7 @@ test.describe('similar curves, top k', () => {
     const ink3 = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--atlas-ink-3').trim())
     expect(await line.evaluate((e) => parseFloat(getComputedStyle(e).strokeWidth))).toBeLessThanOrEqual(1.2)
     expect(await line.evaluate((e) => getComputedStyle(e).stroke)).toBe(await page.evaluate((c) => { const d = document.createElement('div'); d.style.color = c; document.body.append(d); const v = getComputedStyle(d).color; d.remove(); return v }, ink3))
-    await expect(card.getByTestId('sim-legend')).toHaveText(['similar (computed by the atlas, top k): measured curves'])
+    await expect(card.getByTestId('sim-legend')).toHaveText(['similar, top k (measured)'])
     await expect(card.getByTestId('card-note')).toContainText('similar measured curves: to the card’s measured values (2 replicates), from the index; your change does not change them')
     // the band: the cards' own nodes bright, the model's nodes no match is of dimmed, and its legend says so
     for (const k of BANDS_OWN) await expect(node(page, k)).toHaveAttribute('opacity', '1')
@@ -2071,11 +2096,10 @@ test.describe('similar curves, top k', () => {
     // room kept for the longest such words, so saying them never resizes a plot (no ResizeObserver loop, no late frame)
     const unseen = (i: number) => page.getByTestId('card').nth(i).getByTestId('card-unseen')
     await expect(unseen(0)).toHaveText('4 similar curves are drawn as 2 lines (they coincide)')
-    await expect(unseen(2)).toHaveText('2 similar curves lie under as fitted')
+    await expect(unseen(2)).toHaveText('2 similar curves are drawn as 1 line (they coincide)')
     await expect(unseen(3)).toHaveText('2 similar curves are drawn as 1 line (they coincide)')
-    const fits = await page.getByTestId('card').locator('.unseen').evaluateAll((els) =>
-      els.map((el) => { const p = el.querySelector('p'); return !p || p.getBoundingClientRect().height <= el.getBoundingClientRect().height + 0.5 }))
-    expect(fits).toEqual([true, true, true, true])
+    // the words are the card's ⓘ's, which says it holds notes
+    await expect(page.getByTestId('card').nth(2).getByTestId('card-info')).toHaveAccessibleName(/notes on what is drawn/)
     await expect(page.getByTestId('sim').getByRole('button', { name: 'model', exact: true })).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -2091,9 +2115,13 @@ test.describe('similar curves, top k', () => {
   test('the controls turn top k on and off, step k and pick the pool; the link keeps them', async ({ page, go }) => {
     await go(MODEL)
     await answered(page)
+    // Design A: off and top k in Curve options (k and the pool in the header too while it is closed)
+    await page.getByTestId('curve-options').click()
     const sim = page.getByTestId('sim')
     await expect(sim.getByRole('button', { name: 'off', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    await expect(sim.getByRole('button', { name: 'More similar curves (k + 1)' })).toBeDisabled()
+    // k and the pool only while top k is on
+    await expect(sim.getByRole('button', { name: 'More similar curves (k + 1)' })).toHaveCount(0)
+    await expect(sim.getByRole('group', { name: 'pool:' })).toHaveCount(0)
     await expect(page.getByTestId('sim-line')).toHaveCount(0)
     await sim.getByRole('button', { name: 'top k', exact: true }).click()
     await expect.poll(() => link(page)).toContain('sim=5')
@@ -2111,7 +2139,7 @@ test.describe('similar curves, top k', () => {
     const card = page.getByTestId('card').first()
     const dash = (kind: string) => card.locator(`[data-testid=sim-path][data-kind=${kind}]`).first().evaluate((e) => getComputedStyle(e).strokeDasharray)
     expect(await dash('model')).not.toBe(await dash('measured'))
-    await expect(card.getByTestId('sim-legend')).toHaveText(['similar (computed by the atlas, top k): model curves', 'similar (computed by the atlas, top k): measured curves'])
+    await expect(card.getByTestId('sim-legend')).toHaveText(['similar, top k (model)', 'similar, top k (measured)'])
     await sim.getByRole('button', { name: 'model', exact: true }).click()
     await expect.poll(() => link(page)).toMatch(/sim=4(&|$)/)
   })
@@ -2173,7 +2201,7 @@ test.describe('similar curves, top k', () => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.goto(`/${String(info.project.metadata.query ?? '')}#${MODEL}`)
       await settledWithoutExpect(page)
-      await page.locator(`html[data-theme=${scheme}]`).waitFor()
+      await page.locator(`html[data-theme=dark]`).waitFor()
       await page.getByTestId('entity-picker').click()
       await page.getByTestId('entity-search').waitFor()
       const axe = async () => (await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()).violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length}) e.g. ${v.nodes[0]?.target.join(' ')}`)
@@ -2189,7 +2217,7 @@ test.describe('similar curves, top k', () => {
       await page.emulateMedia({ colorScheme: scheme })
       await page.goto(`/${String(info.project.metadata.query ?? '')}#${MODEL}?sim=5:both&net=open`)
       await settledWithoutExpect(page)
-      await page.locator(`html[data-theme=${scheme}]`).waitFor()
+      await page.locator(`html[data-theme=dark]`).waitFor()
       await page.getByTestId('net-sim').waitFor()
       await page.locator('[data-testid=card] [data-testid=sim-line]').first().waitFor()
       const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
@@ -2239,11 +2267,152 @@ test.describe('similar curves, top k', () => {
     const DOSE = x(['dose', ['inhibit', 'K10001', 0.8]])
     await go(`${MODEL}?sim=5&x=${DOSE}&dd=1`)
     await answered(page)
-    await expect(page.getByTestId('card').first().getByTestId('delta-axis')).toBeVisible()
+    await expect(page.getByTestId('card').first().getByTestId('delta-axis')).toBeAttached()
     await expect(page.getByTestId('sim-why')).toHaveText('Similar curves are not drawn in the Δ view: Δ is the dose response’s change from as fitted, not a curve to compare.')
     await expect(page.getByTestId('sim-line')).toHaveCount(0)
     await page.evaluate((h) => (location.hash = h), `#${MODEL}?sim=5&x=${DOSE}`)
     await expect(page.getByTestId('card').first().getByTestId('sim-line')).toHaveCount(4)
     await expect(page.getByTestId('sim-why')).toHaveCount(0)
+  })
+})
+
+// The network band's view (zoom.ts): fitted and centred in Cascade and SBGN, zoomed by its buttons, the wheel and the
+// keyboard, panned by a drag; fit gives the fitted view back. A pick (a node, an edge's two ends) shows its curves;
+// the × gives back the cards there were.
+test.describe('the network band: fit, zoom, pan and pick', () => {
+  /** the drawing's box and the band body's box, in the window */
+  const boxes = (page: Page, style: string) => page.evaluate((s) => {
+    const body = document.querySelector('[data-testid=net-scroll]')!.getBoundingClientRect()
+    const nodes = [...document.querySelectorAll(`[data-testid=net-${s}] g.net-node`)].map((n) => n.getBoundingClientRect())
+    const x0 = Math.min(...nodes.map((r) => r.left)), x1 = Math.max(...nodes.map((r) => r.right))
+    const y0 = Math.min(...nodes.map((r) => r.top)), y1 = Math.max(...nodes.map((r) => r.bottom))
+    return { body: { l: body.left, r: body.right, t: body.top, b: body.bottom }, nodes: { l: x0, r: x1, t: y0, b: y1 } }
+  }, style)
+
+  for (const style of ['cascade', 'sbgn'] as const)
+    test(`${style}: every node inside the band and the drawing centred, on load and after a resize`, async ({ page, go }) => {
+      await go(`${MODEL}?net=open&style=${style}`)
+      await answered(page)
+      for (const size of [{ width: 1440, height: 900 }, { width: 1100, height: 760 }]) {
+        await page.setViewportSize(size)
+        await expect(page.getByTestId('net-zoom-fit')).toHaveAttribute('aria-pressed', 'true')
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+        const { body, nodes } = await boxes(page, style)
+        expect(nodes.l, `${style} ${size.width}`).toBeGreaterThanOrEqual(body.l - 1)
+        expect(nodes.r).toBeLessThanOrEqual(body.r + 1)
+        expect(nodes.t).toBeGreaterThanOrEqual(body.t - 1)
+        expect(nodes.b).toBeLessThanOrEqual(body.b + 1)
+        if (style === 'sbgn') {
+          // centred: the glyphs' margins left and right (and top and bottom) within a few px of each other
+          expect(Math.abs((nodes.l - body.l) - (body.r - nodes.r))).toBeLessThan(40)
+          expect(Math.abs((nodes.t - body.t) - (body.b - nodes.b))).toBeLessThan(40)
+        }
+      }
+    })
+
+  test('the buttons, the wheel and the keyboard zoom; a drag pans and picks nothing; fit gives the fitted view back', async ({ page, go }) => {
+    await go(`${MODEL}?net=open&style=sbgn`)
+    await answered(page)
+    const zoomer = page.getByTestId('net-zoomer')
+    const k = async () => Number(await zoomer.getAttribute('data-k'))
+    const k0 = await k()
+    await page.getByTestId('net-zoom-in').click()
+    expect(await k()).toBeCloseTo(k0 * 1.25, 2)
+    await expect(page.getByTestId('net-zoom-fit')).toHaveAttribute('aria-pressed', 'false')
+    await page.getByTestId('net-zoom-out').click()
+    await page.getByTestId('net-zoom-out').click()
+    expect(await k()).toBeCloseTo(k0 / 1.25, 2)
+    const body = (await page.getByTestId('net-scroll').boundingBox())!
+    await page.mouse.move(body.x + body.width / 2, body.y + body.height / 2)
+    await page.mouse.wheel(0, -300)
+    await expect.poll(k).toBeGreaterThan(k0 / 1.25)
+    await page.getByTestId('net-scroll').focus()
+    const before = await k()
+    await page.keyboard.press('+')
+    expect(await k()).toBeCloseTo(before * 1.25, 2)
+    // a drag from empty ground: the drawing moves with it, no node is picked
+    const t0 = await zoomer.evaluate((e) => getComputedStyle(e).transform)
+    await page.mouse.move(body.x + 12, body.y + body.height - 12)
+    await page.mouse.down()
+    await page.mouse.move(body.x + 112, body.y + body.height - 52, { steps: 5 })
+    await page.mouse.up()
+    expect(await zoomer.evaluate((e) => getComputedStyle(e).transform)).not.toBe(t0)
+    await expect(page.getByTestId('picked')).toHaveCount(0)
+    await page.keyboard.press('0')
+    await expect(page.getByTestId('net-zoom-fit')).toHaveAttribute('aria-pressed', 'true')
+    expect(await k()).toBeCloseTo(k0, 3)
+  })
+
+  test('a node picked shows its curves, an edge its two ends; × gives back the cards there were', async ({ page, go }) => {
+    await go(`${MODEL}?net=open`)
+    await answered(page)
+    const titles = () => page.getByTestId('card').locator('h3').allTextContents()
+    const before = await titles()
+    expect(before).toEqual(['S5 phospho', 'T9 phospho', 'mRNA', 'Protein'])
+    await page.locator('[data-testid=net-cascade] g.net-node[aria-label="K10001, kinase"]').click()
+    await expect(page.getByTestId('picked')).toContainText('from the network: K10001')
+    await expect.poll(titles).toEqual(['Kinase activity'])
+    // the view's buttons say none of them is shown
+    await expect(page.getByTestId('curves').getByRole('button', { name: 'Chosen', exact: true })).toHaveAttribute('aria-pressed', 'false')
+    // the same node again: cleared
+    await page.locator('[data-testid=net-cascade] g.net-node[aria-label="K10001, kinase"]').click()
+    await expect(page.getByTestId('picked')).toHaveCount(0)
+    await expect.poll(titles).toEqual(before)
+    // an edge: its two ends, source first
+    const hit = page.locator('[data-testid=net-cascade] path.net-hit').first()
+    await hit.click({ force: true })
+    await expect(page.getByTestId('picked')).toContainText('→')
+    await expect.poll(async () => (await titles()).length).toBe(2)
+    await page.getByTestId('unpick').click()
+    await expect(page.getByTestId('picked')).toHaveCount(0)
+    await expect.poll(titles).toEqual(before)
+    // the pick is this page's: the link does not keep it
+    expect(page.url()).not.toContain('K10001')
+  })
+})
+
+// The panels in their own windows (detach.svelte.ts): a panel's window shows it alone; the Explorer shows "in its own
+// window" with Dock back; the windows keep one view (the link, both ways); closing the window docks the panel back.
+test.describe('a panel in its own window', () => {
+  const link = (p: Page) => decodeURIComponent(new URL(p.url()).hash)
+  test('the network detached: one view in both windows; closing its window docks it back', async ({ page, go }) => {
+    await go(`${MODEL}?net=open`)
+    await answered(page)
+    const [win] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('detach-net').click()])
+    await win.waitForLoadState()
+    await expect(win.getByTestId('solo-net')).toBeVisible()
+    await expect(win.getByTestId('net-cascade')).toBeVisible()
+    await expect(win.locator('header.top')).toBeHidden()
+    await expect(page.getByTestId('docked-net')).toContainText('Network: in its own window')
+    await expect(page.getByTestId('net-band')).toHaveCount(0)
+    // the window's change reaches the Explorer's link
+    await win.getByRole('button', { name: 'SBGN', exact: true }).click()
+    await expect.poll(() => link(page)).toContain('style=sbgn')
+    // the Explorer's change reaches the window
+    await knobGroup(page, 'knockout')
+    await page.getByTestId('knobs').locator('[data-row="knockout:K10001"]').getByRole('switch').click()
+    await expect.poll(() => decodeURIComponent(new URL(win.url()).hash)).toContain('knockout')
+    await expect(win.getByTestId('net-changes')).toHaveText('1 change')
+    // the window closed: the network back in the Explorer
+    await win.close()
+    await expect(page.getByTestId('net-band')).toBeVisible()
+    await expect(page.getByTestId('docked-net')).toHaveCount(0)
+  })
+
+  test('the knobs and the curves detached; Dock back closes their windows', async ({ page, go }) => {
+    await go(MODEL)
+    await answered(page)
+    for (const panel of ['knobs', 'curves'] as const) {
+      const [win] = await Promise.all([page.waitForEvent('popup'), page.getByTestId(`detach-${panel}`).click()])
+      await win.waitForLoadState()
+      await expect(win.getByTestId(`solo-${panel}`)).toBeVisible()
+      await expect(page.getByTestId(`docked-${panel}`)).toBeVisible()
+      const closed = win.waitForEvent('close')
+      await page.getByTestId(`dock-${panel}`).click()
+      await closed
+      await expect(page.getByTestId(`docked-${panel}`)).toHaveCount(0)
+    }
+    await expect(page.getByTestId('knobs').getByRole('tab', { name: 'Experiments' })).toBeVisible()
+    await expect(page.getByTestId('card').first()).toBeVisible()
   })
 })

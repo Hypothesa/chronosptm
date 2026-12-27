@@ -6,7 +6,6 @@
   // mounted while the curves are folded: the band keeps its bright nodes.
   import type { Atlas } from '../data/atlas'
   import type { Entity } from '../data/types'
-  import { ENGINE_LABEL } from '../engine/engine'
   import { searchEntities, type CardCurves, type CurveView, type ModelEntity } from './cards'
   import { cpKey, legendCurves, legendWords, type CurveName, type Mark } from './changes'
   import CurveCard from './CurveCard.svelte'
@@ -18,7 +17,7 @@
   import type { MatchSource } from './url'
   import type { SimPool } from './url'
 
-  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase, chips = null, drawn = '', cp = false, oncp = () => {}, marks = null, delta = false, cpWhy = null, similar = null }: {
+  let { open, ontoggle, entities, entity, onentity, view, onview, cards, empty, t, t0, t1, timeUnit, ptm, onptm, phase: _phase, chips = null, drawn = '', cp = false, oncp = () => {}, marks = null, delta = false, cpWhy = null, similar = null, logUnit = null, logy = false, picked = null, onunpick = () => {}, ondetach = undefined, oncsv = undefined, pickedEntity = null }: {
     open: boolean
     ontoggle: () => void
     entities: ModelEntity[]
@@ -26,6 +25,15 @@
     onentity: (key: string) => void
     view: CurveView
     onview: (v: CurveView) => void
+    /** what the network's pick shows, in words (a node, or an edge's ends); null: the view's cards */
+    picked?: string | null
+    onunpick?: () => void
+    /** to its own window (detach.svelte.ts); none where it is in one, or the browser cannot */
+    ondetach?: () => void
+    /** the entity the network's pick is of, where it is one (Design A: the header names it while the pick holds) */
+    pickedEntity?: { name: string; kind: string } | null
+    /** the cards' curves as a CSV file (the model bar's Export); none: no card to export */
+    oncsv?: () => void
     cards: CardCurves[]
     /** why there is no card */
     empty: string
@@ -67,6 +75,10 @@
       onbright: (nodes: ReadonlySet<string> | null) => void
       onsources: (sources: MatchSource[]) => void
     } | null
+    /** log x: the unit t₁ (CurveCard.svelte); null: linear */
+    logUnit?: number | null
+    /** log y (CurveCard.svelte) */
+    logy?: boolean
   } = $props()
   /** the cards' similar curves, as SimilarTopK found them; null: off */
   let simFound = $state.raw<SimFound | null>(null)
@@ -78,6 +90,8 @@
   let picker: HTMLElement | undefined = $state()
   let pickerButton: HTMLButtonElement | undefined = $state()
   const found = $derived(searchEntities(entities, query))
+  /** the header's name: the network's pick where it is one entity's, else the chosen entity */
+  const shownName = $derived(picked && pickedEntity ? pickedEntity.name : (entity?.name ?? null))
   const KIND_OF: Record<string, string> = { kinase: 'kinase activity', tf: 'TF activity', site: 'site', mrna: 'mRNA', protein: 'protein' }
   const summary = (e: ModelEntity) => {
     const sites = e.nodes.filter((n) => n.startsWith('site:')).length
@@ -109,6 +123,7 @@
   }
   function outside(e: PointerEvent) {
     if (picking && picker && !picker.contains(e.target as Node)) picking = false
+    if (options && optionsBox && !optionsBox.contains(e.target as Node)) options = false
   }
 
   /** each card's change points, while they are shown */
@@ -118,14 +133,28 @@
     cp && !delta ? legendCurves(cards) : [],
   )
 
-  /** the model's phase in words. Its place on the header's line keeps the room of the longest of them (.phase): the
-   *  line wraps the same way while the model opens as once it runs, so the cards (the panel less its header) keep their
-   *  size when the engine answers, and the curves first drawn are not drawn again a frame later at another height */
-  const PHASE_WORDS = { opening: 'opening the model…', runs: `your change: ${ENGINE_LABEL}`, unavailable: 'the model does not run here: the stored trajectories only' } as const
-  const phaseRoom = $derived((['opening', 'runs', 'unavailable'] as const).filter((p) => p !== phase).map((p) => PHASE_WORDS[p]))
-
+  // ---------------------------------------------------------------- Curve options ▾ (Design A): a disclosure, Escape closes it
+  let options = $state(false)
+  let optionsBox: HTMLElement | undefined = $state()
+  let optionsButton: HTMLButtonElement | undefined = $state()
+  function closeOptions(focus: boolean) {
+    options = false
+    if (focus) optionsButton?.focus()
+  }
+  function optionsKeys(e: KeyboardEvent) {
+    if (e.key !== 'Escape') return
+    e.preventDefault()
+    e.stopPropagation()
+    closeOptions(true)
+  }
+  const onOff = (on: boolean) => (on ? 'on' : 'off')
   let areaH = $state(0)
-  const rowH = $derived(Math.max(220, Math.floor((areaH - 12 - 10) / 2)))
+  /** Design A: the cards in one row, up to 4 across (at least 250 px each) */
+  let areaW = $state(0)
+  /** at least 200 px a card: fewer across where the panel is narrow (two at the narrowest, as before) */
+  const across = $derived(Math.max(1, Math.min(4, cards.length, Math.floor((areaW - 24 + 10) / 210) || 1)))
+  /** one row: as tall as the panel; cards that wrap: two rows to the panel, as before Design A */
+  const rowH = $derived(Math.max(220, cards.length <= across ? Math.floor(areaH - 24) : Math.floor((areaH - 12 - 10) / 2)))
 </script>
 
 <svelte:window onpointerdown={outside} />
@@ -146,12 +175,9 @@
   {:else}
     <div class="strip" data-testid="entity-strip">
       <button type="button" class="fold ghost" aria-expanded="true" aria-controls="explore-curves" aria-label="Hide the curves" title="Hide the curves" data-testid="plots-toggle" onclick={ontoggle}>▾</button>
-      {#if entity}
-        <b class="name" data-testid="entity-name">{entity.name}</b>
-        <span class="muted">{entity.kind}{entity.tf ? ' (and a TF)' : ''} · {entity.accession ? `accession ${entity.accession}` : 'no accession in the export'} · {summary(entity)}</span>
-      {/if}
+      <!-- the entity is its own picker (Design A): its name, ▾ -->
       <span class="pick" bind:this={picker}>
-        <button type="button" class="tonal picker" bind:this={pickerButton} aria-haspopup="listbox" aria-expanded={picking} data-testid="entity-picker" onclick={openPicker}>Entity ▾</button>
+        <button type="button" class="picker" bind:this={pickerButton} aria-haspopup="listbox" aria-expanded={picking} aria-label="Entity: {shownName ?? 'choose one'}" title="Choose an entity of the model" data-testid="entity-picker" onclick={openPicker}>{#if shownName}<b class="name" data-testid="entity-name">{shownName}</b>{:else}Entity{/if} <span class="caret" aria-hidden="true">▾</span></button>
         {#if picking}
           <!-- a combobox: the input controls the listbox of the model's entities, expanded while it has an option -->
           <div class="popover">
@@ -173,19 +199,37 @@
           </div>
         {/if}
       </span>
+      {#if picked && pickedEntity}
+        <span class="about">{pickedEntity.kind}<span class="dot" aria-hidden="true">·</span>picked in the network</span>
+      {:else if entity}
+        <span class="about" title="{entity.accession ? `accession ${entity.accession}` : 'no accession in the export'} · {summary(entity)}">{entity.kind}{entity.tf ? ' (and a TF)' : ''}<span class="dot" aria-hidden="true">·</span>{entity.accession ? `accession ${entity.accession}` : 'no accession'}{#if summary(entity)}<span class="dot" aria-hidden="true">·</span>{summary(entity)}{/if}</span>
+      {/if}
+      {#if picked}
+        <span class="picked" data-testid="picked" role="status">from the network: <b>{picked}</b>
+          <button type="button" class="ghost" aria-label="Clear the network's pick: back to the cards there were" title="Clear (Escape)" data-testid="unpick" onclick={onunpick}>×</button></span>
+      {/if}
+      <span class="grow"></span>
+      <!-- top k's k and pool stay in sight while it is on; off and top k are in Curve options -->
+      {#if similar?.sim && !options}<span class="line"><SimilarControls sim={similar.sim} onsim={similar.onsim} /></span>{/if}
       <span class="seg views" role="group" aria-label="Cards">
         {#each [['chosen', 'Chosen'], ['changed', 'Changed'], ['all', 'All']] as const as [v, label] (v)}
-          <button type="button" aria-pressed={view === v} onclick={() => onview(v)}>{label}</button>
+          <button type="button" aria-pressed={!picked && view === v} onclick={() => onview(v)}>{label}</button>
         {/each}
       </span>
-    </div>
-    <div class="line">
-      <span class="phase" class:change={phase === 'runs'} data-room-a={phaseRoom[0]} data-room-b={phaseRoom[1]}><span>{PHASE_WORDS[phase]}</span></span>
-      <label class="chip-toggle"><input type="checkbox" checked={ptm} onchange={(e) => onptm(e.currentTarget.checked)} data-testid="derived-toggle" /> derived (ptmcurve)</label>
-      <span class="later">
-        {#if similar}<SimilarControls sim={similar.sim} onsim={similar.onsim} />{/if}
-        <label class="cp-toggle"><input type="checkbox" checked={cp} onchange={(e) => oncp(e.currentTarget.checked)} data-testid="cp-toggle" /> Show where the dynamics change</label>
+      <span class="opts" bind:this={optionsBox}>
+        <button type="button" class="optbtn" aria-expanded={options} aria-controls="curve-options" data-testid="curve-options" bind:this={optionsButton} onclick={() => (options ? closeOptions(false) : (options = true))}>Curve options <span aria-hidden="true">▾</span></button>
+        {#if options}
+          <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape on the group closes it) -->
+          <div class="optmenu" id="curve-options" role="group" aria-label="Curve options" data-testid="curve-options-menu" onkeydown={optionsKeys}>
+            <label class="opt"><span>Derived curves (ptmcurve)</span><span class="state" aria-hidden="true">{onOff(ptm)}</span><input type="checkbox" checked={ptm} onchange={(e) => onptm(e.currentTarget.checked)} data-testid="derived-toggle" /></label>
+            <!-- Similar curves: off or top k, and while on, k and the pool (in the header too while this is closed) -->
+            {#if similar}<div class="opt sim-opt"><SimilarControls sim={similar.sim} onsim={similar.onsim} /></div>{/if}
+            <label class="opt"><span>Show where the dynamics change</span><span class="state" aria-hidden="true">{onOff(cp)}</span><input type="checkbox" checked={cp} onchange={(e) => oncp(e.currentTarget.checked)} data-testid="cp-toggle" /></label>
+            <button type="button" class="opt act" data-testid="curves-csv" disabled={!oncsv} onclick={() => { closeOptions(true); oncsv?.() }}>Download the curves as CSV</button>
+          </div>
+        {/if}
       </span>
+      {#if ondetach}<button type="button" class="ghost detach" aria-label="Open the curves in their own window" title="Open in its own window" data-testid="detach-curves" onclick={ondetach}>⧉</button>{/if}
     </div>
     {#if cpLegend.length}
       <ul class="cp-legend" data-testid="cp-legend">
@@ -205,9 +249,9 @@
     {#if similar?.sim && simFound?.why}<p class="cp-why" role="status" data-testid="sim-why">{simFound.why}</p>{/if}
     <!-- a scroll region the keyboard can reach (it scrolls when the cards are taller than the panel) -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="cards" role="region" aria-label="Curve cards" tabindex="0" data-scroll-panel bind:clientHeight={areaH}>
+    <div class="cards" role="region" aria-label="Curve cards" tabindex="0" data-scroll-panel bind:clientHeight={areaH} bind:clientWidth={areaW} style:--across={across}>
       {#each cards as card (card.key)}
-        <CurveCard {card} {t} {t0} {t1} {timeUnit} height={rowH} chip={chips?.(card) ?? null} marks={marksOf(card.key)} similar={similar?.sim ? (simFound?.cards.get(card.key) ?? null) : null} />
+        <CurveCard {card} {t} {t0} {t1} {timeUnit} height={rowH} chip={chips?.(card) ?? null} marks={marksOf(card.key)} similar={similar?.sim ? (simFound?.cards.get(card.key) ?? null) : null} {logUnit} {logy} />
       {:else}
         <p class="empty" role="status">{empty}</p>
       {/each}
@@ -220,13 +264,29 @@
   .curves.folded { flex: none; height: var(--bar); }
   .bar { display: flex; align-items: center; gap: 10px; height: var(--bar); box-sizing: border-box; padding: 0 12px; border-top: 1px solid var(--atlas-border); background: var(--atlas-surface); font-size: var(--pkv-text-sm); }
   .fold { padding: 2px 8px; font-weight: 700; color: var(--atlas-ink); }
-  .strip { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 6px 10px; background: var(--atlas-surface); border: 1px solid var(--atlas-border); border-radius: 12px; min-width: 0; }
-  .name { font-size: 1.05rem; }
-  .strip > .muted { font-size: var(--pkv-text-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+  /* the drawer's header (Design A, 46 px): the entity as its picker, what it is, the views and Curve options */
+  .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 46px; box-sizing: border-box; padding: 6px 14px 6px 8px; background: var(--atlas-surface); border-bottom: 1px solid var(--atlas-border); min-width: 0; }
+  .name { font-size: 17px; letter-spacing: -0.01em; color: var(--atlas-ink); }
+  .about { font-size: 13.5px; color: var(--atlas-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; }
+  .about .dot { margin: 0 7px; color: var(--atlas-ink-3); }
+  .grow { flex: 1 1 0; }
+  .picker { display: inline-flex; align-items: baseline; gap: 6px; padding: 2px 6px; background: transparent; color: var(--atlas-ink); white-space: nowrap; }
+  .picker:hover { background: var(--atlas-surface-2); box-shadow: none; }
+  .caret { font-size: 11px; color: var(--atlas-ink-3); }
+  .views > button { padding: 4px 12px; }
+  .opts { position: relative; }
+  .optbtn { padding: 5px 12px; border-radius: 8px; background: transparent; border: 1px solid var(--atlas-border-strong); color: var(--atlas-ink); font-weight: 400; white-space: nowrap; }
+  .optbtn[aria-expanded='true'] { background: var(--atlas-surface-2); }
+  .optmenu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 30; width: 300px; box-sizing: border-box; padding: 6px; display: flex; flex-direction: column; border-radius: 12px; background: var(--atlas-popover); border: 1px solid var(--atlas-popover-border); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); }
+  .opt { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; font-size: 13.5px; color: var(--atlas-ink); cursor: pointer; }
+  .opt:hover { background: var(--atlas-surface-2); }
+  .opt > span:first-child { flex: 1; }
+  .opt .state { color: var(--atlas-accent); font-size: 12.5px; }
+  .sim-opt { cursor: default; font-size: var(--pkv-text-xs); }
+  .opt.act { border: 0; background: transparent; font-weight: 400; text-align: left; }
+  .opt.act:hover { box-shadow: none; }
   .pick { position: relative; }
-  .tonal { padding: 4px 10px; }
-  .picker { white-space: nowrap; }
-  .popover { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; width: 360px; background: var(--atlas-surface); border: 1px solid var(--atlas-border-strong); border-radius: 10px; box-shadow: var(--pkv-shadow-pop); padding: 6px; }
+  .popover { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; width: 360px; background: var(--atlas-popover); border: 1px solid var(--atlas-popover-border); border-radius: 12px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); padding: 6px; }
   .popover input { width: 100%; box-sizing: border-box; }
   .popover ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 280px; overflow-y: auto; }
   .popover li { padding: 5px 8px; border-radius: 6px; cursor: pointer; font-size: var(--pkv-text-sm); }
@@ -234,30 +294,22 @@
   /* on the soft fill the third ink falls under 4.5:1 in Slate: the second */
   .popover li.active .muted, .popover li:hover .muted { color: var(--atlas-ink-2); }
   .popover .none { margin: 6px 8px; font-size: var(--pkv-text-sm); }
-  .views { margin-left: auto; }
   /* it wraps where the panel is narrow (no switch or word is cut) */
-  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 12px 0; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); min-width: 0; }
-  .line > label { white-space: nowrap; }
-  .line .change { color: var(--atlas-change); }
-  /* the phase's words, over the two it is not (hidden: no reader reads them, and they are no text of the page): its
-     place is as wide as the longest of the three, and as tall where the line is narrow */
-  .phase { display: inline-grid; }
-  .phase > span, .phase::before, .phase::after { grid-area: 1 / 1; }
-  .phase::before { content: attr(data-room-a); visibility: hidden; }
-  .phase::after { content: attr(data-room-b); visibility: hidden; }
-  .chip-toggle { display: inline-flex; align-items: center; gap: 4px; border: 1px dashed var(--atlas-border-strong); border-radius: 999px; padding: 1px 8px; }
-  .later { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
-  .cp-toggle { display: inline-flex; align-items: center; gap: 4px; }
+  .line { flex: 0 1 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); min-width: 0; }
   .cp-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 12px 0; padding: 0; list-style: none; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
   .cp-legend li { display: inline-flex; align-items: center; gap: 5px; }
   .l-fitted { stroke: var(--atlas-ink); stroke-width: 2.6; }
-  .l-changed { stroke: var(--atlas-change); stroke-width: 2.6; stroke-dasharray: 4 2.5; }
+  .l-changed { stroke: var(--atlas-up); stroke-width: 2.6; stroke-dasharray: 4 2.5; }
   .l-span { stroke: var(--atlas-ink); stroke-width: 1.6; stroke-dasharray: 1.5 2.5; }
   .l-cap { stroke: var(--atlas-ink); stroke-width: 1.6; }
   .cp-why { margin: 4px 12px 0; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
   .cards:focus-visible { outline: 2px solid var(--atlas-accent); outline-offset: -2px; }
   /* each row as tall as its tallest card (a card is at least rowH, so two rows fill the panel): an auto row would only
      take what the panel has left and cut a taller card off under the next */
-  .cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 10px 12px 12px; align-content: start; }
+  .cards { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(var(--across), minmax(0, 1fr)); grid-auto-rows: max-content; gap: 10px; padding: 10px 12px 12px; align-content: start; }
   .cards .empty { grid-column: 1 / -1; }
+  .picked { display: inline-flex; align-items: center; gap: 4px; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); border: 1px solid var(--atlas-accent); border-radius: 999px; padding: 0 2px 0 8px; }
+  .picked b { color: var(--atlas-accent); }
+  .picked button { padding: 0 6px; line-height: 1.2; }
+  .detach { padding: 0 6px; font-size: 0.95rem; line-height: 1.2; color: var(--atlas-ink-3); }
 </style>

@@ -44,6 +44,33 @@ const MOVED = 'That page moved into the Explorer.'
 const HOME = 'Public PTM time courses, and the models fitted to them'
 const hash = (page: Page) => decodeURIComponent(new URL(page.url()).hash)
 
+// The invented-data note (Design A): outside Zen, the top bar's chip, its whole sentence read out and in its tooltip;
+// Zen has no top bar, so it keeps the one-line banner, dismissed for the session (another page, a reload).
+test('the invented-data chip carries the whole sentence; Zen keeps the one-line banner, dismissed for the session', async ({ page, go }) => {
+  await go(ROUTES.home)
+  const note = page.getByTestId('invented')
+  await expect(note).toHaveCount(1)
+  await expect(note).toHaveAttribute('role', 'note')
+  await expect(note).toContainText('Invented data. Nothing in snapshot')
+  await expect(note).toContainText('None is a measurement, a study or a model run.')
+  await expect(note).toHaveAttribute('title', /None is a measurement, a study or a model run\./)
+  await expect(page.getByTestId('invented-chip')).toHaveText('invented data')
+  expect(await note.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThanOrEqual(24)
+  await expect(page.getByTestId('invented-dismiss')).toHaveCount(0)
+  await page.goto(page.url().replace(/#.*$/, `#${ROUTES.model}?zen=1`))
+  const banner = page.getByTestId('invented')
+  await expect(banner).toContainText('Invented data. Nothing in snapshot')
+  await expect(page.getByTestId('invented-info-words')).toContainText('None is a measurement, a study or a model run.')
+  expect(await banner.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThanOrEqual(40)
+  await page.getByTestId('invented-dismiss').click()
+  await expect(banner).toHaveCount(0)
+  await page.goto(page.url().replace(/#.*$/, `#${ROUTES.home}`))
+  await expect(page.getByTestId('invented-chip')).toBeVisible()
+  await page.goto(page.url().replace(/#.*$/, `#${ROUTES.model}?zen=1`))
+  await expect(page.getByTestId('zen-exit')).toBeVisible()
+  await expect(page.getByTestId('invented')).toHaveCount(0)
+})
+
 test.describe('every page type', () => {
   for (const [name, route] of Object.entries(ROUTES)) {
     test(`${name} renders`, async ({ page, go }) => {
@@ -51,12 +78,14 @@ test.describe('every page type', () => {
       await clean(page)
       // the demo snapshot is invented (atlas.json invented): every page says so
       await expect(page.getByTestId('invented')).toContainText('Invented data.')
-      // the top bar: the atlas name, search and the theme toggle; no sidebar of pages
+      await expect(page.getByTestId('invented-chip')).toHaveText('invented data')
+      // the top bar: the atlas name, where the page is, and search (one theme, so no toggle); no sidebar of pages
       const top = page.locator('header.top')
-      await expect(top.locator('a, button, input')).toHaveCount(3)
+      // the brand and search, and where the page is: Home and its study (a study's page, a model's)
+      await expect(top.locator('a, button, input')).toHaveCount(/^(study|model)/.test(name) ? 4 : 2)
       await expect(top.getByRole('link', { name: 'chronosptm atlas' })).toHaveAttribute('href', '#/')
       await expect(top.getByTestId('open-palette')).toBeVisible()
-      await expect(top.getByRole('button', { name: /^Switch to (light|dark) theme$/ })).toBeVisible()
+      await expect(top.getByRole('button', { name: /theme/ })).toHaveCount(0)
       await expect(page.locator('nav#side-nav, nav[aria-label=Site]')).toHaveCount(0)
       await oneScroller(page)
     })
@@ -321,7 +350,7 @@ test.describe('a tampered file', () => {
 })
 
 test('works offline after the first load', async ({ page, go, context }) => {
-  const measured = () => expect(page.getByTestId('card').first().getByTestId('legend')).toContainText('measured')
+  const measured = () => expect(page.getByTestId('card').first().getByTestId('legend-full')).toContainText('measured')
   await go('/')
   await page.waitForFunction(() => !!navigator.serviceWorker?.controller, null, { timeout: 30_000 })
   await go(ROUTES.study)
@@ -355,24 +384,23 @@ test.describe('accessibility (axe)', () => {
         await page.emulateMedia({ colorScheme: scheme })
         await page.goto(`/${String(info.project.metadata.query ?? '')}#${route}`)
         await settledWithoutExpect(page)
-        await page.locator(`html[data-theme=${scheme}]`).waitFor()
+        await page.locator(`html[data-theme=dark]`).waitFor()
         const r = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze()
         expect(r.violations.map((v) => `${v.id}: ${v.help} (${v.nodes.length}) e.g. ${v.nodes[0]?.target.join(' ')}`)).toEqual([])
       })
     }
 })
 
-test('the first visit follows the system colour scheme; the toggle’s choice is kept', async ({ page, go }) => {
+test('one theme, Muted Pastels on dark grey, whatever the system’s scheme or a choice stored before', async ({ page, go }) => {
   const theme = page.locator('html')
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await go('/')
-  await expect(theme).toHaveAttribute('data-theme', 'dark')
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(11, 15, 26)')   // Midnight bg
-  await page.getByRole('button', { name: 'Switch to light theme' }).click()
-  await page.reload()
-  await settled(page)
-  await expect(theme).toHaveAttribute('data-theme', 'light')
-  await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(238, 241, 245)')   // Slate bg
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await page.addInitScript(() => localStorage.setItem('pkv.theme', 'light'))
+    await go('/')
+    await expect(theme).toHaveAttribute('data-theme', 'dark')
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(40, 40, 40)')   // #282828
+    await expect(page.locator('body')).toHaveCSS('color', 'rgb(228, 228, 228)')   // #E4E4E4
+  }
 })
 
 // The run's model files offered to the external viewers (moved here with #/run/<id>, which lands on the Explorer).
@@ -383,7 +411,7 @@ test('the Explorer offers its model files to the external viewers, disabled off 
   await expect(page.locator('#explore-viewers-why')).toHaveText(why)
   for (const [id, label, name] of [['sbml4humans', 'Fitted SBML in sbml4humans', 'sbml4humans'], ['petab', 'PEtab problem in petab.de', 'petab.de']]) {
     const button = page.getByTestId(`open-${id}`)
-    await expect(button).toHaveText(name)
+    await expect(button).toHaveText(new RegExp(`^Open in ${name.replace('.', '\\.')}`))   // Design A: an entry of the ⋯ menu
     await expect(button).toBeDisabled()
     await expect(button).toHaveAttribute('title', `${label}: ${why}`)
     await expect(button).toHaveAttribute('aria-describedby', 'explore-viewers-why')
@@ -413,7 +441,7 @@ test('the site serves sbmlsim-core’s worker and modules as wasm/manifest.json 
   await expect(page.getByTestId('engine-status')).toContainText(label)
   const card = page.getByTestId('card')
   await expect(card.locator('h3')).toHaveText(['Kinase activity'])
-  await expect(card.getByTestId('legend')).toContainText(`as fitted, ${label}`)
+  await expect(card.getByTestId('legend-full')).toContainText(`as fitted, ${label}`)
   await expect(card.locator('path.fitted')).toHaveAttribute('d', /^M/)
   // a point per output of the run's grid (241 from 0 to t_end, and its measured times)
   expect(((await card.locator('path.fitted').getAttribute('d')) ?? '').split(/[ML]/).filter(Boolean).length).toBeGreaterThanOrEqual(241)

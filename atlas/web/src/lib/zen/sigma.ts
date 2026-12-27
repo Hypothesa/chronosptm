@@ -7,7 +7,7 @@
 //   σ = Σ over the pairs of (J⁺ − J⁻) · ln(J⁺ / J⁻)
 //
 // the form Rao and Esposito 2016 (eq. 55) give for reversible elementary mass-action reactions, applied here to the
-// opposite pairs (docs/atlas/index.md "Definition" and "Pairs")
+// opposite pairs (docs/atlas/guide.md "Definition" and "Pairs")
 //
 // with J⁺ the rate of a pair's forward reaction and J⁻ that of its reverse: the engine's fluxes (SimResult.fluxes) on
 // the simulated grid. Phospho-decay has no opposite and is left out (knobs.json unpaired). A term whose one side is at
@@ -26,6 +26,14 @@ import { atlasCore, type AtlasCore } from '../wasm/atlas-core'
 export const SIGMA_LABEL = 'σ, opposite reactions paired (computed by the atlas)'
 /** what the legend says of the reactions σ leaves out */
 export const SIGMA_LEFT_OUT = 'phospho-decay left out'
+/** what σ is and what it tells, for the readout's ? (docs/atlas/guide.md, the entropy production rate) */
+export const SIGMA_NOTE = [
+  'σ is the network’s entropy production rate: how hard the model is driven away from equilibrium.',
+  'Each pair of opposite reactions adds (J⁺ − J⁻)·ln(J⁺/J⁻), which is never negative and is 0 only when the pair balances.',
+  'A large σ means reactions run strongly one way, as in energy-consuming phosphorylation cycles; σ near 0 means near balance.',
+  '‘≥’ means some fluxes are at the solver’s floor, so the value is a lower bound. Phospho-decay is one-way and left out.',
+  'Computed by the atlas from the model’s fluxes; not measured.',
+] as const
 /** the readout's words where σ's unit is not given */
 export const IN_MODEL_UNITS = "in the model's units"
 /** the format of engine/sigma.json */

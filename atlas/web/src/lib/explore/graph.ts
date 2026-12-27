@@ -159,9 +159,9 @@ function route(points: Point[], radius = 5): string {
 }
 
 // ------------------------------------------------------------------ Cascade
-const TILE = { w: 104, h: 56, gap: 8 }
+const TILE = { w: 170, h: 62, gap: 18 }
 /** the least width between the tiles of two lanes, for their edges */
-const GUTTER = 24
+const GUTTER = 42
 
 /** Five lanes left to right, each in the order of 4 barycentric sweeps; a lane taller than the box scrolls. */
 export function cascadeLayout(g: Graph, size: { width: number; height: number }): Layout {
