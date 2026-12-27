@@ -7,6 +7,7 @@
   // here and simulated at each move; it is written to the link when the slider is let go. Zen mode (zen=1, H2:
   // lib/zen/Zen.svelte) shows livegraph's orbital network in place of the band, the curves and the transport, with the
   // same knobs panel; leaving it restores the view as it was (the rest of the link is kept as it is).
+  import { enterZen } from '../lib/ui/zenEnter'
   import { untrack } from 'svelte'
   import type { Atlas } from '../lib/data/atlas'
   import { P } from '../lib/data/atlas'
@@ -647,7 +648,7 @@
     <div class="hd">
       <ExploreHeader
         {atlas} run={data.run} siblings={data.siblings} {absolute} onshare={share} onexport={exportCsv} canExport={cards.length > 0}
-        {opensAt} {linkOf} onchoose={choose} oncard={() => (drawer = 'card')} cardOpen={drawer === 'card'} onzen={() => setState({ zen: true })} bind:zenButton
+        {opensAt} {linkOf} onchoose={choose} oncard={() => (drawer = 'card')} cardOpen={drawer === 'card'} onzen={() => enterZen(() => setState({ zen: true }))} bind:zenButton
         onsources={() => (drawer = 'sources')} changes={changeList} onundo={(without) => onscenario(without, true)} onaddchange={addChange}
       />
       {@render headNotes()}

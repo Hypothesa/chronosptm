@@ -135,3 +135,26 @@ pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border)
 
 /* a panel in its own window (detach.svelte.ts): the panel alone, no top bar (its Explorer's window has it) */
 html[data-solo] header.top { display: none; }
+
+/* Entering Zen mode (src/lib/ui/zenEnter.ts): one slow, soft cross-fade. The Explorer dims, blurs a little and
+   settles back; Zen rises out of it. Only while that transition runs (html[data-vt='zen-in']); never under reduced
+   motion (zenEnter.ts does not start it there, and this stops it if the preference changes mid-way). */
+html[data-vt='zen-in']::view-transition-group(root) { animation-duration: 0.9s; }
+html[data-vt='zen-in']::view-transition-old(root) {
+  animation: 0.6s cubic-bezier(0.4, 0, 0.2, 1) both atlas-zen-out;
+}
+html[data-vt='zen-in']::view-transition-new(root) {
+  animation: 0.9s cubic-bezier(0.22, 0.61, 0.36, 1) 0.12s both atlas-zen-in;
+}
+@keyframes atlas-zen-out {
+  to { opacity: 0; transform: scale(0.985); filter: blur(6px); }
+}
+@keyframes atlas-zen-in {
+  from { opacity: 0; transform: scale(1.012); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-vt='zen-in']::view-transition-group(root),
+  html[data-vt='zen-in']::view-transition-old(root),
+  html[data-vt='zen-in']::view-transition-new(root) { animation: none; }
+}
