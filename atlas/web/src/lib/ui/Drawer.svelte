@@ -34,7 +34,11 @@
   })
   function closed() {
     open = false
-    if (opener?.isConnected) opener.focus()
+    // an entry of a menu that closed (the model bar's ⋯) cannot hold the focus: the menu's button has it
+    const menu = opener?.closest('[role=menu]')
+    const trigger = menu && !opener?.checkVisibility?.() ? document.getElementById(menu.getAttribute('aria-labelledby') ?? '') : null
+    if (trigger?.isConnected) trigger.focus()
+    else if (opener?.isConnected) opener.focus()
     opener = null
   }
   // a click on the backdrop lands on the dialog itself (its content fills it)

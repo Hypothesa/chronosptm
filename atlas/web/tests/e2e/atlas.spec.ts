@@ -411,7 +411,7 @@ test('the Explorer offers its model files to the external viewers, disabled off 
   await expect(page.locator('#explore-viewers-why')).toHaveText(why)
   for (const [id, label, name] of [['sbml4humans', 'Fitted SBML in sbml4humans', 'sbml4humans'], ['petab', 'PEtab problem in petab.de', 'petab.de']]) {
     const button = page.getByTestId(`open-${id}`)
-    await expect(button).toHaveText(name)
+    await expect(button).toHaveText(new RegExp(`^Open in ${name.replace('.', '\\.')}`))   // Design A: an entry of the ⋯ menu
     await expect(button).toBeDisabled()
     await expect(button).toHaveAttribute('title', `${label}: ${why}`)
     await expect(button).toHaveAttribute('aria-describedby', 'explore-viewers-why')

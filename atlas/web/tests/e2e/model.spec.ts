@@ -7,7 +7,7 @@ import type { Locator, Page } from '@playwright/test'
 import { DISTANCE_WORDS } from '../../src/lib/data/words'
 import { PANEL } from '../../src/lib/explore/panels'
 import AxeBuilder from '@axe-core/playwright'
-import { test, expect, settled, settledWithoutExpect, clean } from './fixtures'
+import { test, expect, settled, settledWithoutExpect, clean, menuItem } from './fixtures'
 
 const MODEL = '/model/run-open-1'
 const LABEL = 'simulated by the atlas (sbmlsim-core 0.106.0)'
@@ -934,7 +934,7 @@ test('export downloads the cards’ curves as CSV, each column named in words wi
   await expect(card.locator('path.changed')).toHaveAttribute('d', /^M/)
   // the knockout drives the site's amount to the solver's noise: no log2 is drawn from there, and the card says so
   await expect(card.getByTestId('card-note')).toContainText(/your change is at or below the solver's tolerance \(atol 1e-8\) (from t ≈ [0-9.]+ min on|from t ≈ [0-9.]+ to [0-9.]+ min|at t ≈ [0-9.]+ min)( and .+)?: no log2 drawn there/)
-  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
+  const [csv] = await Promise.all([page.waitForEvent('download'), menuItem(page, 'export').then((b) => b.click())])
   expect(csv.suggestedFilename()).toBe('run-open-1-P10001-curves.csv')
   const text = readFileSync(await csv.path(), 'utf8')
   const lines = text.trimEnd().split('\n')
@@ -969,7 +969,7 @@ test('the CSV says the similar curves and the change points drawn are not in it,
   await expect(card.getByTestId('sim-line').first()).toBeVisible()
   await expect(card.locator('[data-testid=cp-mark]').first()).toBeAttached()
   await expect(card.getByTestId('legend-full')).toContainText('derived (ptmcurve)')
-  const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
+  const [csv] = await Promise.all([page.waitForEvent('download'), menuItem(page, 'export').then((b) => b.click())])
   const text = readFileSync(await csv.path(), 'utf8')
   const lines = text.trimEnd().split('\n')
   expect(lines[1]).toBe('# not in this file: the similar curves (Similar: top k) and the change points (computed by the atlas, cpdust) drawn on the cards')
@@ -1032,7 +1032,7 @@ test('the scale control at the foot of the knobs panel switches the cards, the b
   await page.mouse.move(1, 1)
   // the CSV: on fold change, named so
   const header = async () => {
-    const [csv] = await Promise.all([page.waitForEvent('download'), page.getByTestId('export').click()])
+    const [csv] = await Promise.all([page.waitForEvent('download'), menuItem(page, 'export').then((b) => b.click())])
     const text = readFileSync(await csv.path(), 'utf8')
     return { text, header: text.split('\n').find((l) => l.startsWith('time (min),'))! }
   }

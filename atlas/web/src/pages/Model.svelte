@@ -573,6 +573,13 @@
   // ---------------------------------------------------------------- Zen mode
   /** your change in words, as the Changes tab names it, or that there is none: at once as a knob moves (Zen gives the
    *  viewer these words alone until the change's result comes, setMeta) */
+  /** the model bar's pills: your changes in words */
+  const changeList = $derived(knobs && changes ? changeItems(scenario, knobs, nameOf) : [])
+  /** "+ Change": the knobs open, at Experiments */
+  function addChange() {
+    tab = 'experiments'
+    if (s.knobs !== 'open') setState({ knobs: 'open' })
+  }
   const zenSubtitle = $derived(knobs && changes ? changeItems(scenario, knobs, nameOf).map((c) => c.text).join('; ') : 'no change: the model as fitted')
   /** why the fill is as fitted while there is a change: nothing runs here, or it is being simulated; null while a
    *  change is drawn */
@@ -637,6 +644,7 @@
       <ExploreHeader
         {atlas} run={data.run} siblings={data.siblings} {absolute} onshare={share} onexport={exportCsv} canExport={cards.length > 0}
         {opensAt} {linkOf} onchoose={choose} oncard={() => (drawer = 'card')} cardOpen={drawer === 'card'} onzen={() => setState({ zen: true })} bind:zenButton
+        onsources={() => (drawer = 'sources')} changes={changeList} onundo={(without) => onscenario(without, true)} onaddchange={addChange}
       />
       {@render headNotes()}
     </div>

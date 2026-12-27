@@ -85,3 +85,11 @@ export async function clean(page: Page) {
 }
 
 export { expect }
+
+/** An entry of the model bar's ⋯ menu (Design A: the Model card, the external viewers, Export, Data sources), the menu
+ *  opened first. */
+export async function menuItem(page: Page, testid: string) {
+  const more = page.getByTestId('header-more')
+  if ((await more.getAttribute('aria-expanded')) !== 'true') await more.click()
+  return page.getByTestId('header-menu').getByTestId(testid)
+}
