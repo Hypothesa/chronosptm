@@ -4,8 +4,45 @@
 // anything else fails the test). Added: `go` (opens a route in the project's mode: ?coi=0 when not isolated),
 // `settled` (waits until the page has finished reading), `pageErrors` (an uncaught error or a console error fails the
 // test) and `oneScroller` (only main#main scrolls: neither the document nor anything inside main but the Explorer's
-// panels).
+// panels). In CI, `pageErrors` also records what the page's ResizeObservers are told (resizeTrace): a page that logs a
+// ResizeObserver loop has the frames before it attached to the test and printed.
+import { writeFileSync } from 'node:fs'
 import { test as base, expect, type Page } from '@playwright/test'
+
+/** In CI, a ResizeObserver of the tests' own beside each one the page makes: it observes every element the page
+ *  observes and writes down, frame by frame, the sizes it is told (the last 400). It changes no callback of the page's
+ *  and reads no layout, so the page lays out as it would without it. When the page logs a ResizeObserver loop, the
+ *  80 reports before it and the 20 after are kept in window.__roTrace.snap. */
+function resizeTrace() {
+  const w = window as unknown as { __roTrace: { lines: string[]; snap: string[] | null; after: number } }
+  const t: { lines: string[]; snap: string[] | null; after: number } = (w.__roTrace = { lines: [], snap: null, after: 0 })
+  let frame = 0
+  const tick = () => { frame++; requestAnimationFrame(tick) }
+  requestAnimationFrame(tick)
+  const push = (line: string) => {
+    t.lines.push(line)
+    if (t.lines.length > 400) t.lines.shift()
+    if (t.snap && t.after < 20) { t.snap.push(line); t.after++ }
+  }
+  const name = (el: Element) => {
+    const card = el.closest('[data-testid=card]')?.getAttribute('aria-labelledby')
+    const id = el.getAttribute('data-testid') ?? `${el.tagName.toLowerCase()}.${String((el as HTMLElement).className).split(' ')[0]}`
+    return card ? `${id} in ${card}` : id
+  }
+  const Native = ResizeObserver
+  const spy = new Native((entries) => {
+    for (const e of entries) push(`f${frame} ${name(e.target)} ${e.contentRect.width.toFixed(1)}x${e.contentRect.height.toFixed(1)}`)
+  })
+  const observe = Native.prototype.observe
+  Native.prototype.observe = function (this: ResizeObserver, target: Element, options?: ResizeObserverOptions) {
+    if (this !== spy) observe.call(spy, target)
+    return observe.call(this, target, options)
+  }
+  addEventListener('error', (e) => {
+    if (!String(e.message).includes('ResizeObserver') || t.snap) return
+    t.snap = [...t.lines.slice(-80), `f${frame} ERROR ${e.message}`]
+  })
+}
 
 export const test = base.extend<{ networkGuard: void; pageErrors: string[]; go: (route: string) => Promise<void> }>({
   networkGuard: [
@@ -28,13 +65,23 @@ export const test = base.extend<{ networkGuard: void; pageErrors: string[]; go: 
     { auto: true },
   ],
   pageErrors: [
-    async ({ page }, use) => {
+    async ({ page }, use, info) => {
+      if (process.env.CI) await page.addInitScript(resizeTrace)
       const errors: string[] = []
       page.on('pageerror', (e) => errors.push(`uncaught: ${e.message}`))
       page.on('console', (m) => {
         if (m.type() === 'error') errors.push(`console.error: ${m.text()}`)
       })
       await use(errors)
+      if (process.env.CI && errors.some((e) => e.includes('ResizeObserver'))) {
+        const snap = await page.evaluate(() => (window as unknown as { __roTrace?: { snap: string[] | null } }).__roTrace?.snap ?? null).catch(() => null)
+        const body = snap ? snap.join('\n') : 'no trace: the page that logged it was gone, or reloaded'
+        console.log(`ResizeObserver trace of ${info.titlePath.join(' › ')}:\n${body}`)
+        // a file in the test's own folder of test-results (the list reporter writes no attachment given as a body)
+        const file = info.outputPath('resize-observer-trace.txt')
+        writeFileSync(file, `${body}\n`)
+        await info.attach('resize-observer-trace.txt', { path: file, contentType: 'text/plain' })
+      }
       expect(errors, 'uncaught errors and console errors in the page').toEqual([])
     },
     { auto: true },
