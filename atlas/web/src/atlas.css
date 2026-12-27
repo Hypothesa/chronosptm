@@ -1,17 +1,17 @@
 /* The atlas's own layout, on phoskintime-vis's tokens (src/vendor/pkv/app.css): the same family as the three viewers. */
-/* One theme, Muted Pastels on dark grey (the user's choice, 2026-12-26): a data viewer read for a long time, so soft,
-   low-saturation marks that stay apart on #2C2C2C without glowing. #A8DADC measured, #FFC1CC model fits (as fitted),
+/* One theme, Muted Pastels on dark grey (the user's choice, 2026-12-26; its greys made Zen's for Design A, 2026-12-27):
+   a data viewer read for a long time, so soft, low-saturation marks that stay apart on #282828 without glowing. #A8DADC measured, #FFC1CC model fits (as fitted),
    #B39CD0 network edges and highlights; greys #444444, #888888 and #B0B0B0 for borders, axes and controls; further
-   pastels of the same lightness (peach #FFD6A5 for your change, coral and sky for higher and lower) where three are not
+   pastels of the same lightness (coral #FFADAD for a change you made, peach #FFD6A5 for what it moved, sky for lower) where three are not
    enough. The values are tests/tokens.ts, checked by tests/unit/theme.test.ts (contrast too). Print keeps light ink on
    white (below). The vendored --pkv-* tokens follow, on <html>, whose data-theme is always dark. */
 :root {
-  --atlas-bg: #2c2c2c; --atlas-surface: #333333; --atlas-surface-2: #393939; --atlas-border: #444444;
-  --atlas-border-strong: #5a5a5a; --atlas-ink: #e4e4e4; --atlas-ink-2: #c4c4c4; --atlas-ink-3: #a8a8a8;
-  --atlas-accent: #b39cd0; --atlas-accent-ink: #2c2c2c; --atlas-accent-soft: #3d3745; --atlas-change: #ffd6a5;
-  --atlas-change-soft: #4a3f31; --atlas-up: #ffadad; --atlas-down: #a0c4ff; --atlas-net-bg: #292929;
-  --atlas-glyph: #b39cd0; --atlas-level-1: #a8dadc; --atlas-level-2: #b39cd0; --atlas-ring: #a8dadc;
-  --atlas-halo-up: #ffadad; --atlas-halo-down: #a0c4ff; --atlas-grid: #3a3a3a; --atlas-scrim: rgba(0, 0, 0, 0.55);
+  --atlas-bg: #282828; --atlas-surface: #303030; --atlas-surface-2: #393939; --atlas-border: #3b3b3b;
+  --atlas-border-strong: #444444; --atlas-ink: #e4e4e4; --atlas-ink-2: #c4c4c4; --atlas-ink-3: #a4a4a4;
+  --atlas-accent: #b39cd0; --atlas-accent-ink: #282828; --atlas-accent-soft: #3d3745; --atlas-change: #ffadad;
+  --atlas-change-soft: #3f362b; --atlas-up: #ffd6a5; --atlas-down: #a0c4ff; --atlas-net-bg: #282828;
+  --atlas-glyph: #e4e4e4; --atlas-level-1: #b39cd0; --atlas-level-2: #a8dadc; --atlas-ring: #b39cd0;
+  --atlas-halo-up: #ffd6a5; --atlas-halo-down: #a0c4ff; --atlas-grid: #393939; --atlas-scrim: rgba(0, 0, 0, 0.5);
   --atlas-meas: #a8dadc; --atlas-fit: #ffc1cc; --atlas-axis: #888888; --atlas-mint: #b9e4c9;
   --pkv-bg: var(--atlas-bg); --pkv-surface: var(--atlas-surface); --pkv-surface-2: var(--atlas-surface-2);
   --pkv-border: var(--atlas-border); --pkv-border-strong: var(--atlas-border-strong);

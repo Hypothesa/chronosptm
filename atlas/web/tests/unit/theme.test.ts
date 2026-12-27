@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { PASTEL, type TokenName } from '../tokens'
 
-// the palette the user chose (Muted Pastels: #2C2C2C, #E4E4E4, #A8DADC, #FFC1CC, #B39CD0; greys #444444, #888888,
-// #B0B0B0 for the interface), written out again: the test does not take its expectations from ../tokens.ts
-const CHOSEN = { bg: '#2c2c2c', ink: '#e4e4e4', meas: '#a8dadc', fit: '#ffc1cc', accent: '#b39cd0', glyph: '#b39cd0', border: '#444444', axis: '#888888' }
+// the palette the user chose (Muted Pastels: #E4E4E4, #A8DADC, #FFC1CC, #B39CD0; greys #444444, #888888; Design A,
+// 2026-12-27: Zen's ground #282828 and network glyphs in the ink), written out again: the test does not take its expectations from ../tokens.ts
+const CHOSEN = { bg: '#282828', ink: '#e4e4e4', meas: '#a8dadc', fit: '#ffc1cc', accent: '#b39cd0', glyph: '#e4e4e4', 'border-strong': '#444444', axis: '#888888' }
 
 const css = readFileSync(new URL('../../src/atlas.css', import.meta.url), 'utf8')
 /** The declarations of the rule whose whole selector is `selector` (the print rule's selector list does not match). */

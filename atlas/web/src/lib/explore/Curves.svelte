@@ -246,7 +246,7 @@
   .cp-legend { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 4px 12px 0; padding: 0; list-style: none; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }
   .cp-legend li { display: inline-flex; align-items: center; gap: 5px; }
   .l-fitted { stroke: var(--atlas-ink); stroke-width: 2.6; }
-  .l-changed { stroke: var(--atlas-change); stroke-width: 2.6; stroke-dasharray: 4 2.5; }
+  .l-changed { stroke: var(--atlas-up); stroke-width: 2.6; stroke-dasharray: 4 2.5; }
   .l-span { stroke: var(--atlas-ink); stroke-width: 1.6; stroke-dasharray: 1.5 2.5; }
   .l-cap { stroke: var(--atlas-ink); stroke-width: 1.6; }
   .cp-why { margin: 4px 12px 0; font-size: var(--pkv-text-xs); color: var(--atlas-ink-2); }

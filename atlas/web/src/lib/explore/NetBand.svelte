@@ -232,9 +232,9 @@
   .bar > .cp-toggle { flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); white-space: normal; line-height: 1.15; }
   .l-base { stroke: var(--atlas-border-strong); stroke-width: 1; }
   .l-cpf { stroke: var(--atlas-ink-3); stroke-width: 1.2; }
-  .l-cpc { stroke: var(--atlas-change); stroke-width: 1.2; }
+  .l-cpc { stroke: var(--atlas-up); stroke-width: 1.2; }
   .l-fit { stroke: var(--atlas-ink-3); stroke-width: 1.6; }
-  .l-chg { stroke: var(--atlas-change); stroke-width: 1.8; stroke-dasharray: 4 2; }
+  .l-chg { stroke: var(--atlas-up); stroke-width: 1.8; stroke-dasharray: 4 2; }
   .l-head { stroke: var(--atlas-accent); stroke-width: 1.2; }
   .up { color: var(--atlas-up); }
   .down { color: var(--atlas-down); }

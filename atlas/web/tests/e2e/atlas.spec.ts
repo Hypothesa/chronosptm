@@ -385,7 +385,7 @@ test('one theme, Muted Pastels on dark grey, whatever the system’s scheme or a
     await page.addInitScript(() => localStorage.setItem('pkv.theme', 'light'))
     await go('/')
     await expect(theme).toHaveAttribute('data-theme', 'dark')
-    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(44, 44, 44)')   // #2C2C2C
+    await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(40, 40, 40)')   // #282828
     await expect(page.locator('body')).toHaveCSS('color', 'rgb(228, 228, 228)')   // #E4E4E4
   }
 })

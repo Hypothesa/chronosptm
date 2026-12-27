@@ -489,23 +489,23 @@
   .tick { font-size: 10px; fill: var(--atlas-ink-3); }
   path, line.fitted, line.changed, line.derived { fill: none; }
   .fitted { stroke: var(--atlas-fit); stroke-width: 1.8; }
-  .changed { stroke: var(--atlas-change); stroke-width: 2; stroke-dasharray: 6 4; }
+  .changed { stroke: var(--atlas-up); stroke-width: 2; stroke-dasharray: 6 4; }
   .derived { stroke: var(--atlas-ink-3); stroke-width: 1.5; stroke-dasharray: 1.5 3; }
   /* dotted, light (25 %) to full (100 %): their order reads without colour */
-  .dose { stroke: var(--atlas-change); stroke-width: 1.6; stroke-dasharray: 0.1 3.2; stroke-linecap: round; }
+  .dose { stroke: var(--atlas-up); stroke-width: 1.6; stroke-dasharray: 0.1 3.2; stroke-linecap: round; }
   .leader { stroke: var(--atlas-ink-3); stroke-width: 0.6; }
   .dose-label { font-size: 9.5px; fill: var(--atlas-ink-2); font-variant-numeric: tabular-nums; }
   .dnote { color: var(--atlas-ink-3); }
   .nb { white-space: nowrap; }
   .chip { margin-left: auto; flex: none; padding: 0 8px; border-radius: 999px; background: var(--atlas-surface-2); color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .chip b { color: var(--atlas-change); }
+  .chip b { color: var(--atlas-up); }
   .meas { fill: var(--atlas-surface); stroke: var(--atlas-meas); stroke-width: 1.4; }
   /* change points, each in its curve's style: as fitted solid ink, your change dashed in the change colour, measured a
      dotted span with a cap at each end; an unseen box around each takes the pointer */
   .cp-hit { fill: transparent; pointer-events: all; }
   .cp-rule { stroke-width: 2.6; pointer-events: none; }
   .cp-fitted .cp-rule { stroke: var(--atlas-fit); }
-  .cp-changed .cp-rule { stroke: var(--atlas-change); stroke-dasharray: 4 2.5; }
+  .cp-changed .cp-rule { stroke: var(--atlas-up); stroke-dasharray: 4 2.5; }
   .cp-span { stroke: var(--atlas-meas); stroke-width: 1.6; stroke-dasharray: 1.5 2.5; pointer-events: none; }
   .cp-cap { stroke: var(--atlas-meas); stroke-width: 1.6; pointer-events: none; }
   .cp-tip { position: absolute; z-index: 5; max-width: 240px; padding: 4px 8px; border-radius: 6px; background: var(--atlas-ink); color: var(--atlas-surface); font-size: var(--pkv-text-xs); line-height: 1.3; pointer-events: none; box-shadow: var(--pkv-shadow-pop); }

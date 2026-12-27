@@ -201,7 +201,7 @@
   .cpm-measured { top: 23px; }
   .cpm path { stroke-width: 1.2; stroke-linejoin: round; }
   .cpm-fitted path { fill: var(--atlas-ink-2); stroke: var(--atlas-ink-2); }
-  .cpm-changed path { fill: var(--atlas-change); stroke: var(--atlas-change); }
+  .cpm-changed path { fill: var(--atlas-up); stroke: var(--atlas-up); }
   .cpm-measured path { fill: var(--atlas-surface); stroke: var(--atlas-ink); }
   .head { position: absolute; top: 6px; width: var(--thumb); height: var(--thumb); box-sizing: border-box; border-radius: 50%; background: var(--atlas-surface); border: 3px solid var(--atlas-accent); transform: translateX(-50%); }
   /* the native range over the drawing, unseen but for its focus: it takes the pointer and the keys */
