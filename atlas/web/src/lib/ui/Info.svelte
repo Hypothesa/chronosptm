@@ -10,8 +10,9 @@
     /** the button's name ("About this card") */
     label: string
     mark?: boolean
-    /** the side the words open towards from the button */
-    align?: 'start' | 'end'
+    /** the side the words open towards from the button; auto: towards the end where they fit there, else the start
+     *  (read as they open: a card in the first of a row of cards) */
+    align?: 'start' | 'end' | 'auto'
     testid?: string
     /** the button's sign: ⓘ, or ? where it explains a quantity */
     glyph?: string
@@ -24,6 +25,14 @@
   const open = $derived(pinned || hover || focus)
   const id = `info-${Math.random().toString(36).slice(2, 9)}`
   let root: HTMLElement | undefined = $state()
+  let pop: HTMLElement | undefined = $state()
+  /** auto: the side found as the words last opened */
+  let fits = $state(true)
+  $effect(() => {
+    if (align !== 'auto' || !open || !root || !pop) return
+    fits = root.getBoundingClientRect().right - pop.offsetWidth >= 8
+  })
+  const start = $derived(align === 'start' || (align === 'auto' && !fits))
 
   $effect(() => {
     if (!open) return
@@ -51,7 +60,7 @@
 <span class="info" bind:this={root} onpointerenter={() => (hover = true)} onpointerleave={() => (hover = false)}>
   <button type="button" class="ghost i" class:mark aria-label={mark ? `${label} (notes on what is drawn)` : label} aria-expanded={open} aria-controls={id} data-testid={testid}
     onclick={() => (pinned = !pinned)} onfocus={() => (focus = true)} onblur={() => (focus = false)}>{glyph}</button>
-  <span class="pop" class:open class:start={align === 'start'} id={id} role="note" data-testid="{testid}-words">{@render children()}</span>
+  <span class="pop" bind:this={pop} class:open class:start id={id} role="note" data-testid="{testid}-words">{@render children()}</span>
 </span>
 
 <style>

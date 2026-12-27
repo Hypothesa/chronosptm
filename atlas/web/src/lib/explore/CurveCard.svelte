@@ -353,7 +353,7 @@
       <span class="chip" data-testid="distance" title={chipTitle}><span class="dw">distance</span> {rss(chip.fitted)}{chip.changed ? ' → ' : ''}{#if chip.changed}<b class:moved={rss(chip.changed) !== rss(chip.fitted)}>{rss(chip.changed)}</b>{/if}</span>
     {/if}
     <!-- what each line is in full, how the card is drawn, and its notes: in the page, shown on demand -->
-    <Info label="About {card.long}" mark={notes.length > 0 || simUnseen.length > 0} testid="card-info">
+    <Info label="About {card.long}" mark={notes.length > 0 || simUnseen.length > 0} testid="card-info" align="auto">
       <p class="axis-words">{#if dview}<span data-testid="delta-axis">{card.deltaAxis}</span>{:else}<span class="scale">{card.scale}</span>{#if ly}<span data-testid="log-y"> · log axis</span>{/if}{#if logUnit !== null}<span data-testid="log-x"> · log time</span>{/if}{/if}</p>
       <ul data-testid="legend-full">
         {#if dview}
