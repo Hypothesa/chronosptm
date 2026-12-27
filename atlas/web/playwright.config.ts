@@ -7,6 +7,7 @@ import { defineConfig, devices } from '@playwright/test'
 
 const ISOLATED = Number(process.env.ATLAS_E2E_PORT ?? 4310)
 const PLAIN = ISOLATED + 1
+const serveLog = (mode: string): string => (process.env.CI ? ` --log serve-logs/${mode}.log` : '')
 const webkitExe = process.env.PW_WEBKIT_EXECUTABLE
 
 const browsers = [
@@ -40,8 +41,10 @@ export default defineConfig({
       },
     })),
   ),
+  // in CI each server logs its connections and requests to serve-logs/, uploaded with the traces when a test fails
+  // (not test-results/, which Playwright empties as the run starts, after the servers are up)
   webServer: [
-    { command: `node scripts/serve.mjs --dir dist --port ${ISOLATED} --isolate --quiet`, url: `http://127.0.0.1:${ISOLATED}/`, reuseExistingServer: false, timeout: 20_000 },
-    { command: `node scripts/serve.mjs --dir dist --port ${PLAIN} --quiet`, url: `http://127.0.0.1:${PLAIN}/`, reuseExistingServer: false, timeout: 20_000 },
+    { command: `node scripts/serve.mjs --dir dist --port ${ISOLATED} --isolate --quiet${serveLog('isolated')}`, url: `http://127.0.0.1:${ISOLATED}/`, reuseExistingServer: false, timeout: 20_000 },
+    { command: `node scripts/serve.mjs --dir dist --port ${PLAIN} --quiet${serveLog('plain')}`, url: `http://127.0.0.1:${PLAIN}/`, reuseExistingServer: false, timeout: 20_000 },
   ],
 })
