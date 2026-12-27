@@ -13,6 +13,8 @@
   --atlas-glyph: #e4e4e4; --atlas-level-1: #b39cd0; --atlas-level-2: #a8dadc; --atlas-ring: #b39cd0;
   --atlas-halo-up: #ffd6a5; --atlas-halo-down: #a0c4ff; --atlas-grid: #393939; --atlas-scrim: rgba(0, 0, 0, 0.5);
   --atlas-meas: #a8dadc; --atlas-fit: #ffc1cc; --atlas-axis: #888888; --atlas-mint: #b9e4c9;
+  /* the network's five lanes, as Zen's legend has them (the logo's mark, the cascade's lane names) */
+  --atlas-lane-kinase: #a0c4ff; --atlas-lane-site: #ffc1cc; --atlas-lane-tf: #ffd6a5; --atlas-lane-mrna: #a8dadc; --atlas-lane-protein: #b39cd0;
   --pkv-bg: var(--atlas-bg); --pkv-surface: var(--atlas-surface); --pkv-surface-2: var(--atlas-surface-2);
   --pkv-border: var(--atlas-border); --pkv-border-strong: var(--atlas-border-strong);
   --pkv-ink: var(--atlas-ink); --pkv-ink-2: var(--atlas-ink-2); --pkv-ink-3: var(--atlas-ink-3);

@@ -54,7 +54,6 @@
 <header class="head">
   <!-- one row: where it is, the run and its switcher, who fitted it (ⓘ), and the actions; the external viewers in ⋯ -->
   <div class="title">
-    <nav aria-label="Breadcrumb" class="crumbs"><a href={href('home')}>Home</a> › <a href={href('study', run.study_key)}>{run.study_key}</a> › <span aria-current="page" class="here">model</span></nav>
     <h1>{run.run_id}</h1>
     <ModelSwitcher {atlas} {run} {siblings} {opensAt} {linkOf} {onchoose} />
     <Info label="About this run" align="start" testid="run-info">
@@ -85,10 +84,6 @@
 <style>
   .head { padding: 6px 16px; border-bottom: 1px solid var(--atlas-border); background: var(--atlas-surface); }
   .title { display: flex; align-items: center; gap: 8px 10px; flex-wrap: wrap; min-width: 0; }
-  .crumbs { font-size: var(--pkv-text-sm); color: var(--atlas-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
-  .crumbs a { color: inherit; }
-  /* the run's id is the page's title, beside it: the crumb's last word is for a reader */
-  .crumbs .here { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   h1 { margin: 0; font-size: 1.15rem; }
   .tonal { padding: 3px 10px; }
   .actions { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }

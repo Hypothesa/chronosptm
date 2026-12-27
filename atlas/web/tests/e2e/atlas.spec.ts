@@ -44,18 +44,30 @@ const MOVED = 'That page moved into the Explorer.'
 const HOME = 'Public PTM time courses, and the models fitted to them'
 const hash = (page: Page) => decodeURIComponent(new URL(page.url()).hash)
 
-// The invented-data banner: one line, its whole sentence under ⓘ; dismissed, it stays away for the session (another page,
-// a reload) and the top bar's chip stays.
-test('the invented-data banner is one line, dismissed for the session; the chip stays', async ({ page, go }) => {
+// The invented-data note (Design A): outside Zen, the top bar's chip, its whole sentence read out and in its tooltip;
+// Zen has no top bar, so it keeps the one-line banner, dismissed for the session (another page, a reload).
+test('the invented-data chip carries the whole sentence; Zen keeps the one-line banner, dismissed for the session', async ({ page, go }) => {
   await go(ROUTES.home)
+  const note = page.getByTestId('invented')
+  await expect(note).toHaveCount(1)
+  await expect(note).toHaveAttribute('role', 'note')
+  await expect(note).toContainText('Invented data. Nothing in snapshot')
+  await expect(note).toContainText('None is a measurement, a study or a model run.')
+  await expect(note).toHaveAttribute('title', /None is a measurement, a study or a model run\./)
+  await expect(page.getByTestId('invented-chip')).toHaveText('invented data')
+  expect(await note.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThanOrEqual(24)
+  await expect(page.getByTestId('invented-dismiss')).toHaveCount(0)
+  await page.goto(page.url().replace(/#.*$/, `#${ROUTES.model}?zen=1`))
   const banner = page.getByTestId('invented')
   await expect(banner).toContainText('Invented data. Nothing in snapshot')
   await expect(page.getByTestId('invented-info-words')).toContainText('None is a measurement, a study or a model run.')
   expect(await banner.evaluate((e) => e.getBoundingClientRect().height)).toBeLessThanOrEqual(40)
   await page.getByTestId('invented-dismiss').click()
   await expect(banner).toHaveCount(0)
-  await page.goto(page.url().replace(/#.*$/, `#${ROUTES.model}`))
+  await page.goto(page.url().replace(/#.*$/, `#${ROUTES.home}`))
   await expect(page.getByTestId('invented-chip')).toBeVisible()
+  await page.goto(page.url().replace(/#.*$/, `#${ROUTES.model}?zen=1`))
+  await expect(page.getByTestId('zen-exit')).toBeVisible()
   await expect(page.getByTestId('invented')).toHaveCount(0)
 })
 
@@ -67,9 +79,10 @@ test.describe('every page type', () => {
       // the demo snapshot is invented (atlas.json invented): every page says so
       await expect(page.getByTestId('invented')).toContainText('Invented data.')
       await expect(page.getByTestId('invented-chip')).toHaveText('invented data')
-      // the top bar: the atlas name and search (one theme, so no toggle); no sidebar of pages
+      // the top bar: the atlas name, where the page is, and search (one theme, so no toggle); no sidebar of pages
       const top = page.locator('header.top')
-      await expect(top.locator('a, button, input')).toHaveCount(2)
+      // the brand and search, and where the page is: Home and its study (a study's page, a model's)
+      await expect(top.locator('a, button, input')).toHaveCount(/^(study|model)/.test(name) ? 4 : 2)
       await expect(top.getByRole('link', { name: 'chronosptm atlas' })).toHaveAttribute('href', '#/')
       await expect(top.getByTestId('open-palette')).toBeVisible()
       await expect(top.getByRole('button', { name: /theme/ })).toHaveCount(0)

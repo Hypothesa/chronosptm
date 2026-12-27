@@ -131,13 +131,13 @@ test.describe('the model switcher', () => {
     await clean(page)
   })
 
-  test('the breadcrumb leads to Home and the model’s study; the model is the current page', async ({ page, go }) => {
+  test('the top bar\'s breadcrumb leads to Home and the model’s study; the model is the current page', async ({ page, go }) => {
     await go(`${MODEL}?net=open`)
     const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' })
     await expect(crumbs.getByRole('link')).toHaveCount(2)
     await expect(crumbs.getByRole('link', { name: 'Home' })).toHaveAttribute('href', '#/')
     await expect(crumbs.getByRole('link', { name: STUDY })).toHaveAttribute('href', `#/study/${STUDY}`)
-    await expect(crumbs.locator('[aria-current=page]')).toHaveText('model')
+    await expect(crumbs.locator('[aria-current=page]')).toHaveText('run-open-1')   // Design A: the top bar names the run
     await expect(page.locator('a[href^="#/run/"]')).toHaveCount(0)
   })
 })
