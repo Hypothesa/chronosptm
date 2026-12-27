@@ -63,6 +63,16 @@ All notable changes to this project are documented here.
 
 ### Changed
 
+- The atlas wears Design A, one dark theme (`#282828` ground, pastel lanes and curves, lavender accent): a top bar with
+  the lanes' mark, a breadcrumb and an amber "invented data" chip that carries the whole sentence; Home and Study with
+  a content column and an aside; the Model Explorer's bar with the change as pills (× undoes one), "+ Change", Zen
+  mode, Share and a ⋯ menu (sbml4humans, petab.de, the curves' CSV, Data sources); a network band of lane bands and
+  170 × 62 card tiles with one shared legend (the cards carry none: each card's ⓘ names its lines in full); a curves
+  drawer whose head is the entity as its own picker, Chosen | Changed | All and Curve options ▾ (derived, Similar,
+  "Show where the dynamics change", the CSV); knobs that put the selected entity's own experiments first and fold
+  every experiment group to one row; the change as a warm card in Changes; and a transport with an accent play
+  circle. Every control, word, link and test id stays. Zen mode is as it was, and entering it is one slow, soft
+  cross-fade (none under reduced motion).
 - The docs workflow no longer runs when a release is published: the `github-pages` environment takes deployments
   from `main` only, so that run could not deploy. An atlas release is deployed by naming it in `atlas/RELEASE`.
 - A failed atlas site job uploads its Playwright traces (`playwright-<browser>`).
