@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-27
+
 ### Fixed
 
 - A panel in its own window: its windows told each other the playhead without end, so the time bar and the panels
@@ -283,7 +285,8 @@ First release. API version 1.1 (`/health`).
 - Compose no longer publishes the database port on the host. Use `docker compose exec db` (see `docs/running.md`).
 - Next.js 14.2.3 had critical advisories that no 14.x release fixes in full; it is replaced (see Changed).
 
-[Unreleased]: https://github.com/bibymaths/chronosptm/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/bibymaths/chronosptm/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/bibymaths/chronosptm/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/bibymaths/chronosptm/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/bibymaths/chronosptm/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/bibymaths/chronosptm/compare/v0.1.2...v0.1.3
