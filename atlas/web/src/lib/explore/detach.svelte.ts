@@ -22,29 +22,43 @@ export type DetachMsg =
   | { type: 'hello'; panel: Solo }
   /** a panel's window, every second: it is still open */
   | { type: 'alive'; panel: Solo }
+  /** an Explorer on this pair, loaded at `since`: one that took its pair back from the tab's session asks so, and an
+   *  older one still open answers */
+  | { type: 'explorer'; since: number }
 
 const search = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search)
 const soloParam = search.get('solo')
 /** this window's panel, where it is a panel's window; null in the Explorer itself */
 export const SOLO: Solo | null = (SOLOS as readonly string[]).includes(soloParam ?? '') ? (soloParam as Solo) : null
 const PAIR_KEY = 'atlas.explore.pair'
+const newPair = (): string => Math.random().toString(36).slice(2, 10)
+/** when this page loaded: of two Explorers on one pair, the older keeps it */
+const LOADED = Date.now()
 /** the Explorer's pair. An Explorer reloaded (the service worker's reload on a first visit, which can come after the
- *  page looks ready, or F5) keeps it, so that the windows it opened stay its own: it leaves its pair in this tab's
- *  session as it goes and takes it back, once, on its next load (a tab duplicated later does not get it) */
-function explorerPair(): string {
+ *  page looks ready, or F5) keeps it, so that the windows it opened stay its own: its pair is in this tab's session
+ *  while a panel is in a window (written as the window opens: Firefox loses what pagehide writes when the first
+ *  visit's reload makes the page cross-origin isolated) and as it goes, and it takes it back, once, on its next load.
+ *  A tab duplicated has a copy of that session: its Explorer asks on the pair whether another is there, and if one
+ *  answers it moves to a pair of its own (see Detach) */
+function explorerPair(): string | null {
   let kept: string | null = null
   try {
     kept = sessionStorage.getItem(PAIR_KEY)
     sessionStorage.removeItem(PAIR_KEY)
   } catch { /* no session storage: a new pair */ }
-  return kept || Math.random().toString(36).slice(2, 10)
+  return kept || null
 }
+const KEPT = SOLO ? null : explorerPair()
 /** the pair of windows this one belongs to (its Explorer's, for a panel's window) */
-export const PAIR: string = (SOLO && search.get('pair')) || explorerPair()
-if (!SOLO && typeof window !== 'undefined')
-  window.addEventListener('pagehide', () => {
-    try { sessionStorage.setItem(PAIR_KEY, PAIR) } catch { /* the windows open now will not be this tab's again */ }
-  })
+export let PAIR: string = (SOLO && search.get('pair')) || KEPT || newPair()
+/** the pair in this tab's session (true), or out of it */
+function keepPair(on: boolean): void {
+  try {
+    if (on) sessionStorage.setItem(PAIR_KEY, PAIR)
+    else sessionStorage.removeItem(PAIR_KEY)
+  } catch { /* the windows open now will not be this tab's again */ }
+}
+if (!SOLO && typeof window !== 'undefined') window.addEventListener('pagehide', () => keepPair(true))
 /** this browser can keep windows in step */
 export const CAN_DETACH = typeof BroadcastChannel !== 'undefined' && typeof window !== 'undefined'
 
@@ -76,9 +90,28 @@ export class Detach {
 
   constructor(onmsg: (m: DetachMsg) => void) {
     if (!CAN_DETACH) return
+    this.#join(onmsg)
+    // a pair taken back from the tab's session: another Explorer still on it (this tab is a copy of its tab) answers
+    if (KEPT !== null && PAIR === KEPT) this.post({ type: 'explorer', since: LOADED })
+    if (SOLO) {
+      const panel = SOLO
+      // the window going: its panel docks back in the Explorer
+      window.addEventListener('pagehide', () => this.post({ type: 'dock', panel }))
+      this.post({ type: 'hello', panel })
+      setInterval(() => this.post({ type: 'alive', panel }), ALIVE_MS)
+    }
+  }
+
+  #join(onmsg: (m: DetachMsg) => void): void {
     this.#ch = new BroadcastChannel(`atlas-explore-${PAIR}`)
     this.#ch.onmessage = (e: MessageEvent<DetachMsg>) => {
       const m = e.data
+      if (m.type === 'explorer') {
+        if (SOLO) return
+        if (m.since > LOADED) this.post({ type: 'explorer', since: LOADED })
+        else if (m.since < LOADED) this.#leave(onmsg)
+        return
+      }
       if (!SOLO && (m.type === 'hello' || m.type === 'alive')) this.#heard.set(m.panel, Date.now())
       if (!SOLO && m.type === 'hello') this.#watch(m.panel)
       if (!SOLO && m.type === 'dock') this.#docked(m.panel)
@@ -93,13 +126,15 @@ export class Detach {
       }
       onmsg(m)
     }
-    if (SOLO) {
-      const panel = SOLO
-      // the window going: its panel docks back in the Explorer
-      window.addEventListener('pagehide', () => this.post({ type: 'dock', panel }))
-      this.post({ type: 'hello', panel })
-      setInterval(() => this.post({ type: 'alive', panel }), ALIVE_MS)
-    }
+  }
+
+  /** an older Explorer is on this pair (this tab is a copy of its tab): its windows stay its own, and this Explorer
+   *  moves to a pair of its own */
+  #leave(onmsg: (m: DetachMsg) => void): void {
+    this.#ch?.close()
+    for (const p of SOLOS) if (this.detached[p]) this.#docked(p)
+    PAIR = newPair()
+    this.#join(onmsg)
   }
 
   post(m: DetachMsg): void {
@@ -120,6 +155,7 @@ export class Detach {
   #watch(panel: Solo): void {
     this.#heard.set(panel, Date.now())
     this.detached[panel] = true
+    keepPair(true)
     // a window gone without its pagehide (killed, crashed) docks back too. Its handle's `closed` alone is not trusted:
     // WebKit, cross-origin isolated, reports a popup closed while it is open (the handle of a window that changed
     // process), so a panel docks only once its window is also silent for SILENT_MS; a window this Explorer has no
@@ -146,7 +182,9 @@ export class Detach {
     this.#heard.delete(panel)
     this.#dockedAt.set(panel, Date.now())
     this.detached[panel] = false
-    if (!SOLOS.some((p) => this.detached[p]) && this.#poll) {
+    if (SOLOS.some((p) => this.detached[p])) return
+    keepPair(false)
+    if (this.#poll) {
       clearInterval(this.#poll)
       this.#poll = null
     }
