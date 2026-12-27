@@ -2488,6 +2488,30 @@ test.describe('a panel in its own window', () => {
     await expect(page.getByTestId('card').first()).toBeVisible()
   })
 
+  test("a first visit's reload into isolation, after a window opened, keeps that window the Explorer's", async ({ page }, info) => {
+    test.skip(info.project.metadata.mode !== 'plain', 'only the plain server sends no COOP/COEP')
+    // as on GitHub Pages: the worker adds COOP/COEP, and the page reloads once it controls it. The reload is held
+    // here until a window is open (on the site it can come seconds after the Explorer looks ready); Firefox loses
+    // what the page writes to its session as it goes into the isolated page
+    await page.addInitScript(() => {
+      (window as any).coi = { doReload: () => { (window as any).__held = true } }
+    })
+    await page.goto(`/#${MODEL}`)
+    await expect.poll(() => page.evaluate(() => (window as any).__held === true), { timeout: 60_000 }).toBe(true)
+    await answered(page)
+    const [win] = await Promise.all([page.waitForEvent('popup'), page.getByTestId('detach-curves').click()])
+    await win.waitForLoadState()
+    await expect(win.getByTestId('solo-curves')).toBeVisible()
+    // the reload, the worker's own (WebKit, its page having a window, comes back controlled but not isolated)
+    await page.evaluate(() => { (window as any).__before = true; location.reload() })
+    await expect.poll(() => page.evaluate(() => (window as any).__before !== true).catch(() => false), { timeout: 60_000 }).toBe(true)
+    await answered(page)
+    await expect(page.getByTestId('docked-curves')).toBeVisible()
+    await knobGroup(page, 'knockout')
+    await page.getByTestId('knobs').locator('[data-row="knockout:K10001"]').getByRole('switch').click()
+    await expect.poll(() => decodeURIComponent(new URL(win.url()).hash)).toContain('knockout')
+  })
+
   test('the knobs and the curves detached; Dock back closes their windows', async ({ page, go }) => {
     await go(MODEL)
     await answered(page)

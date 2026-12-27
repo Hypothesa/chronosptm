@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+### Fixed
+
+- Firefox, on a first visit: a panel's window opened before the page's one reload (the service worker's, into
+  cross-origin isolation) fell out of step, and its panel showed in both places. Firefox loses what a page writes to
+  its session as it goes into the isolated page, so the Explorer now keeps its pair there from the moment a window
+  opens. A tab duplicated while a panel is in a window, which copies that pair, moves to a pair of its own.
+
 ## [0.2.1] - 2026-12-27
 
 ### Fixed

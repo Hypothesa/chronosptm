@@ -112,4 +112,76 @@ describe("the Explorer's pair", () => {
     const again = await import('../../src/lib/explore/detach.svelte')
     expect(again.PAIR).not.toBe('kept1234')
   })
+
+  // Firefox loses what pagehide writes to the session when the first visit's reload makes the page cross-origin
+  // isolated (a new process): the pair is written as a window opens, not only as the Explorer goes
+  it("is in the tab's session while a panel is in a window, and leaves it when every panel is back", async () => {
+    const store = session()
+    const { mod, d, win } = await explorer()
+    expect(store.has('atlas.explore.pair')).toBe(false)
+    d.open('net', '#/model/m')
+    expect(store.get('atlas.explore.pair')).toBe(mod.PAIR)
+    d.open('curves', '#/model/m')
+    d.dock('net')
+    expect(store.get('atlas.explore.pair')).toBe(mod.PAIR)
+    d.dock('curves')
+    expect(store.has('atlas.explore.pair')).toBe(false)
+    win.close()
+    d.destroy()
+  })
+
+  it('is in the session as a window opened before a reload is taken as its own', async () => {
+    const store = session()
+    const { mod, d, win } = await explorer()
+    win.postMessage({ type: 'alive', panel: 'knobs' })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(d.detached.knobs).toBe(true)
+    expect(store.get('atlas.explore.pair')).toBe(mod.PAIR)
+    win.close()
+    d.destroy()
+  })
+
+  it('taken by a tab duplicated while its Explorer is open, moves to a pair of its own, and leaves the windows', async () => {
+    // a tab duplicated has a copy of the session, the pair in it: the Explorer still open answers, and the copy goes
+    const store = session()
+    const first = await explorer()
+    first.d.open('net', '#/model/m')
+    const pair = first.mod.PAIR
+    expect(store.get('atlas.explore.pair')).toBe(pair)
+    await vi.advanceTimersByTimeAsync(50)
+    vi.resetModules()
+    session([['atlas.explore.pair', pair]])
+    const copy = await import('../../src/lib/explore/detach.svelte')
+    expect(copy.PAIR).toBe(pair)
+    const twin = new copy.Detach(() => {})
+    await vi.advanceTimersByTimeAsync(10)
+    expect(copy.PAIR).not.toBe(pair)
+    // the net window's word reaches its own Explorer, not the copy
+    first.win.postMessage({ type: 'alive', panel: 'net' })
+    await vi.advanceTimersByTimeAsync(10)
+    expect(twin.detached.net).toBe(false)
+    expect(first.d.detached.net).toBe(true)
+    first.win.close()
+    twin.destroy()
+    first.d.destroy()
+  })
+
+  it('taken back by an Explorer reloaded (none answers), stays', async () => {
+    session([['atlas.explore.pair', 'kept1234']])
+    const mod = await import('../../src/lib/explore/detach.svelte')
+    const d = new mod.Detach(() => {})
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(mod.PAIR).toBe('kept1234')
+    d.destroy()
+  })
 })
+
+function session(entries: [string, string][] = []) {
+  const store = new Map<string, string>(entries)
+  vi.stubGlobal('sessionStorage', {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  })
+  return store
+}
