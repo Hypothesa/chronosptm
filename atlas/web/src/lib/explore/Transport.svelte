@@ -123,14 +123,19 @@
 <!-- the box whose width picks the transport's rows (a container query: no script, no resize loop) -->
 <div class="transport-box" style:--h-wide="{PANEL.transport}px" style:--h-narrow="{PANEL.transportNarrow}px">
 <div class="transport" data-testid="transport" bind:this={root}>
-  <button type="button" class="play primary" aria-label={playing ? 'Pause' : 'Play'} data-testid="play" onclick={toggle}>{playing ? '❚❚' : '▶'}</button>
+  <button type="button" class="play primary" aria-label={playing ? 'Pause' : 'Play'} data-testid="play" onclick={toggle}>
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">{#if playing}<path d="M4 3h3v10H4zM9 3h3v10H9z" />{:else}<path d="M5 2.5v11l9-5.5z" />{/if}</svg>
+  </button>
   <button type="button" class="icon back ghost" aria-label="Back to the start" title="Back to the start" onclick={restart}>
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M5 5v14M19 5l-10 7 10 7z" /></svg>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 6v12M12 12l7-5v10zM5.5 12l6.5-5v10z" /></svg>
   </button>
   <button type="button" class="icon loop ghost" aria-label="Loop" title="Loop: {loop ? 'on' : 'off'}" aria-pressed={loop} onclick={() => (loop = !loop)}>
-    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M17 2l4 4-4 4M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4M21 13v1a4 4 0 0 1-4 4H3" /></svg>
+    <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66M20 4v5h-5" /></svg>
   </button>
-  <output class="time" data-testid="time" aria-live="off"><b>{fmtNum(+t.toPrecision(4))}</b> {timeUnit ?? '(time unit not stated)'}</output>
+  <!-- the time's column is as wide as its widest label ("-0.001234", as wide as "-1.234e-4"), so the scrubber stays put
+       while the time runs, and the unit stays by its number: an unseen copy in the same cell holds the width -->
+  <span class="time sizer" aria-hidden="true"><b>-0.001234</b> <span class="unit">{timeUnit ?? '(time unit not stated)'}</span></span>
+  <output class="time" data-testid="time" aria-live="off"><b>{fmtNum(+t.toPrecision(4))}</b> <span class="unit">{timeUnit ?? '(time unit not stated)'}</span></output>
   <div class="scrub-col">
     <div class="scrubber">
       <div class="track" aria-hidden="true"><div class="done" style:width="{at * 100}%"></div></div>
@@ -159,13 +164,14 @@
 </div>
 
 <style>
-  /* fixed rows (its height is PANEL's): the controls 34 px, the words one 13 px line; the layout by the transport's
+  /* fixed rows (its height is PANEL's): the controls 36 px, centred in the box with the words' 13 px line under them
+     (the top padding takes the place of that line, so the controls sit in the middle); the layout by the transport's
      width alone, so no browser's metrics make it wrap */
   .transport-box { container-type: inline-size; }
   .transport {
-    box-sizing: border-box; height: var(--h-wide); display: grid; align-items: center; gap: 4px 10px; padding: 8px 14px; border-top: 1px solid var(--atlas-border); background: var(--atlas-surface);
-    grid-template-columns: 40px 36px 36px max-content minmax(220px, 1fr) auto auto auto; grid-template-rows: 34px 13px;
-    grid-template-areas: 'play back loop time scrub speed seg end' '. . . . words words words words';
+    box-sizing: border-box; height: var(--h-wide); display: grid; align-items: center; gap: 1px 14px; padding: 14px 20px 4px; border-top: 1px solid var(--atlas-border); background: var(--atlas-surface);
+    grid-template-columns: 36px 30px 30px max-content minmax(220px, 1fr) auto auto; grid-template-rows: 36px 13px;
+    grid-template-areas: 'play back loop time scrub speed end' '. . . . words words words';
   }
   .play { grid-area: play; }
   .back { grid-area: back; }
@@ -173,26 +179,29 @@
   .time { grid-area: time; }
   .tools { display: contents; }
   .speed { grid-area: speed; }
-  .seg { grid-area: seg; }
   .end { grid-area: end; }
 
-  .play { width: 40px; height: 34px; padding: 0; font-size: 0.95rem; }
-  .icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 34px; padding: 0; color: var(--atlas-ink); }
+  /* play: the accent circle; back and loop: quiet icons in the text colour, a soft ground when on */
+  .play { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 999px; }
+  .play svg { fill: currentColor; }
+  .icon { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; color: var(--atlas-ink); }
+  .icon:hover { background: var(--atlas-surface-2); box-shadow: none; }
   .icon svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  .loop[aria-pressed='true'] { background: var(--atlas-accent); color: var(--atlas-surface); }
-  /* one line whatever the unit; the number's box holds its longest label (four figures of a small, negative or large
-     time, "-0.0001234", "1.234e+4"), so the column keeps its width */
-  .time { min-width: 84px; white-space: nowrap; font-size: var(--pkv-text-sm); color: var(--atlas-ink-2); font-variant-numeric: tabular-nums; }
-  .time b { display: inline-block; min-width: 8ch; text-align: end; font-size: 1.2rem; color: var(--atlas-ink); }
+  .loop[aria-pressed='true'] { background: var(--atlas-accent-soft); color: var(--atlas-accent); }
+  /* one line whatever the unit, a large figure and a small unit; the column as wide as the unseen copy of its longest
+     label (four figures of a small, negative or large time), so it keeps its width */
+  .time { white-space: nowrap; line-height: 1.2; font-size: var(--pkv-text-xs); color: var(--atlas-ink-3); font-variant-numeric: tabular-nums; }
+  .time b { font-size: 1.375rem; font-weight: 700; color: var(--atlas-ink); }
+  .sizer { visibility: hidden; }
   /* the marks share the range's own travel: the thumb's centre runs from half a thumb in, to half a thumb from the end */
   .scrub-col { grid-area: scrub; min-width: 0; }
-  .scrubber { --thumb: 18px; position: relative; height: 30px; }
-  .tick-words { grid-area: words; padding-left: calc(18px / 2); font-size: var(--pkv-text-xs); line-height: 13px; white-space: nowrap; color: var(--atlas-ink-2); }
+  .scrubber { --thumb: 14px; position: relative; height: 30px; }
+  .tick-words { grid-area: words; padding-left: 7px; font-size: var(--pkv-text-xs); line-height: 13px; white-space: nowrap; color: var(--atlas-ink-2); }
   .tick-words > .key, .status > .short { display: inline-block; }
-  .track { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 12px; height: 6px; border-radius: 3px; background: var(--atlas-surface-2); border: 1px solid var(--atlas-border); box-sizing: border-box; overflow: hidden; }
+  .track { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 13px; height: 4px; border-radius: 999px; background: var(--atlas-surface-2); overflow: hidden; }
   .done { height: 100%; background: var(--atlas-accent); }
   .marks { position: absolute; left: calc(var(--thumb) / 2); right: calc(var(--thumb) / 2); top: 0; bottom: 0; }
-  .mt { position: absolute; top: 8px; width: 3px; height: 14px; border-radius: 2px; background: var(--atlas-ink-3); transform: translateX(-50%); }
+  .mt { position: absolute; top: 9px; width: 2px; height: 12px; border-radius: 1px; background: var(--atlas-ink-3); transform: translateX(-50%); }
   /* by curve, each in a height of its own so that two curves' marks never cover each other: as fitted a filled ▼ on
      top, your change a ◆ in the change colour between it and the track, measured an open ▽ under the track */
   .cpm { position: absolute; transform: translateX(-50%); overflow: visible; }
@@ -203,25 +212,33 @@
   .cpm-fitted path { fill: var(--atlas-ink-2); stroke: var(--atlas-ink-2); }
   .cpm-changed path { fill: var(--atlas-up); stroke: var(--atlas-up); }
   .cpm-measured path { fill: var(--atlas-surface); stroke: var(--atlas-ink); }
-  .head { position: absolute; top: 6px; width: var(--thumb); height: var(--thumb); box-sizing: border-box; border-radius: 50%; background: var(--atlas-surface); border: 3px solid var(--atlas-accent); transform: translateX(-50%); }
+  /* the playhead: an accent disc in a soft accent ring */
+  .head { position: absolute; top: 8px; width: var(--thumb); height: var(--thumb); border-radius: 50%; background: var(--atlas-accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--atlas-accent) 25%, transparent); transform: translateX(-50%); }
   /* the native range over the drawing, unseen but for its focus: it takes the pointer and the keys */
   .scrub { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; appearance: none; background: transparent; cursor: pointer; }
   .scrub::-webkit-slider-thumb { appearance: none; width: var(--thumb); height: var(--thumb); opacity: 0; }
   .scrub::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border: 0; opacity: 0; }
   .scrub::-moz-range-track { background: transparent; }
-  .speed { padding: 4px 2px; }
-  .end { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-width: 0; }
-  .status { max-width: 27em; font-size: var(--pkv-text-xs); line-height: 1.3; color: var(--atlas-ink-2); }
-  .sources { white-space: nowrap; }
+  /* the speed: a small outlined select */
+  .speed { padding: 3px 6px; border: 1px solid var(--atlas-border-strong); border-radius: 8px; background: var(--atlas-surface); color: var(--atlas-ink-2); font-size: var(--pkv-text-xs); }
+  .speed:hover { border-color: var(--atlas-ink-3); }
+  .end { display: flex; align-items: center; justify-content: flex-end; gap: 14px; min-width: 0; }
+  .status { max-width: 27em; font-size: var(--pkv-text-xs); line-height: 1.3; color: var(--atlas-ink-3); font-variant-numeric: tabular-nums; }
+  /* Data sources: a link-like accent word */
+  .sources { padding: 2px 4px; border: 0; border-radius: 8px; background: transparent; color: var(--atlas-accent); font-size: var(--pkv-text-xs); font-weight: 400; white-space: nowrap; }
+  .sources:hover { background: transparent; box-shadow: none; text-decoration: underline; }
+  @media (prefers-reduced-motion: no-preference) {
+    .icon, .speed { transition: background-color 0.15s, border-color 0.15s; }
+  }
   /* narrower than PANEL.transportWide (a container query cannot read a variable; tests/unit/explore.test.ts keeps the
-     two the same): the speed, the time axis, the state and the sources on a row of their own, the words across. Last,
-     so it overrides the rules above of the same weight */
+     two the same): the speed, the state and the sources on a row of their own, the words across. Last, so it overrides
+     the rules above of the same weight */
   @container (width < 1160px) {
     .transport {
-      height: var(--h-narrow); grid-template-columns: 40px 36px 36px max-content minmax(0, 1fr); grid-template-rows: 34px 13px 32px;
+      height: var(--h-narrow); padding: 8px 20px; gap: 4px 14px; grid-template-columns: 36px 30px 30px max-content minmax(0, 1fr); grid-template-rows: 36px 13px 30px;
       grid-template-areas: 'play back loop time scrub' 'words words words words words' 'tools tools tools tools tools';
     }
-    .tools { grid-area: tools; display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .tools { grid-area: tools; display: flex; align-items: center; gap: 14px; min-width: 0; }
     .end { margin-left: auto; }
     .tick-words { padding-left: 0; }
   }
