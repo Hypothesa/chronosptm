@@ -264,6 +264,10 @@
     if (picked && s.plots !== 'open') setState({ plots: 'open' })
   }
   const nodes = $derived(graph && !zen ? (pickedNodes?.length ? pickedNodes : cardNodes(view, chosen.entity, chosen.focus, graph, fitted, changed, tolerance)) : [])
+  /** the band's selection: the pick, else the chosen entity's nodes (none in Changed and All) */
+  const selectedNodes = $derived(new Set((pickedNodes?.length ? pickedNodes : view === 'chosen' ? nodes : []).map((n) => n.key)))
+  /** the kinases your change knocks out, as node keys */
+  const knockedNodes = $derived(new Set(scenario.experiments.flatMap((e) => (e.kind === 'knockout' ? [`kinase:${e.kinase}`] : []))))
   // the derived (ptmcurve) rows of the cards' entities, read when the chip is on
   $effect(() => {
     if (!derivedOn || !graph || !knobs || !atlas.snap.has(P.curves)) {
@@ -686,7 +690,7 @@
     {open} height={bandShown} {fill} style={s.style} {changes}
     {graph} {fitted} {fittedFrom} {changed} {scaled} {t} {tolerance} {evidence} {timeUnit} {measuredAt} {waiting}
     ontoggle={() => togglePanel('net')} onstyle={(style) => setState({ style })} {cp} oncp={(on) => setState({ cp: on })} changepoints={marks}
-    dim={simDim} dimWords={simDimWords} onpick={pick} ondetach={SOLO || !CAN_DETACH ? undefined : () => detachPanel('net')}
+    dim={simDim} dimWords={simDimWords} onpick={pick} selected={selectedNodes} knocked={knockedNodes} ondetach={SOLO || !CAN_DETACH ? undefined : () => detachPanel('net')}
   />
 {/snippet}
 

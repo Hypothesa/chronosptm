@@ -2,7 +2,7 @@
 // declares each as --atlas-<name>; tests/unit/theme.test.ts checks the two against each other. The pages read atlas.css
 // alone, so this is the tests' copy (the e2e tests read it too).
 export type TokenName =
-  | 'bg' | 'surface' | 'surface-2' | 'border' | 'border-strong' | 'ink' | 'ink-2' | 'ink-3' | 'accent' | 'accent-ink' | 'accent-soft' | 'change' | 'change-soft' | 'up' | 'down' | 'net-bg' | 'glyph' | 'level-1' | 'level-2' | 'ring' | 'halo-up' | 'halo-down' | 'grid' | 'scrim' | 'meas' | 'fit' | 'axis' | 'mint' | 'lane-kinase' | 'lane-site' | 'lane-tf' | 'lane-mrna' | 'lane-protein'
+  | 'bg' | 'surface' | 'surface-2' | 'border' | 'border-strong' | 'ink' | 'ink-2' | 'ink-3' | 'accent' | 'accent-ink' | 'accent-soft' | 'change' | 'change-soft' | 'up' | 'down' | 'net-bg' | 'glyph' | 'level-1' | 'level-2' | 'ring' | 'halo-up' | 'halo-down' | 'grid' | 'scrim' | 'meas' | 'fit' | 'axis' | 'mint' | 'lane-kinase' | 'lane-site' | 'lane-tf' | 'lane-mrna' | 'lane-protein' | 'popover' | 'popover-border'
 
 export const PASTEL: Record<TokenName, string> = {
   bg: '#282828',
@@ -38,4 +38,6 @@ export const PASTEL: Record<TokenName, string> = {
   'lane-tf': '#ffd6a5',
   'lane-mrna': '#a8dadc',
   'lane-protein': '#b39cd0',
+  popover: '#363636',
+  'popover-border': '#555555',
 }

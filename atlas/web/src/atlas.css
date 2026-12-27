@@ -13,6 +13,8 @@
   --atlas-glyph: #e4e4e4; --atlas-level-1: #b39cd0; --atlas-level-2: #a8dadc; --atlas-ring: #b39cd0;
   --atlas-halo-up: #ffd6a5; --atlas-halo-down: #a0c4ff; --atlas-grid: #393939; --atlas-scrim: rgba(0, 0, 0, 0.5);
   --atlas-meas: #a8dadc; --atlas-fit: #ffc1cc; --atlas-axis: #888888; --atlas-mint: #b9e4c9;
+  /* popovers and menus (Design A): a lighter grey than the panels, a firmer edge */
+  --atlas-popover: #363636; --atlas-popover-border: #555555;
   /* the network's five lanes, as Zen's legend has them (the logo's mark, the cascade's lane names) */
   --atlas-lane-kinase: #a0c4ff; --atlas-lane-site: #ffc1cc; --atlas-lane-tf: #ffd6a5; --atlas-lane-mrna: #a8dadc; --atlas-lane-protein: #b39cd0;
   --pkv-bg: var(--atlas-bg); --pkv-surface: var(--atlas-surface); --pkv-surface-2: var(--atlas-surface-2);
@@ -89,6 +91,9 @@ pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border)
 .net-line { fill: none; stroke: var(--atlas-glyph); stroke-opacity: 0.5; stroke-width: 1.2; }
 .net-band.sbgn .net-line { stroke-opacity: 0.7; }
 .net-hit { fill: none; stroke: transparent; stroke-width: 10; pointer-events: stroke; }
+/* an edge whose two ends your change moves (netFrame.ts writes data-moved): warm and wider (Design A) */
+.net-band.cascade .net-line { stroke-opacity: 0.32; }
+.net-edge[data-moved='1'] .net-line { stroke: var(--atlas-up); stroke-opacity: 0.6; stroke-width: 2; }
 .net-edge.hot .net-line { stroke: var(--atlas-accent); stroke-opacity: 1; stroke-width: 2.4; }
 .net-m-pos { fill: var(--atlas-net-bg); stroke: var(--atlas-glyph); stroke-width: 1.3; }
 .net-m-neg { fill: none; stroke: var(--atlas-glyph); stroke-width: 2.4; }
@@ -101,7 +106,7 @@ pre.text { background: var(--pkv-surface-2); border: 1px solid var(--pkv-border)
 .net-mark.up { fill: var(--atlas-up); }
 .net-mark.down { fill: var(--atlas-down); }
 /* the network band's hover cards (lib/explore: a node's values in NetNodeCard, an edge's in NetEdgeCard) */
-.net-card { position: fixed; z-index: 30; width: 280px; box-sizing: border-box; overflow: hidden; pointer-events: none; background: var(--atlas-surface); color: var(--atlas-ink); border: 1px solid var(--atlas-border-strong); border-radius: 10px; box-shadow: 0 6px 20px color-mix(in srgb, var(--atlas-ink) 18%, transparent); padding: 8px 12px; font-size: var(--pkv-text-xs); line-height: 1.35; }
+.net-card { position: fixed; z-index: 30; width: 280px; box-sizing: border-box; overflow: hidden; pointer-events: none; background: var(--atlas-popover); color: var(--atlas-ink); border: 1px solid var(--atlas-popover-border); border-radius: 12px; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); padding: 10px 14px; font-size: var(--pkv-text-xs); line-height: 1.35; }
 .net-card h5 { margin: 0 0 4px; font-size: var(--pkv-text-sm); overflow-wrap: anywhere; }
 .net-card h5 .kind, .net-card .param { color: var(--atlas-ink-3); font-weight: 400; }
 .net-card .scale { margin: 0 0 4px; color: var(--atlas-ink-3); }

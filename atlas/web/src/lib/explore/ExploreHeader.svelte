@@ -150,7 +150,7 @@
   .icon { width: 34px; height: 32px; padding: 0; border-radius: 8px; background: transparent; border: 1px solid var(--atlas-border-strong); color: var(--atlas-ink-2); font-size: 1rem; line-height: 1; }
   .icon[aria-expanded='true'] { background: var(--atlas-surface-2); }
   .tonal.open { box-shadow: inset 0 0 0 1px var(--atlas-accent); }
-  .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: none; flex-direction: column; align-items: stretch; padding: 6px; width: 270px; box-sizing: border-box; border-radius: 12px; background: #363636; border: 1px solid #555555; box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); }
+  .menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 40; display: none; flex-direction: column; align-items: stretch; padding: 6px; width: 270px; box-sizing: border-box; border-radius: 12px; background: var(--atlas-popover); border: 1px solid var(--atlas-popover-border); box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5); }
   .menu.open { display: flex; }
   .menu [role='menuitem'] { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--atlas-ink); font-size: 13.5px; font-weight: 400; text-align: left; text-decoration: none; cursor: pointer; }
   .menu [role='menuitem']:hover, .menu [role='menuitem']:focus-visible { background: var(--atlas-surface-2); box-shadow: none; }

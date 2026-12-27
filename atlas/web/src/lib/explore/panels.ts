@@ -12,7 +12,7 @@ export interface PanelSizes {
 }
 
 export const PANEL = {
-  bandDefault: 320,
+  bandDefault: 448,
   bandMin: 160,
   /** the curves keep this much height below an open band */
   curvesMin: 240,

@@ -100,9 +100,9 @@ test.describe('the Explorer', () => {
     await expect(page.getByTestId('net-cascade')).toBeVisible()
     await expect(page).toHaveURL(/[?&]net=open/)
     // the rows outside the band's column have fixed heights (the transport its token), so its limits, and the default
-    // 320 px within them, are the same in every browser
+    // band (PANEL.bandDefault, 448 px in Design A) within them, are the same in every browser
     expect((await box(page, 'transport')).height).toBe(PANEL.transport)
-    expect(Math.round((await box(page, 'net-band')).height)).toBe(320)
+    expect(Math.round((await box(page, 'net-band')).height)).toBe(PANEL.bandDefault)
     await page.getByTestId('knobs-toggle').click()
     await expect(page).toHaveURL(/[?&]knobs=closed/)
     await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
@@ -162,15 +162,15 @@ test.describe('the Explorer', () => {
     }
     const view = page.viewportSize()!
     await expect(split).toHaveAttribute('role', 'separator')
-    await expect(split).toHaveAttribute('aria-valuenow', '320')
-    expect(await height()).toBe(320)
+    await expect(split).toHaveAttribute('aria-valuenow', String(PANEL.bandDefault))
+    expect(await height()).toBe(PANEL.bandDefault)
     await drag('split-band', 0, -60)
-    expect(await height()).toBe(260)
-    await expect(split).toHaveAttribute('aria-valuenow', '260')
+    expect(await height()).toBe(PANEL.bandDefault - 60)
+    await expect(split).toHaveAttribute('aria-valuenow', String(PANEL.bandDefault - 60))
     // past the limit (the foot of the window): the curves keep their 240 px
     await drag('split-band', 0, 0, { y: view.height - 2 })
     const max = Number(await split.getAttribute('aria-valuemax'))
-    expect(max).toBeGreaterThanOrEqual(320)
+    expect(max).toBeGreaterThanOrEqual(PANEL.bandDefault)
     expect(await height()).toBe(max)
     expect((await box(page, 'curves')).height).toBeGreaterThanOrEqual(239)
     await drag('split-band', 0, 0, { y: 2 })
@@ -211,7 +211,7 @@ test.describe('the Explorer', () => {
     expect(await width()).toBe(280)
     // a double click restores the default
     await split.dblclick()
-    expect(await height()).toBe(320)
+    expect(await height()).toBe(PANEL.bandDefault)
     await knobs.dblclick()
     expect(await width()).toBe(330)
   })

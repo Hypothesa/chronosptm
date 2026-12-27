@@ -164,6 +164,11 @@ describe('frameAttrs', () => {
       // without your change nothing is changed
       const plain = frameAttrs(layout, FITTED, null, 10, opts(style))
       expect([...plain].filter(([id, a]) => /-(halo|up|down)$/.test(id) && a.visibility !== 'hidden')).toEqual([])
+      // an edge is drawn warm where your change moves both its ends (mRNA P1 and protein P1 here), and only there
+      const both = new Set(['mrna:P1', 'protein:P1'])
+      layout.edges.forEach((e, j) => expect(f.get(edgeId('net-t', j))!['data-moved'], `${style} ${e.from} ${e.to}`).toBe(both.has(e.from) && both.has(e.to) ? '1' : '0'))
+      expect(layout.edges.some((e) => both.has(e.from) && both.has(e.to)), style).toBe(true)
+      layout.edges.forEach((_, j) => expect(plain.get(edgeId('net-t', j))!['data-moved']).toBe('0'))
     }
   })
 
@@ -190,7 +195,7 @@ describe('frameAttrs', () => {
       const f = frameAttrs(layout, FITTED, null, 10, opts(style, { dim }))
       expect(f.get(nodeId('net-t', key('kinase:K1')))).toEqual({ opacity: DIM })
       expect(f.get(nodeId('net-t', key('site:P1_S_5')))).toEqual({ opacity: '1' })
-      layout.edges.forEach((e, j) => expect(f.get(edgeId('net-t', j)), `${e.from} ${e.to}`).toEqual({ opacity: e.from === 'kinase:K1' ? EDGE_DIM : '1' }))
+      layout.edges.forEach((e, j) => expect(f.get(edgeId('net-t', j)), `${e.from} ${e.to}`).toEqual({ opacity: e.from === 'kinase:K1' ? EDGE_DIM : '1', 'data-moved': '0' }))
       const bright = frameAttrs(layout, FITTED, null, 10, opts(style))
       expect([...bright].filter(([, a]) => a.opacity !== undefined && a.opacity !== '1')).toEqual([])
     }
