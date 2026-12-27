@@ -4,6 +4,8 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - The site at <https://bibymaths.github.io/chronosptm/atlas/> shows the invented snapshot `atlas-2026-12-26`
@@ -34,8 +36,8 @@ All notable changes to this project are documented here.
   rates by atlas-core's σ kernels, or as fitted from `engine/sigma.json` where the model does not run here. Dots
   around each node follow its σ term (none where it is missing), the heartbeat total σ, and σ(t) with its readout
   ("σ = …", "σ ≥ …" for a lower bound, "missing") sits at the top right; a node's card gives its σ term.
-- One theme, Muted Pastels on dark grey (#2C2C2C, ink #E4E4E4): measured #A8DADC, as fitted #FFC1CC, network edges and
-  highlights #B39CD0, your change peach #FFD6A5; greys for borders and axes. It replaces Slate and Midnight and the toggle.
+- One theme, pastels on dark grey (Design A, below: ground #282828, ink #E4E4E4): measured #A8DADC, as fitted #FFC1CC,
+  accent #B39CD0, your change peach #FFD6A5; greys for borders and axes. It replaces Slate and Midnight and the toggle.
 - The network band, the curves and the knobs panel each open in a window of their own (⧉), kept in one view with the
   Explorer through the link, the playhead and the pick (a BroadcastChannel, this browser only); closing the window or
   Dock back docks the panel.
@@ -273,7 +275,8 @@ First release. API version 1.1 (`/health`).
 - Compose no longer publishes the database port on the host. Use `docker compose exec db` (see `docs/running.md`).
 - Next.js 14.2.3 had critical advisories that no 14.x release fixes in full; it is replaced (see Changed).
 
-[Unreleased]: https://github.com/bibymaths/chronosptm/compare/v0.1.4...HEAD
+[Unreleased]: https://github.com/bibymaths/chronosptm/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/bibymaths/chronosptm/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/bibymaths/chronosptm/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/bibymaths/chronosptm/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/bibymaths/chronosptm/compare/v0.1.1...v0.1.2
