@@ -102,10 +102,12 @@ test.describe('the Explorer', () => {
     await page.getByTestId('net-toggle').click()
     await expect(page.getByTestId('net-cascade')).toBeVisible()
     await expect(page).toHaveURL(/[?&]net=open/)
-    // the rows outside the band's column have fixed heights (the transport its token), so its limits, and the default
-    // band (PANEL.bandDefault, 448 px in Design A) within them, are the same in every browser
+    // the rows outside the band's column have fixed heights (the transport its token); the band opens at its default
+    // (PANEL.bandDefault, 448 px in Design A) held within its limits: a server without COOP/COEP adds a notice line, and
+    // there the limit is under the default (by the notice's height, which differs by browser)
     expect((await box(page, 'transport')).height).toBe(PANEL.transport)
-    expect(Math.round((await box(page, 'net-band')).height)).toBe(PANEL.bandDefault)
+    const max = Number(await page.getByTestId('split-band').getAttribute('aria-valuemax'))
+    expect(Math.round((await box(page, 'net-band')).height)).toBe(Math.min(PANEL.bandDefault, max))
     await page.getByTestId('knobs-toggle').click()
     await expect(page).toHaveURL(/[?&]knobs=closed/)
     await expect(page.getByTestId('knobs').getByRole('tab')).toHaveCount(0)
@@ -165,15 +167,17 @@ test.describe('the Explorer', () => {
     }
     const view = page.viewportSize()!
     await expect(split).toHaveAttribute('role', 'separator')
-    await expect(split).toHaveAttribute('aria-valuenow', String(PANEL.bandDefault))
-    expect(await height()).toBe(PANEL.bandDefault)
+    // the default within the band's limits (see the test above: under it without COOP/COEP)
+    const start = Math.min(PANEL.bandDefault, Number(await split.getAttribute('aria-valuemax')))
+    await expect(split).toHaveAttribute('aria-valuenow', String(start))
+    expect(await height()).toBe(start)
     await drag('split-band', 0, -60)
-    expect(await height()).toBe(PANEL.bandDefault - 60)
-    await expect(split).toHaveAttribute('aria-valuenow', String(PANEL.bandDefault - 60))
+    expect(await height()).toBe(start - 60)
+    await expect(split).toHaveAttribute('aria-valuenow', String(start - 60))
     // past the limit (the foot of the window): the curves keep their 240 px
     await drag('split-band', 0, 0, { y: view.height - 2 })
     const max = Number(await split.getAttribute('aria-valuemax'))
-    expect(max).toBeGreaterThanOrEqual(PANEL.bandDefault)
+    expect(max).toBeGreaterThanOrEqual(start)
     expect(await height()).toBe(max)
     expect((await box(page, 'curves')).height).toBeGreaterThanOrEqual(239)
     await drag('split-band', 0, 0, { y: 2 })
@@ -214,7 +218,7 @@ test.describe('the Explorer', () => {
     expect(await width()).toBe(280)
     // a double click restores the default
     await split.dblclick()
-    expect(await height()).toBe(PANEL.bandDefault)
+    expect(await height()).toBe(start)
     await knobs.dblclick()
     expect(await width()).toBe(330)
   })
