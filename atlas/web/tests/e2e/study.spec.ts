@@ -66,7 +66,7 @@ test.describe('the models of a study', () => {
     await go(ROUTE)
     expect(ours.length).toBe(2)
     const models = page.getByTestId('models')
-    await expect(models.locator('h2')).toHaveText(`Models · ${ours.length} fitted to this study`)
+    await expect(models.locator('h2')).toHaveText(`Models fitted to this study · ${ours.length}`)
     // the distance is the atlas's own, named in words
     await expect(models).toContainText(DISTANCE_WORDS)
     await expect(models).toContainText('computed by the atlas')
