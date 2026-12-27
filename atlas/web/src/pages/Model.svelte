@@ -8,7 +8,7 @@
   // lib/zen/Zen.svelte) shows livegraph's orbital network in place of the band, the curves and the transport, with the
   // same knobs panel; leaving it restores the view as it was (the rest of the link is kept as it is).
   import { enterZen } from '../lib/ui/zenEnter'
-  import { untrack } from 'svelte'
+  import { flushSync, untrack } from 'svelte'
   import type { Atlas } from '../lib/data/atlas'
   import { P } from '../lib/data/atlas'
   import type { CurveRow, DerivedSource, RunEntry } from '../lib/data/types'
@@ -437,7 +437,22 @@
   const commitT = (v: number) => setState({ t: v === t1 ? null : +v.toPrecision(6) })
 
   // ---------------------------------------------------------------- panels in their own windows (detach.svelte.ts)
+  /** true while this window takes what another window told it: what follows from that is not sent back. With three
+   *  windows an echo never ended (each told the others again), and a playhead told back pulled the window that had
+   *  moved on to where it was: the windows' playheads and panels shook */
+  let told = false
   function ondetachmsg(m: DetachMsg) {
+    if (m.type === 'hash' || m.type === 't' || m.type === 'picked') {
+      told = true
+      try {
+        take(m)
+        flushSync()
+      } finally {
+        told = false
+      }
+    } else take(m)
+  }
+  function take(m: DetachMsg) {
     if (m.type === 'hash') {
       // another window of this Explorer shows another view of this model: this one takes it
       if (m.hash !== location.hash && m.hash.startsWith(`#/model/${encodeURIComponent(id)}`)) {
@@ -459,17 +474,24 @@
   $effect(() => () => detach.destroy())
   /** another window shares this view: this one says what it shows */
   const paired = $derived(SOLO !== null || detach.detached.net || detach.detached.curves || detach.detached.knobs)
+  // A panel's window says nothing of its own as it opens: the Explorer tells it the link, the playhead and the pick
+  // (on its hello). Before its model is read its time range is empty and its pick none, and those, sent, threw the
+  // Explorer's playhead to 0 and cleared its pick. The playhead it never sends: it has no time bar, and its t moves
+  // only as told or as its model loads.
+  const opening = { hash: SOLO !== null, picked: SOLO !== null }
   $effect(() => {
     void params
-    if (paired) detach.post({ type: 'hash', hash: location.hash })
+    if (opening.hash) { opening.hash = false; return }
+    if (paired && !told) detach.post({ type: 'hash', hash: location.hash })
   })
   $effect(() => {
     const v = t
-    if (paired) detach.post({ type: 't', t: v })
+    if (paired && !told && !SOLO) detach.post({ type: 't', t: v })
   })
   $effect(() => {
     const keys = picked
-    if (paired) detach.post({ type: 'picked', keys })
+    if (opening.picked) { opening.picked = false; return }
+    if (paired && !told) detach.post({ type: 'picked', keys })
   })
   /** a panel to its own window; where the browser refuses a window, said */
   function detachPanel(panel: Solo) {
