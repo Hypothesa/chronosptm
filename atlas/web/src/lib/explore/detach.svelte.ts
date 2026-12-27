@@ -3,7 +3,7 @@
 // pair) keep one view: each sends the others its link (the hash), its playhead while it moves and the network's pick,
 // on a BroadcastChannel named for the pair; a window that receives a link it does not show takes it. Closing a panel's
 // window docks the panel back (the window says so as it goes; the Explorer also looks every second whether it is still
-// open), and Dock back closes the window. Nothing leaves the browser: a BroadcastChannel reaches this origin's windows
+// open, or rather whether it still hears it: see #poll), and Dock back closes the window. Nothing leaves the browser: a BroadcastChannel reaches this origin's windows
 // only.
 
 export type Solo = 'net' | 'curves' | 'knobs'
@@ -20,6 +20,8 @@ export type DetachMsg =
   | { type: 'close'; panel: Solo }
   /** a panel's window opened: the Explorer sends it the playhead and the pick */
   | { type: 'hello'; panel: Solo }
+  /** a panel's window, every second: it is still open */
+  | { type: 'alive'; panel: Solo }
 
 const search = typeof location === 'undefined' ? new URLSearchParams() : new URLSearchParams(location.search)
 const soloParam = search.get('solo')
@@ -40,18 +42,26 @@ export function soloUrl(panel: Solo, hash: string, base: { pathname: string; sea
   return `${base.pathname}?${q}${hash}`
 }
 
+/** how often a panel's window says it is open, and how long the Explorer waits without a word before it docks a panel
+ *  whose window's handle says closed */
+export const ALIVE_MS = 1000
+export const SILENT_MS = 3000
+
 export class Detach {
   /** the panels in their own windows (the Explorer's view of them) */
   detached = $state<Record<Solo, boolean>>({ net: false, curves: false, knobs: false })
   #ch: BroadcastChannel | null = null
   #wins = new Map<Solo, Window>()
   #poll: ReturnType<typeof setInterval> | null = null
+  /** when each panel's window was last heard from (or opened) */
+  #heard = new Map<Solo, number>()
 
   constructor(onmsg: (m: DetachMsg) => void) {
     if (!CAN_DETACH) return
     this.#ch = new BroadcastChannel(`atlas-explore-${PAIR}`)
     this.#ch.onmessage = (e: MessageEvent<DetachMsg>) => {
       const m = e.data
+      if (!SOLO && (m.type === 'hello' || m.type === 'alive')) this.#heard.set(m.panel, Date.now())
       if (!SOLO && m.type === 'dock') this.#docked(m.panel)
       if (SOLO && m.type === 'close' && m.panel === SOLO) window.close()
       onmsg(m)
@@ -61,6 +71,7 @@ export class Detach {
       // the window going: its panel docks back in the Explorer
       window.addEventListener('pagehide', () => this.post({ type: 'dock', panel }))
       this.post({ type: 'hello', panel })
+      setInterval(() => this.post({ type: 'alive', panel }), ALIVE_MS)
     }
   }
 
@@ -74,9 +85,14 @@ export class Detach {
     const w = window.open(soloUrl(panel, hash, location), `atlas-${PAIR}-${panel}`, 'popup,width=960,height=680')
     if (!w) return false
     this.#wins.set(panel, w)
+    this.#heard.set(panel, Date.now())
     this.detached[panel] = true
+    // a window gone without its pagehide (killed, crashed) docks back too. Its handle's `closed` alone is not trusted:
+    // WebKit, cross-origin isolated, reports a popup closed while it is open (the handle of a window that changed
+    // process), so a panel docks only once its window is also silent for SILENT_MS
     this.#poll ??= setInterval(() => {
-      for (const [p, win] of this.#wins) if (win.closed) this.#docked(p)
+      const now = Date.now()
+      for (const [p, win] of this.#wins) if (win.closed && now - (this.#heard.get(p) ?? 0) > SILENT_MS) this.#docked(p)
     }, 1000)
     return true
   }
@@ -90,6 +106,7 @@ export class Detach {
 
   #docked(panel: Solo): void {
     this.#wins.delete(panel)
+    this.#heard.delete(panel)
     this.detached[panel] = false
     if (!this.#wins.size && this.#poll) {
       clearInterval(this.#poll)
